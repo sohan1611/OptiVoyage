@@ -1,0 +1,38 @@
+[tool.uv.workspace]
+members = ["engine", "api"]
+
+[tool.uv]
+python-preference = "only-system"
+
+[dependency-groups]
+dev = [
+  "pytest", "pytest-xdist", "pytest-cov", "hypothesis", "ruff", "mypy",
+  "types-pyyaml", "httpx",
+]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+src = ["engine/src", "api/src", "engine/tests", "api/tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "N", "RUF", "NPY", "PT", "C4"]
+ignore = ["E501"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["optivoyage", "optivoyage_api"]
+
+[tool.mypy]
+python_version = "3.12"
+files = ["engine/src", "api/src"]
+strict = true
+plugins = ["pydantic.mypy"]
+
+[[tool.mypy.overrides]]
+module = ["pandas.*", "lightgbm.*", "shap.*", "ortools.*", "prophet.*", "sklearn.*", "scipy.*", "joblib.*", "pyarrow.*"]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+testpaths = ["engine/tests", "api/tests"]
+addopts = "-ra --strict-markers"
+markers = ["slow: long-running test (deselect with -m 'not slow')"]

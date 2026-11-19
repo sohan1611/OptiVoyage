@@ -1,0 +1,38 @@
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: optivoyage
+      POSTGRES_PASSWORD: optivoyage
+      POSTGRES_DB: optivoyage
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U optivoyage -d optivoyage"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+  api:
+    build:
+      context: .
+      dockerfile: docker/api.Dockerfile
+    environment:
+      OPTIVOYAGE_DATABASE_URL: postgresql+psycopg://optivoyage:optivoyage@db:5432/optivoyage
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - ./artifacts:/app/artifacts
+  web:
+    build:
+      context: .
+      dockerfile: docker/web.Dockerfile
+    ports:
+      - "8080:80"
+    depends_on:
+      - api
+
+volumes:
+  postgres_data:

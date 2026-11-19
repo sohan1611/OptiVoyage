@@ -1,0 +1,23 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "optivoyage-engine"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+  "numpy>=2.1", "pandas>=3.0", "pyarrow>=17", "scipy>=1.14",
+  "scikit-learn>=1.5", "lightgbm>=4.5", "duckdb>=1.1", "pandera>=0.24",
+  "pydantic>=2.8", "typer>=0.12", "rich>=13", "pyyaml>=6", "joblib>=1.4", "shap>=0.46",
+]
+
+[project.optional-dependencies]
+prophet = ["prophet>=1.1.6"]
+ortools = ["ortools>=9.11"]
+
+[project.scripts]
+optivoyage = "optivoyage.cli:app"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/optivoyage"]

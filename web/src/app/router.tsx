@@ -1,0 +1,120 @@
+import {
+  createRootRoute,
+  createRoute,
+  createRouter,
+  lazyRouteComponent,
+  Outlet,
+  redirect,
+  type RouterHistory,
+} from '@tanstack/react-router';
+const rootRoute = createRootRoute({
+  component: Outlet,
+  notFoundComponent: lazyRouteComponent(() => import('@/pages/not-found')),
+});
+const landingRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/',
+  component: lazyRouteComponent(() => import('@/pages/landing')),
+});
+const appRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/app',
+  component: lazyRouteComponent(() => import('@/components/layout/app-shell')),
+});
+const appIndex = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/',
+  beforeLoad: () =>
+    redirect({ to: '/app/command-center', replace: true, throw: true }),
+});
+const commandCenterRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: 'command-center',
+  component: lazyRouteComponent(() => import('@/pages/command-center')),
+});
+const opportunitiesRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: 'opportunities',
+  component: lazyRouteComponent(() => import('@/pages/opportunities')),
+});
+const optimizerRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: 'optimizer',
+  component: lazyRouteComponent(() => import('@/pages/optimizer')),
+});
+const demandRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: 'demand',
+  component: lazyRouteComponent(() => import('@/pages/demand')),
+});
+const modelLabRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: 'model-lab',
+  component: lazyRouteComponent(() => import('@/pages/model-lab')),
+});
+const riskRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: 'risk',
+  component: lazyRouteComponent(() => import('@/pages/risk')),
+});
+const pricingRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: 'pricing',
+  component: lazyRouteComponent(() => import('@/pages/pricing')),
+});
+const liveOpsRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: 'live-ops',
+  component: lazyRouteComponent(() => import('@/pages/live-ops')),
+});
+const proofRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: 'proof',
+  component: lazyRouteComponent(() => import('@/pages/proof')),
+});
+const settingsRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: 'settings',
+  component: lazyRouteComponent(() => import('@/pages/settings')),
+});
+const appNotFoundRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '$',
+  component: lazyRouteComponent(() => import('@/pages/not-found')),
+});
+const routeTree = rootRoute.addChildren([
+  landingRoute,
+  appRoute.addChildren([
+    appIndex,
+    commandCenterRoute,
+    opportunitiesRoute,
+    optimizerRoute,
+    demandRoute,
+    modelLabRoute,
+    riskRoute,
+    pricingRoute,
+    liveOpsRoute,
+    proofRoute,
+    settingsRoute,
+    appNotFoundRoute,
+  ]),
+]);
+export function createAppRouter(history?: RouterHistory) {
+  return createRouter({
+    routeTree,
+    history,
+    defaultPreload: 'intent',
+    scrollRestoration: true,
+    defaultPendingComponent: () => (
+      <div className="p-8 text-sm text-subtle" role="status">
+        Preparing your workspace…
+      </div>
+    ),
+  });
+}
+export const router = createAppRouter();
+declare module '@tanstack/react-router' {
+  interface Register {
+    router: typeof router;
+  }
+}

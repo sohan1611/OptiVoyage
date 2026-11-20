@@ -77,7 +77,7 @@ describe('landing page', () => {
         'Sohan Mandal',
         'Arkadyuti Kumar',
         'Samanway Chowdhury',
-        'Soumaraj Nandy',
+        'Soumyaraj Nandy',
       ]) {
         expect(
           screen.getByRole('heading', { level: 3, name }),

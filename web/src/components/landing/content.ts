@@ -62,5 +62,5 @@ export const team = [
   { name: 'Sohan Mandal', initials: 'SM', role: 'ML & optimization' },
   { name: 'Arkadyuti Kumar', initials: 'AK', role: 'Forecasting' },
   { name: 'Samanway Chowdhury', initials: 'SC', role: 'Backend & data' },
-  { name: 'Soumaraj Nandy', initials: 'SN', role: 'Frontend & experience' },
+  { name: 'Soumyaraj Nandy', initials: 'SN', role: 'Frontend & experience' },
 ] as const;

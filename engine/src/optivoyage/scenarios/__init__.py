@@ -1,3 +1,23 @@
-"""Reproducible scenario generation for uncertain market outcomes.
+"""Reproducible joint demand, cancellation, price and currency scenarios."""
 
-This package owns this stage of the inventory decision workflow."""
+from optivoyage.scenarios.cancellations import (
+    CancellationRates,
+    draw_cancellations,
+    estimate_cancellation_rates,
+    lead_buckets,
+)
+from optivoyage.scenarios.dependence import FactorLoadings, fit_loadings
+from optivoyage.scenarios.generator import ScenarioSet, generate
+from optivoyage.scenarios.marginals import QuantileMarginals
+
+__all__ = [
+    "CancellationRates",
+    "FactorLoadings",
+    "QuantileMarginals",
+    "ScenarioSet",
+    "draw_cancellations",
+    "estimate_cancellation_rates",
+    "fit_loadings",
+    "generate",
+    "lead_buckets",
+]

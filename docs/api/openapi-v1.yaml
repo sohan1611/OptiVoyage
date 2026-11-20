@@ -399,6 +399,257 @@ paths:
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
+  # ---------------------------------------------------------------- M4 additions
+  /backtests:
+    post:
+      operationId: createBacktest
+      x-milestone: M4
+      tags: [backtests]
+      summary: Queue a seasonal strategy comparison on the simulated twin
+      description: Poll the existing job status URL for a Job; its result_id identifies the completed backtest report.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/BacktestRequest" }
+      responses:
+        "202":
+          description: Backtest queued
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/JobAccepted" }
+        "422":
+          description: Invalid request
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+  /backtests/latest:
+    get:
+      operationId: getLatestBacktest
+      x-milestone: M4
+      tags: [backtests]
+      responses:
+        "200":
+          description: Most recently generated backtest report
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BacktestReport" }
+        "404":
+          description: No completed backtest report yet
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "422":
+          description: Invalid query parameters
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+  /backtests/{backtest_id}:
+    get:
+      operationId: getBacktest
+      x-milestone: M4
+      tags: [backtests]
+      parameters:
+        - { name: backtest_id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: A previously generated backtest report
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BacktestReport" }
+        "404":
+          description: Unknown backtest
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "422":
+          description: Invalid backtest identifier
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+  /sim/sessions:
+    post:
+      operationId: createSimSession
+      x-milestone: M4
+      tags: [sim]
+      summary: Start a weekly live-operations simulation for a plan
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SimSessionRequest" }
+      responses:
+        "201":
+          description: Simulation session created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SimSession" }
+        "404":
+          description: Unknown plan
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "422":
+          description: Invalid request or start week (must be a Monday)
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+  /sim/sessions/{session_id}:
+    get:
+      operationId: getSimSession
+      x-milestone: M4
+      tags: [sim]
+      parameters:
+        - { name: session_id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Simulation session at its current weekly clock
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SimSession" }
+        "404":
+          description: Unknown simulation session
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "422":
+          description: Invalid session identifier
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+  /sim/sessions/{session_id}/advance:
+    post:
+      operationId: advanceSimSession
+      x-milestone: M4
+      tags: [sim]
+      summary: Advance the simulation clock by one or more weeks
+      parameters:
+        - { name: session_id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AdvanceRequest" }
+      responses:
+        "200":
+          description: Simulation session after advancing the clock
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SimSession" }
+        "404":
+          description: Unknown simulation session
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "409":
+          description: Simulation session already finished
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "422":
+          description: Invalid session identifier or request
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+  /sim/sessions/{session_id}/pickup:
+    get:
+      operationId: getSimPickup
+      x-milestone: M4
+      tags: [sim]
+      parameters:
+        - { name: session_id, in: path, required: true, schema: { type: string } }
+        - { name: product_id, in: query, required: true, schema: { type: string } }
+        - { name: travel_week, in: query, required: true, schema: { type: string, format: date }, description: ISO travel week identified by its Monday date }
+      responses:
+        "200":
+          description: Weekly booking pickup and reforecast for the selected item
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PickupSeries" }
+        "404":
+          description: Unknown simulation session, product or travel week
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "422":
+          description: Invalid identifiers or travel week (must be a Monday)
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+  /sim/sessions/{session_id}/alerts:
+    get:
+      operationId: listSimAlerts
+      x-milestone: M4
+      tags: [sim]
+      parameters:
+        - { name: session_id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Simulation alerts and recommended actions
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/SimAlert" } }
+        "404":
+          description: Unknown simulation session
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "422":
+          description: Invalid session identifier
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+  /sim/sessions/{session_id}/actions:
+    post:
+      operationId: applySimAction
+      x-milestone: M4
+      tags: [sim]
+      parameters:
+        - { name: session_id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SimActionRequest" }
+      responses:
+        "200":
+          description: Action outcome and updated simulation KPIs
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SimActionResult" }
+        "404":
+          description: Unknown simulation session or alert
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "422":
+          description: Invalid session identifier or action request
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+  /sim/sessions/{session_id}/timeline:
+    get:
+      operationId: getSimTimeline
+      x-milestone: M4
+      tags: [sim]
+      parameters:
+        - { name: session_id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Simulation event timeline
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/SimEvent" } }
+        "404":
+          description: Unknown simulation session
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "422":
+          description: Invalid session identifier
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
 components:
   schemas:
     Problem:
@@ -956,3 +1207,162 @@ components:
         availability_probability: { type: number, minimum: 0, maximum: 1 }
         rationale: { type: string }
         points: { type: array, items: { $ref: "#/components/schemas/TimingPoint" } }
+    # ------------------------------------------------------------ M4 schemas (x-milestone: M4)
+    StrategyId:
+      x-milestone: M4
+      type: string
+      enum: [naive_last_year, proportional, newsvendor_greedy, optivoyage, oracle]
+    SeasonId:
+      x-milestone: M4
+      type: string
+      enum: [diwali_2024, christmas_2024, summer_2025, diwali_2025, christmas_2025, summer_2026]
+    BacktestRequest:
+      x-milestone: M4
+      type: object
+      required: [budget, seed]
+      properties:
+        budget: { type: number, exclusiveMinimum: 0, maximum: 10000000000, description: Maximum spend per strategy and season in INR }
+        strategies: { type: array, minItems: 1, uniqueItems: true, items: { $ref: "#/components/schemas/StrategyId" }, default: [naive_last_year, proportional, newsvendor_greedy, optivoyage, oracle] }
+        seasons: { type: array, minItems: 1, uniqueItems: true, items: { $ref: "#/components/schemas/SeasonId" }, default: [diwali_2024, christmas_2024, summer_2025, diwali_2025, christmas_2025, summer_2026] }
+        risk_aversion: { type: number, minimum: 0, default: 0.5, description: Risk penalty coefficient }
+        seed: { type: integer, minimum: 0, description: Explicit random seed for reproducible backtests }
+    BacktestResult:
+      x-milestone: M4
+      type: object
+      required: [strategy, season, spend, realized_profit, realized_roi, sell_through, unsold_units, unsold_cost, lost_sales_units, cvar_95]
+      properties:
+        strategy: { $ref: "#/components/schemas/StrategyId" }
+        season: { $ref: "#/components/schemas/SeasonId" }
+        spend: { type: number, minimum: 0, description: Inventory spend in INR }
+        realized_profit: { type: number, description: Realized profit in INR }
+        realized_roi: { type: number, description: Realized profit divided by spend }
+        sell_through: { type: number, minimum: 0, maximum: 1 }
+        unsold_units: { type: integer, minimum: 0 }
+        unsold_cost: { type: number, minimum: 0, description: Cost of unsold inventory in INR }
+        lost_sales_units: { type: integer, minimum: 0 }
+        cvar_95: { type: [number, "null"], description: Conditional value at risk at 95% confidence in INR; null when unavailable }
+    BacktestSummary:
+      x-milestone: M4
+      type: object
+      required: [strategy, total_realized_profit, mean_roi, mean_sell_through, worst_season_profit, share_of_oracle]
+      properties:
+        strategy: { $ref: "#/components/schemas/StrategyId" }
+        total_realized_profit: { type: number, description: Total realized profit across the requested seasons in INR }
+        mean_roi: { type: number, description: Arithmetic mean of seasonal realized ROI }
+        mean_sell_through: { type: number, minimum: 0, maximum: 1 }
+        worst_season_profit: { type: number, description: Lowest seasonal realized profit in INR }
+        share_of_oracle: { type: number, description: Total realized profit divided by oracle total realized profit over the same seasons }
+    BacktestReport:
+      x-milestone: M4
+      type: object
+      required: [request, results, summary, generated_at, simulated]
+      properties:
+        request: { $ref: "#/components/schemas/BacktestRequest" }
+        results: { type: array, items: { $ref: "#/components/schemas/BacktestResult" } }
+        summary: { type: array, items: { $ref: "#/components/schemas/BacktestSummary" } }
+        generated_at: { type: string, format: date-time }
+        simulated: { type: boolean, const: true, description: Results always come from the simulated twin }
+    SimSessionRequest:
+      x-milestone: M4
+      type: object
+      required: [plan_id, seed]
+      properties:
+        plan_id: { type: string }
+        start_week: { type: [string, "null"], format: date, default: null, description: ISO start week identified by its Monday date; null uses the plan simulation start week }
+        seed: { type: integer, minimum: 0, description: Explicit random seed for reproducible simulation }
+    SimKpis:
+      x-milestone: M4
+      type: object
+      required: [realized_revenue, realized_profit, static_plan_profit, units_sold, units_unsold_projected, sell_through_to_date]
+      properties:
+        realized_revenue: { type: number, minimum: 0, description: Revenue realized to date in INR }
+        realized_profit: { type: number, description: Profit realized to date in INR }
+        static_plan_profit: { type: number, description: Profit in INR for the same plan and simulation clock without operational actions }
+        units_sold: { type: integer, minimum: 0 }
+        units_unsold_projected: { type: number, minimum: 0, description: Projected units remaining unsold at the end of the session }
+        sell_through_to_date: { type: number, minimum: 0, maximum: 1 }
+    SimSession:
+      x-milestone: M4
+      type: object
+      required: [session_id, plan_id, current_week, start_week, end_week, status, kpis, items]
+      properties:
+        session_id: { type: string }
+        plan_id: { type: string }
+        current_week: { type: string, format: date, description: Current ISO simulation week identified by its Monday date }
+        start_week: { type: string, format: date, description: First ISO simulation week identified by its Monday date }
+        end_week: { type: string, format: date, description: Last ISO simulation week identified by its Monday date }
+        status: { type: string, enum: [running, finished] }
+        kpis: { $ref: "#/components/schemas/SimKpis" }
+        items: { type: integer, minimum: 0, description: Number of product and travel-week items in the session }
+    AdvanceRequest:
+      x-milestone: M4
+      type: object
+      properties:
+        weeks: { type: integer, minimum: 1, maximum: 8, default: 1 }
+    PickupPoint:
+      x-milestone: M4
+      type: object
+      required: [lead, bookings_on_hand, expected_p25, expected_p50, expected_p75, reforecast_demand]
+      properties:
+        lead: { type: integer, minimum: 0, description: Whole weeks before the Monday-dated ISO travel week }
+        bookings_on_hand: { type: integer, minimum: 0, description: Units booked at this lead }
+        expected_p25: { type: number, minimum: 0, description: 25th percentile of expected bookings on hand in units }
+        expected_p50: { type: number, minimum: 0, description: 50th percentile of expected bookings on hand in units }
+        expected_p75: { type: number, minimum: 0, description: 75th percentile of expected bookings on hand in units }
+        reforecast_demand: { type: number, minimum: 0, description: Updated demand forecast in units }
+    PickupSeries:
+      x-milestone: M4
+      type: object
+      required: [weeks]
+      properties:
+        weeks: { type: array, items: { $ref: "#/components/schemas/PickupPoint" } }
+    SimActionKind:
+      x-milestone: M4
+      type: string
+      enum: [reprice, release, resell, top_up, hold]
+    SimAlert:
+      x-milestone: M4
+      type: object
+      required: [alert_id, week, kind, product_id, product_name, travel_week, severity, message, recommended_action, expected_impact, status]
+      properties:
+        alert_id: { type: string }
+        week: { type: string, format: date, description: ISO simulation week identified by its Monday date }
+        kind: { type: string, enum: [pickup_lag, pickup_surge, release_deadline, unsold_stock] }
+        product_id: { type: string }
+        product_name: { type: string }
+        travel_week: { type: string, format: date, description: ISO travel week identified by its Monday date }
+        severity: { type: string, enum: [info, warning, critical] }
+        message: { type: string }
+        recommended_action: { $ref: "#/components/schemas/SimActionKind" }
+        expected_impact: { type: number, description: Expected change in profit from the recommended action in INR }
+        status: { type: string, enum: [open, accepted, dismissed] }
+    SimActionRequest:
+      x-milestone: M4
+      type: object
+      required: [alert_id, action]
+      properties:
+        alert_id: { type: string }
+        action: { $ref: "#/components/schemas/SimActionKind" }
+        parameters: { type: [object, "null"], additionalProperties: true, default: null, description: Action-specific parameters; monetary values are INR }
+    SimActionResult:
+      x-milestone: M4
+      type: object
+      required: [alert_id, action, applied, expected_impact, message, kpis]
+      properties:
+        alert_id: { type: string }
+        action: { $ref: "#/components/schemas/SimActionKind" }
+        applied: { type: boolean }
+        expected_impact: { type: number, description: Expected change in profit from the action in INR }
+        message: { type: string }
+        kpis: { $ref: "#/components/schemas/SimKpis" }
+    SimEvent:
+      x-milestone: M4
+      type: object
+      required: [week, kind, product_id, units, amount, message]
+      properties:
+        week: { type: string, format: date, description: ISO simulation week identified by its Monday date }
+        kind: { type: string, enum: [booking, cancellation, alert, action, release, resale, markdown] }
+        product_id: { type: [string, "null"] }
+        units: { type: [integer, "null"], minimum: 0 }
+        amount: { type: [number, "null"], description: Event amount in INR; null when no monetary amount applies }
+        message: { type: string }

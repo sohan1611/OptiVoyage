@@ -108,6 +108,67 @@ paths:
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
+  # ---------------------------------------------------------------- M2 additions
+  /forecasts/heatmap:
+    get:
+      operationId: getDemandHeatmap
+      x-milestone: M2
+      tags: [forecasts]
+      summary: Destination × travel-week demand grid for the planning horizon
+      responses:
+        "200":
+          description: Heatmap cells
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DemandHeatmap" }
+  /forecasts/items/{product_id}:
+    get:
+      operationId: getItemForecast
+      x-milestone: M2
+      tags: [forecasts]
+      summary: History, unconstrained demand, quantile forecast and drivers for one product
+      parameters:
+        - { name: product_id, in: path, required: true, schema: { type: string } }
+        - { name: driver_week, in: query, required: false, schema: { type: [string, "null"], format: date }, description: Travel week whose SHAP drivers to return (default first horizon week) }
+      responses:
+        "200":
+          description: Item forecast
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ItemForecast" }
+        "404":
+          description: Unknown product
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+  /opportunities:
+    get:
+      operationId: listOpportunities
+      x-milestone: M2
+      tags: [opportunities]
+      parameters:
+        - { name: destination_id, in: query, required: false, schema: { type: string } }
+        - { name: kind, in: query, required: false, schema: { $ref: "#/components/schemas/ProductKind" } }
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 500, default: 100 } }
+        - { name: offset, in: query, required: false, schema: { type: integer, minimum: 0, default: 0 } }
+      responses:
+        "200":
+          description: Ranked candidate items
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OpportunityPage" }
+  /models/metrics:
+    get:
+      operationId: getModelMetrics
+      x-milestone: M2
+      tags: [models]
+      summary: Backtest accuracy, calibration and unconstraining quality of the active models
+      responses:
+        "200":
+          description: Model metrics
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ModelMetrics" }
 components:
   schemas:
     Problem:
@@ -304,3 +365,148 @@ components:
         metrics: { $ref: "#/components/schemas/PlanMetrics" }
         allocation: { $ref: "#/components/schemas/PlanAllocation" }
         lines: { type: array, items: { $ref: "#/components/schemas/PlanLine" } }
+    # ------------------------------------------------------------ M2 schemas (x-milestone: M2)
+    HeatmapCell:
+      x-milestone: M2
+      type: object
+      required: [destination_id, week, p10, p50, p90, yoy_lift, event]
+      properties:
+        destination_id: { type: string }
+        week: { type: string, format: date }
+        p10: { type: number }
+        p50: { type: number, description: Sum of item P50 demand for the destination and week }
+        p90: { type: number }
+        yoy_lift: { type: [number, "null"], description: "P50 ÷ same week last year − 1" }
+        event: { type: [string, "null"], description: Strongest calendar event in that week }
+    DemandHeatmap:
+      x-milestone: M2
+      type: object
+      required: [weeks, destinations, cells]
+      properties:
+        weeks: { type: array, items: { type: string, format: date } }
+        destinations: { type: array, items: { $ref: "#/components/schemas/Destination" } }
+        cells: { type: array, items: { $ref: "#/components/schemas/HeatmapCell" } }
+    HistoryPoint:
+      x-milestone: M2
+      type: object
+      required: [stay_week, bookings, unconstrained, sold_out]
+      properties:
+        stay_week: { type: string, format: date }
+        bookings: { type: number }
+        unconstrained: { type: number }
+        sold_out: { type: boolean }
+    ForecastPoint:
+      x-milestone: M2
+      type: object
+      required: [stay_week, q05, q10, q25, q50, q75, q90, q95]
+      properties:
+        stay_week: { type: string, format: date }
+        q05: { type: number }
+        q10: { type: number }
+        q25: { type: number }
+        q50: { type: number }
+        q75: { type: number }
+        q90: { type: number }
+        q95: { type: number }
+    CalendarMarker:
+      x-milestone: M2
+      type: object
+      required: [name, kind, start_date, end_date, intensity]
+      properties:
+        name: { type: string }
+        kind: { type: string }
+        start_date: { type: string, format: date }
+        end_date: { type: string, format: date }
+        intensity: { type: number }
+    Driver:
+      x-milestone: M2
+      type: object
+      required: [feature, label, contribution]
+      properties:
+        feature: { type: string }
+        label: { type: string, examples: ["Christmas week"] }
+        contribution: { type: number, description: SHAP contribution in units of demand }
+    ModelInfo:
+      x-milestone: M2
+      type: object
+      required: [name, version, trained_at]
+      properties:
+        name: { type: string, examples: [lightgbm_quantile_cqr] }
+        version: { type: string }
+        trained_at: { type: string, format: date-time }
+    ItemForecast:
+      x-milestone: M2
+      type: object
+      required: [product, history, forecast, events, driver_week, drivers, model]
+      properties:
+        product: { $ref: "#/components/schemas/Product" }
+        history: { type: array, items: { $ref: "#/components/schemas/HistoryPoint" } }
+        forecast: { type: array, items: { $ref: "#/components/schemas/ForecastPoint" } }
+        events: { type: array, items: { $ref: "#/components/schemas/CalendarMarker" } }
+        driver_week: { type: string, format: date }
+        drivers: { type: array, items: { $ref: "#/components/schemas/Driver" } }
+        model: { $ref: "#/components/schemas/ModelInfo" }
+    Opportunity:
+      x-milestone: M2
+      type: object
+      required: [item_id, product_id, product_name, kind, destination_id, destination_name, travel_week, score, demand_p50, demand_gap, unit_cost, market_rate, rate_discount, margin, sell_through_probability, reasons]
+      properties:
+        item_id: { type: string, description: "product_id + travel week" }
+        product_id: { type: string }
+        product_name: { type: string }
+        kind: { $ref: "#/components/schemas/ProductKind" }
+        destination_id: { type: string }
+        destination_name: { type: string }
+        travel_week: { type: string, format: date }
+        score: { type: number }
+        demand_p50: { type: number }
+        demand_gap: { type: number }
+        unit_cost: { type: number }
+        market_rate: { type: number }
+        rate_discount: { type: number, description: "1 − unit_cost ÷ market_rate" }
+        margin: { type: number, description: Expected selling price − unit cost }
+        sell_through_probability: { type: number, minimum: 0, maximum: 1 }
+        reasons: { type: array, items: { $ref: "#/components/schemas/ReasonCode" } }
+    OpportunityPage:
+      x-milestone: M2
+      type: object
+      required: [items, total, limit, offset]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/Opportunity" } }
+        total: { type: integer }
+        limit: { type: integer }
+        offset: { type: integer }
+    SegmentMetric:
+      x-milestone: M2
+      type: object
+      required: [segment, wape, coverage_p10_p90, rows]
+      properties:
+        segment: { type: string, examples: ["lead 8", beach] }
+        wape: { type: number }
+        coverage_p10_p90: { type: number }
+        rows: { type: integer }
+    CalibrationPoint:
+      x-milestone: M2
+      type: object
+      required: [nominal, empirical]
+      properties:
+        nominal: { type: number }
+        empirical: { type: number }
+    ModelMetrics:
+      x-milestone: M2
+      type: object
+      required: [model, wape, pinball, coverage_p10_p90, bias, baseline_wape_seasonal_naive, baseline_wape_moving_average, by_lead, by_dest_type, calibration, unconstraining_recovery, unconstraining_wape, raw_bookings_wape]
+      properties:
+        model: { $ref: "#/components/schemas/ModelInfo" }
+        wape: { type: number }
+        pinball: { type: number }
+        coverage_p10_p90: { type: number }
+        bias: { type: number }
+        baseline_wape_seasonal_naive: { type: number }
+        baseline_wape_moving_average: { type: number }
+        by_lead: { type: array, items: { $ref: "#/components/schemas/SegmentMetric" } }
+        by_dest_type: { type: array, items: { $ref: "#/components/schemas/SegmentMetric" } }
+        calibration: { type: array, items: { $ref: "#/components/schemas/CalibrationPoint" } }
+        unconstraining_recovery: { type: number }
+        unconstraining_wape: { type: number }
+        raw_bookings_wape: { type: number }

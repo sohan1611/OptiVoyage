@@ -1,22 +1,26 @@
 """Cached observed-data planning context and transport-independent plan records."""
 
+import logging
 from dataclasses import dataclass
 from datetime import date
 from time import perf_counter
-from typing import Self
+from typing import Literal, Self
 
 import numpy as np
 import pandas as pd
 
 from optivoyage.data.store import DatasetStore
-from optivoyage.demand.baseline import QUANTILE_COLUMNS, SeasonalNaiveForecaster
-from optivoyage.domain.time import weeks_between
+from optivoyage.demand.baseline import QUANTILE_COLUMNS, Forecaster, SeasonalNaiveForecaster
+from optivoyage.demand.registry import load_latest, train_and_save
+from optivoyage.domain.time import week_start, weeks_between
 from optivoyage.features.modeling import FeatureTable, build_modeling_table
 from optivoyage.optimize.distributions import QuantileDistributions
 from optivoyage.optimize.economics import build_economics
 from optivoyage.optimize.greedy import allocate_greedy
 from optivoyage.optimize.newsvendor import critical_ratio, expected_profit
 from optivoyage.optimize.reasons import ReasonCode, reason_codes
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True, slots=True)
@@ -139,7 +143,7 @@ class PlanningContext:
 
     store: DatasetStore
     features: FeatureTable
-    forecaster: SeasonalNaiveForecaster
+    forecaster: Forecaster
     items: pd.DataFrame
     distributions: QuantileDistributions
     destinations: pd.DataFrame
@@ -148,16 +152,42 @@ class PlanningContext:
     reasons: tuple[tuple[ReasonCode, ...], ...]
 
     @classmethod
-    def build(cls, store: DatasetStore) -> Self:
-        """Build all weekly leads once; cache closest-as-of forecasts and offer economics."""
+    def build(
+        cls,
+        store: DatasetStore,
+        *,
+        forecaster: Literal["auto", "baseline", "lightgbm"] = "auto",
+    ) -> Self:
+        """Cache freshest weekly forecasts; baseline skips models, auto allows a training fallback.
+
+        Explicit lightgbm selection propagates loading/training failures instead of
+        silently substituting the baseline. Demand is in units and economics in INR.
+        """
+        if forecaster not in {"auto", "baseline", "lightgbm"}:
+            raise ValueError("forecaster must be auto, baseline or lightgbm")
         horizon = weeks_between(store.config.as_of, store.config.horizon_end)
         leads = tuple(range(1, max(12, len(horizon) - 1) + 1))
         features = build_modeling_table(store, decision_leads=leads)
-        forecaster = SeasonalNaiveForecaster().fit(features)
+        active_forecaster: Forecaster
+        if forecaster == "baseline":
+            active_forecaster = SeasonalNaiveForecaster().fit(features)
+        else:
+            try:
+                registered = load_latest(store)
+                active_forecaster = registered if registered is not None else train_and_save(store)
+            except Exception as exc:
+                if forecaster == "lightgbm":
+                    raise
+                logger.warning(
+                    "Probabilistic forecast training failed; using seasonal naive: %s", exc
+                )
+                active_forecaster = SeasonalNaiveForecaster().fit(features)
         frame = features.frame
-        future = frame.loc[~frame["is_train"]].sort_values("decision_week")
+        future = frame.loc[
+            ~frame["is_train"] & (frame["decision_week"] <= week_start(store.config.as_of))
+        ].sort_values("decision_week")
         future = future.drop_duplicates(["product_id", "stay_week"], keep="last")
-        forecast = forecaster.predict(future)
+        forecast = active_forecaster.predict(future)
         inputs = future[
             ["product_id", "stay_week", "hist_same_week_last_year", "cal_event_intensity"]
         ]
@@ -197,7 +227,7 @@ class PlanningContext:
         return cls(
             store,
             features,
-            forecaster,
+            active_forecaster,
             items,
             QuantileDistributions(items[QUANTILE_COLUMNS].to_numpy(dtype=np.float64)),
             store.table("destinations"),

@@ -1,6 +1,7 @@
 """Explicitly opted-in ground-truth validation of completed-item demand recovery."""
 
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
+from typing import TYPE_CHECKING
 
 import numpy as np
 import pandas as pd
@@ -8,6 +9,9 @@ import pandas as pd
 from optivoyage.data.store import DatasetStore
 from optivoyage.demand.unconstrain import unconstrain
 from optivoyage.domain.time import week_start
+
+if TYPE_CHECKING:
+    from optivoyage.demand.backtest import BacktestReport
 
 
 @dataclass(frozen=True, slots=True)
@@ -92,4 +96,35 @@ def evaluate_unconstraining(store_with_hidden: DatasetStore) -> UnconstrainingRe
         auto=auto_metrics,
         raw_bookings=_metrics(joined, "observed_bookings"),
         log_price_slope=float(automatic.attrs["log_price_slope"]),
+    )
+
+
+def evaluate_forecast(
+    store_with_hidden: DatasetStore, report: "BacktestReport"
+) -> "BacktestReport":
+    """Add hidden-demand WAPE on exactly the backtest rows; requires allow_hidden=True.
+
+    Hidden demand is used solely for scoring completed test stays. Repeated items
+    across origins/leads retain their original weights, and recovery metrics use
+    the completed-stay censoring cohort from evaluate_unconstraining.
+    """
+    truth = store_with_hidden.hidden("ground_truth_demand")
+    rows = report.predictions.merge(
+        truth[["product_id", "stay_week", "true_demand"]],
+        on=["product_id", "stay_week"],
+        how="left",
+        validate="many_to_one",
+    )
+    if rows["true_demand"].isna().any():
+        raise ValueError("Ground truth is missing forecast test rows")
+    actual = rows["true_demand"].to_numpy(float)
+    total = float(actual.sum())
+    error = float(np.abs(rows["q50"].to_numpy(float) - actual).sum())
+    recovery = evaluate_unconstraining(store_with_hidden)
+    return replace(
+        report,
+        ground_truth_wape=error / total if total else 0.0,
+        unconstraining_recovery=recovery.auto.recovery_ratio,
+        unconstraining_wape=recovery.auto.wape,
+        raw_bookings_wape=recovery.raw_bookings.wape,
     )

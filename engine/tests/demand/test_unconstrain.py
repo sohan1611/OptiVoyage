@@ -222,9 +222,10 @@ def test_unconstrain_evaluation_excludes_incomplete_stays(
 
 
 @pytest.mark.parametrize("method", ["auto", "search", "em"])
-def test_unconstrain_cli(method: str) -> None:
+def test_unconstrain_cli(method: str, tmp_path: Path) -> None:
     result = CliRunner().invoke(
-        app, ["demand", "unconstrain", "--preset", "tiny", "--method", method]
+        app,
+        ["demand", "unconstrain", "--preset", "tiny", "--method", method, "--root", str(tmp_path)],
     )
     assert result.exit_code == 0, result.output
     assert "Censored recovery" in result.output

@@ -53,20 +53,17 @@ app.add_typer(demand_app, name="demand")
 def demand_unconstrain(
     preset: str = typer.Option("small"),
     method: str = typer.Option("auto", help="auto, search or em."),
+    root: Annotated[Path, typer.Option()] = Path("artifacts"),
 ) -> None:
-    """Print completed-stay demand recovery; generated datasets use temporary storage."""
-    from tempfile import TemporaryDirectory
-
+    """Print completed-stay demand recovery using a dataset under the selected root."""
     from optivoyage.data import DatasetStore, ensure_dataset
     from optivoyage.demand.evaluation import evaluate_unconstraining
 
     if method not in {"auto", "search", "em"}:
         raise typer.BadParameter("Choose auto, search or em", param_hint="--method")
-    with TemporaryDirectory(prefix="ov-unconstrain-") as directory:
-        root = Path(directory)
-        observed = ensure_dataset(preset, root)
-        store = DatasetStore.open(root, observed.path.name, allow_hidden=True)
-        report = evaluate_unconstraining(store)
+    observed = ensure_dataset(preset, root)
+    store = DatasetStore.open(root, observed.path.name, allow_hidden=True)
+    report = evaluate_unconstraining(store)
     table = Table("Metric", title=f"Demand recovery — {preset} (completed stays)")
     methods = {"search": report.search, "em": report.em}
     selected = [
@@ -108,6 +105,97 @@ def catalog(
         table.add_row(name.replace("_", " ").title(), str(count))
     table.add_row("Config hash", config_hash(config))
     Console().print(table)
+
+
+forecast_app = typer.Typer(
+    help="Train calibrated demand forecasts and audit rolling-origin accuracy."
+)
+app.add_typer(forecast_app, name="forecast")
+
+
+def _forecast_run(preset: str, root: Path, backend: str, n_jobs: int) -> None:
+    from typing import cast
+
+    from optivoyage.data import DatasetStore, ensure_dataset
+    from optivoyage.demand.backtest import run_backtest
+    from optivoyage.demand.evaluation import evaluate_forecast
+    from optivoyage.demand.lgbm import ForecasterOptions
+    from optivoyage.demand.registry import train_and_save
+    from optivoyage.demand.seasonality import Backend
+    from optivoyage.features.modeling import build_modeling_table
+
+    if backend not in {"auto", "prophet", "fourier"}:
+        raise typer.BadParameter("Choose auto, prophet or fourier", param_hint="--backend")
+    options: ForecasterOptions = {"backend": cast(Backend, backend), "n_jobs": n_jobs}
+    console = Console()
+    started = perf_counter()
+    store = ensure_dataset(preset, root)
+    console.print(f"Dataset ready: {perf_counter() - started:.2f}s")
+    features = build_modeling_table(store)
+    console.print(f"Features ready: {perf_counter() - started:.2f}s")
+    report = run_backtest(store, features, model_options=options)
+    console.print(f"Backtest complete: {report.seconds:.2f}s")
+    evaluation_store = DatasetStore.open(root, store.path.name, allow_hidden=True)
+    report = evaluate_forecast(evaluation_store, report)
+    model = train_and_save(store, features, report=report, model_options=options)
+    metrics = {
+        "LightGBM": report.metrics,
+        "Seasonal naive": report.baselines["seasonal_naive"],
+        "Moving average": report.baselines["moving_average"],
+    }
+    summary = Table("Model / segment", "WAPE", "Pinball", "Coverage p10-p90", "Bias")
+    for name, value in metrics.items():
+        summary.add_row(
+            name,
+            f"{value.wape:.2%}",
+            f"{value.pinball:.4f}",
+            f"{value.coverage_p10_p90:.2%}",
+            f"{value.bias:.2%}",
+        )
+        for segment in (*value.by_lead, *value.by_dest_type):
+            summary.add_row(
+                f"  {name}: {segment.segment}",
+                f"{segment.wape:.2%}",
+                "",
+                f"{segment.coverage_p10_p90:.2%}",
+                "",
+            )
+    console.print(summary)
+    calibration = Table("Nominal", *metrics, title="Calibration: P(demand <= quantile)")
+    for index, point in enumerate(report.metrics.calibration):
+        calibration.add_row(
+            f"{point.nominal:.0%}",
+            *(f"{m.calibration[index].empirical:.2%}" for m in metrics.values()),
+        )
+    console.print(calibration)
+    console.print(f"Ground-truth WAPE: {report.ground_truth_wape:.2%}")
+    console.print(f"Model: {model.version} at {store.path / 'models' / model.version}")
+    console.print(
+        f"Train: {model.training_seconds:.2f}s; backtest: {report.seconds:.2f}s; "
+        f"total: {perf_counter() - started:.2f}s"
+    )
+
+
+@forecast_app.command("train")
+def forecast_train(
+    preset: str = typer.Option("small"),
+    root: Annotated[Path, typer.Option()] = Path("artifacts"),
+    backend: str = typer.Option("auto", help="auto, prophet or fourier seasonality."),
+    n_jobs: int = typer.Option(-1, help="Training and destination fitting threads."),
+) -> None:
+    """Train and register seven calibrated quantile models with six-origin backtest evidence."""
+    _forecast_run(preset, root, backend, n_jobs)
+
+
+@forecast_app.command("backtest")
+def forecast_backtest(
+    preset: str = typer.Option("small"),
+    root: Annotated[Path, typer.Option()] = Path("artifacts"),
+    backend: str = typer.Option("auto", help="auto, prophet or fourier seasonality."),
+    n_jobs: int = typer.Option(-1, help="Training and destination fitting threads."),
+) -> None:
+    """Print baseline, segment, calibration and ground-truth metrics; save models and PIT rows."""
+    _forecast_run(preset, root, backend, n_jobs)
 
 
 @app.command()

@@ -8,6 +8,7 @@ import numpy as np
 import pandas as pd
 
 from optivoyage.data.store import DatasetStore
+from optivoyage.demand.unconstrain import unconstrain
 from optivoyage.domain.time import week_start, weeks_between
 
 TARGETS = (
@@ -16,6 +17,7 @@ TARGETS = (
     "final_searches",
     "final_sold_out_searches",
     "sold_out",
+    "target_unconstrained",
 )
 KEYS = ["product_id", "stay_week"]
 
@@ -181,6 +183,9 @@ def build_modeling_table(
     ):
         finals[target] = searches.groupby(KEYS)[source].sum().reindex(index, fill_value=0)
     finals["sold_out"] = (finals["final_sold_out_searches"] > 0).astype(float)
+    finals["target_unconstrained"] = (
+        unconstrain(store).set_index(KEYS)["unconstrained_demand"].reindex(index, fill_value=0.0)
+    )
     target_index = pd.MultiIndex.from_frame(rows[KEYS])
     for target in TARGETS:
         rows[target] = finals[target].reindex(target_index).to_numpy(dtype=float)

@@ -45,6 +45,51 @@ def doctor() -> None:
     Console().print(table)
 
 
+demand_app = typer.Typer(help="Reconstruct demand and validate against twin ground truth.")
+app.add_typer(demand_app, name="demand")
+
+
+@demand_app.command("unconstrain")
+def demand_unconstrain(
+    preset: str = typer.Option("small"),
+    method: str = typer.Option("auto", help="auto, search or em."),
+) -> None:
+    """Print completed-stay demand recovery; generated datasets use temporary storage."""
+    from tempfile import TemporaryDirectory
+
+    from optivoyage.data import DatasetStore, ensure_dataset
+    from optivoyage.demand.evaluation import evaluate_unconstraining
+
+    if method not in {"auto", "search", "em"}:
+        raise typer.BadParameter("Choose auto, search or em", param_hint="--method")
+    with TemporaryDirectory(prefix="ov-unconstrain-") as directory:
+        root = Path(directory)
+        observed = ensure_dataset(preset, root)
+        store = DatasetStore.open(root, observed.path.name, allow_hidden=True)
+        report = evaluate_unconstraining(store)
+    table = Table("Metric", title=f"Demand recovery — {preset} (completed stays)")
+    methods = {"search": report.search, "em": report.em}
+    selected = [
+        name
+        for name, value in methods.items()
+        if value is not None and (method == "auto" or method == name)
+    ]
+    results = [methods[name] for name in selected]
+    results.append(report.raw_bookings)
+    for name in [*selected, "raw bookings"]:
+        table.add_column(name)
+    for name, attribute in (
+        ("Censored recovery", "recovery_ratio"),
+        ("Censored WAPE", "wape"),
+        ("Censored median APE", "median_absolute_percentage_error"),
+        ("Overall WAPE", "overall_wape"),
+    ):
+        table.add_row(name, *(f"{getattr(result, attribute):.2%}" for result in results))
+    console = Console()
+    console.print(table)
+    console.print(f"Fitted log-price slope: {report.log_price_slope:.4f}")
+
+
 @app.command()
 def catalog(
     preset: str = typer.Option("tiny", help="Simulation preset: tiny, small or full."),

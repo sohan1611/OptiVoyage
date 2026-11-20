@@ -1,7 +1,12 @@
 import createClient from 'openapi-fetch';
 import type { paths } from './schema';
 import { toPlanRequest } from './requests';
-import type { PlanInput, Problem, ProductsParams } from './types';
+import type {
+  OpportunitiesParams,
+  PlanInput,
+  Problem,
+  ProductsParams,
+} from './types';
 
 export class ApiError extends Error {
   readonly status: number;
@@ -46,6 +51,31 @@ function unwrap<T>(result: {
 }
 
 export const api = {
+  demandHeatmap: async (signal?: AbortSignal) =>
+    unwrap(await client.GET('/forecasts/heatmap', { signal })),
+  itemForecast: async (
+    productId: string,
+    driverWeek?: string,
+    signal?: AbortSignal,
+  ) =>
+    unwrap(
+      await client.GET('/forecasts/items/{product_id}', {
+        params: {
+          path: { product_id: productId },
+          query: { driver_week: driverWeek },
+        },
+        signal,
+      }),
+    ),
+  opportunities: async (
+    params: OpportunitiesParams = {},
+    signal?: AbortSignal,
+  ) =>
+    unwrap(
+      await client.GET('/opportunities', { params: { query: params }, signal }),
+    ),
+  modelMetrics: async (signal?: AbortSignal) =>
+    unwrap(await client.GET('/models/metrics', { signal })),
   meta: async (signal?: AbortSignal) =>
     unwrap(await client.GET('/meta', { signal })),
   destinations: async (signal?: AbortSignal) =>

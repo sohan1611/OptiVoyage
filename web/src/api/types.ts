@@ -13,3 +13,10 @@ export type ProductsParams = NonNullable<
 // openapi-typescript emits defaulted fields as required; callers may omit them.
 export type PlanInput = Pick<PlanRequest, 'budget'> &
   Partial<Omit<PlanRequest, 'budget'>>;
+export type DemandHeatmap = components['schemas']['DemandHeatmap'];
+export type ItemForecast = components['schemas']['ItemForecast'];
+export type OpportunityPage = components['schemas']['OpportunityPage'];
+export type ModelMetrics = components['schemas']['ModelMetrics'];
+export type OpportunitiesParams = NonNullable<
+  operations['listOpportunities']['parameters']['query']
+>;

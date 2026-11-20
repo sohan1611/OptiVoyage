@@ -1,4 +1,5 @@
-﻿import { useEffect, useRef } from 'react';
+﻿import { DestinationMap } from '@/components/command-center/destination-map';
+import { useEffect, useRef } from 'react';
 import { format, parseISO } from 'date-fns';
 import { useCreatePlan, useMeta } from '@/api/hooks';
 import { ApiError } from '@/api/client';
@@ -88,6 +89,7 @@ export default function CommandCenter() {
       ) : (
         <>
           <PlanKpis plan={plan} loading={loading} />
+          <DestinationMap />
           {loading ? (
             <div
               role="status"

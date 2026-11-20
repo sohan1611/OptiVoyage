@@ -1,4 +1,9 @@
-import { use as registerECharts, init, registerTheme } from 'echarts/core';
+﻿import {
+  use as registerECharts,
+  init,
+  registerTheme,
+  registerMap,
+} from 'echarts/core';
 import {
   LineChart,
   BarChart,
@@ -18,6 +23,7 @@ import {
   type MapSeriesOption,
 } from 'echarts/charts';
 import {
+  GeoComponent,
   GridComponent,
   TooltipComponent,
   LegendComponent,
@@ -28,6 +34,7 @@ import {
   TitleComponent,
   DatasetComponent,
   AriaComponent,
+  type GeoComponentOption,
   type GridComponentOption,
   type TooltipComponentOption,
   type LegendComponentOption,
@@ -50,6 +57,7 @@ registerECharts([
   TreemapChart,
   SankeyChart,
   MapChart,
+  GeoComponent,
   GridComponent,
   TooltipComponent,
   LegendComponent,
@@ -63,7 +71,7 @@ registerECharts([
   CanvasRenderer,
   SVGRenderer,
 ]);
-export { init, registerTheme };
+export { init, registerTheme, registerMap };
 export type { EChartsType } from 'echarts/core';
 export type ChartOption = ComposeOption<
   | LineSeriesOption
@@ -74,6 +82,7 @@ export type ChartOption = ComposeOption<
   | TreemapSeriesOption
   | SankeySeriesOption
   | MapSeriesOption
+  | GeoComponentOption
   | GridComponentOption
   | TooltipComponentOption
   | LegendComponentOption

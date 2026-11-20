@@ -107,3 +107,36 @@ export function chartColor(token: string, mode: ResolvedTheme): string {
       : getComputedStyle(document.documentElement);
   return css?.getPropertyValue(token).trim() || fallback[mode].blue;
 }
+
+/** Resolves explicit chart colours from the same palette as the registered theme. */
+export function demandColors(mode: ResolvedTheme) {
+  const theme = buildChartTheme(mode);
+  const sequentialFallback =
+    mode === 'dark'
+      ? ['#38241e', '#73412e', '#b26243', '#f49578', '#fad3c5']
+      : ['#fdece5', '#f9c5b4', '#f39c80', '#ef7a57', '#b94020'];
+  const divergingFallback =
+    mode === 'dark'
+      ? ['#75ade8', '#375e8c', '#202024', '#9f5b43', '#f49578']
+      : ['#235e9b', '#8fb9e4', '#f3f2ef', '#f39c80', '#b94020'];
+  const css =
+    typeof document === 'undefined'
+      ? null
+      : getComputedStyle(document.documentElement);
+  const get = (token: string, value: string) =>
+    css?.getPropertyValue(token).trim() || value;
+  return {
+    coral: theme.color[0]!,
+    blue: theme.color[1]!,
+    red: get('--destructive', fallback[mode].rose),
+    muted: theme.legend.textStyle.color,
+    sequential: sequentialFallback.map((value, i) =>
+      get(`--chart-sequential-${i + 1}`, value),
+    ),
+    diverging: divergingFallback.map((value, i) =>
+      get(`--chart-diverging-${i + 1}`, value),
+    ),
+    land: get('--paper', fallback[mode].paper),
+    border: get('--line', fallback[mode].line),
+  };
+}

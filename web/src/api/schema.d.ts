@@ -102,6 +102,73 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/forecasts/heatmap': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Destination × travel-week demand grid for the planning horizon */
+    get: operations['getDemandHeatmap'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/forecasts/items/{product_id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** History, unconstrained demand, quantile forecast and drivers for one product */
+    get: operations['getItemForecast'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/opportunities': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations['listOpportunities'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/models/metrics': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Backtest accuracy, calibration and unconstraining quality of the active models */
+    get: operations['getModelMetrics'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -322,6 +389,132 @@ export interface components {
       allocation: components['schemas']['PlanAllocation'];
       lines: components['schemas']['PlanLine'][];
     };
+    HeatmapCell: {
+      destination_id: string;
+      /** Format: date */
+      week: string;
+      p10: number;
+      /** @description Sum of item P50 demand for the destination and week */
+      p50: number;
+      p90: number;
+      /** @description P50 ÷ same week last year − 1 */
+      yoy_lift: number | null;
+      /** @description Strongest calendar event in that week */
+      event: string | null;
+    };
+    DemandHeatmap: {
+      weeks: string[];
+      destinations: components['schemas']['Destination'][];
+      cells: components['schemas']['HeatmapCell'][];
+    };
+    HistoryPoint: {
+      /** Format: date */
+      stay_week: string;
+      bookings: number;
+      unconstrained: number;
+      sold_out: boolean;
+    };
+    ForecastPoint: {
+      /** Format: date */
+      stay_week: string;
+      q05: number;
+      q10: number;
+      q25: number;
+      q50: number;
+      q75: number;
+      q90: number;
+      q95: number;
+    };
+    CalendarMarker: {
+      name: string;
+      kind: string;
+      /** Format: date */
+      start_date: string;
+      /** Format: date */
+      end_date: string;
+      intensity: number;
+    };
+    Driver: {
+      feature: string;
+      /** @example Christmas week */
+      label: string;
+      /** @description SHAP contribution in units of demand */
+      contribution: number;
+    };
+    ModelInfo: {
+      /** @example lightgbm_quantile_cqr */
+      name: string;
+      version: string;
+      /** Format: date-time */
+      trained_at: string;
+    };
+    ItemForecast: {
+      product: components['schemas']['Product'];
+      history: components['schemas']['HistoryPoint'][];
+      forecast: components['schemas']['ForecastPoint'][];
+      events: components['schemas']['CalendarMarker'][];
+      /** Format: date */
+      driver_week: string;
+      drivers: components['schemas']['Driver'][];
+      model: components['schemas']['ModelInfo'];
+    };
+    Opportunity: {
+      /** @description product_id + travel week */
+      item_id: string;
+      product_id: string;
+      product_name: string;
+      kind: components['schemas']['ProductKind'];
+      destination_id: string;
+      destination_name: string;
+      /** Format: date */
+      travel_week: string;
+      score: number;
+      demand_p50: number;
+      demand_gap: number;
+      unit_cost: number;
+      market_rate: number;
+      /** @description 1 − unit_cost ÷ market_rate */
+      rate_discount: number;
+      /** @description Expected selling price − unit cost */
+      margin: number;
+      sell_through_probability: number;
+      reasons: components['schemas']['ReasonCode'][];
+    };
+    OpportunityPage: {
+      items: components['schemas']['Opportunity'][];
+      total: number;
+      limit: number;
+      offset: number;
+    };
+    SegmentMetric: {
+      /**
+       * @example lead 8
+       * @example beach
+       */
+      segment: string;
+      wape: number;
+      coverage_p10_p90: number;
+      rows: number;
+    };
+    CalibrationPoint: {
+      nominal: number;
+      empirical: number;
+    };
+    ModelMetrics: {
+      model: components['schemas']['ModelInfo'];
+      wape: number;
+      pinball: number;
+      coverage_p10_p90: number;
+      bias: number;
+      baseline_wape_seasonal_naive: number;
+      baseline_wape_moving_average: number;
+      by_lead: components['schemas']['SegmentMetric'][];
+      by_dest_type: components['schemas']['SegmentMetric'][];
+      calibration: components['schemas']['CalibrationPoint'][];
+      unconstraining_recovery: number;
+      unconstraining_wape: number;
+      raw_bookings_wape: number;
+    };
   };
   responses: never;
   parameters: never;
@@ -503,6 +696,105 @@ export interface operations {
         };
         content: {
           'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  getDemandHeatmap: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Heatmap cells */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['DemandHeatmap'];
+        };
+      };
+    };
+  };
+  getItemForecast: {
+    parameters: {
+      query?: {
+        /** @description Travel week whose SHAP drivers to return (default first horizon week) */
+        driver_week?: string | null;
+      };
+      header?: never;
+      path: {
+        product_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Item forecast */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ItemForecast'];
+        };
+      };
+      /** @description Unknown product */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  listOpportunities: {
+    parameters: {
+      query?: {
+        destination_id?: string;
+        kind?: components['schemas']['ProductKind'];
+        limit?: number;
+        offset?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Ranked candidate items */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['OpportunityPage'];
+        };
+      };
+    };
+  };
+  getModelMetrics: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Model metrics */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ModelMetrics'];
         };
       };
     };

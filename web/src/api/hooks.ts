@@ -1,8 +1,14 @@
-﻿import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from './client';
-import type { ProductsParams } from './types';
+import type { OpportunitiesParams, ProductsParams } from './types';
 
 export const queryKeys = {
+  demandHeatmap: ['demand-heatmap'] as const,
+  itemForecast: (productId: string, driverWeek?: string) =>
+    ['item-forecast', productId, driverWeek] as const,
+  opportunities: (params: OpportunitiesParams = {}) =>
+    ['opportunities', params] as const,
+  modelMetrics: ['model-metrics'] as const,
   meta: ['meta'] as const,
   destinations: ['destinations'] as const,
   products: (params: ProductsParams = {}) => ['products', params] as const,
@@ -38,5 +44,34 @@ export function usePlan(planId: string | undefined) {
     queryKey: queryKeys.plan(planId ?? ''),
     enabled: Boolean(planId),
     queryFn: ({ signal }) => api.plan(planId!, signal),
+  });
+}
+
+export function useDemandHeatmap() {
+  return useQuery({
+    queryKey: queryKeys.demandHeatmap,
+    queryFn: ({ signal }) => api.demandHeatmap(signal),
+  });
+}
+export function useItemForecast(
+  productId: string | undefined,
+  driverWeek?: string,
+) {
+  return useQuery({
+    queryKey: queryKeys.itemForecast(productId ?? '', driverWeek),
+    enabled: Boolean(productId),
+    queryFn: ({ signal }) => api.itemForecast(productId!, driverWeek, signal),
+  });
+}
+export function useOpportunities(params: OpportunitiesParams = {}) {
+  return useQuery({
+    queryKey: queryKeys.opportunities(params),
+    queryFn: ({ signal }) => api.opportunities(params, signal),
+  });
+}
+export function useModelMetrics() {
+  return useQuery({
+    queryKey: queryKeys.modelMetrics,
+    queryFn: ({ signal }) => api.modelMetrics(signal),
   });
 }

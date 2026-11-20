@@ -1,3 +1,9 @@
+import {
+  heatmap,
+  mockItemForecast,
+  opportunities,
+  modelMetrics,
+} from './demand-fixtures';
 import { delay, http, HttpResponse } from 'msw';
 import { z } from 'zod';
 import type { components } from '@/api/schema';
@@ -5,6 +11,7 @@ import { toPlanRequest } from '@/api/requests';
 import type { PlanResponse, Problem } from '@/api/types';
 import { destinations, meta, mockPlan, products } from './fixtures';
 
+const weeksInclude = (week: string) => heatmap.weeks.includes(week);
 const plans = new Map<string, PlanResponse>();
 export function resetPlans() {
   plans.clear();
@@ -59,6 +66,66 @@ export function createHandlers(browserLatency = false) {
     if (browserLatency) await delay(200);
   };
   return [
+    http.get('*/api/v1/forecasts/heatmap', async () => {
+      await pause();
+      return HttpResponse.json(heatmap);
+    }),
+    http.get(
+      '*/api/v1/forecasts/items/:product_id',
+      async ({ params, request }) => {
+        await pause();
+        const driverWeek =
+          new URL(request.url).searchParams.get('driver_week') ?? undefined;
+        if (driverWeek && !weeksInclude(driverWeek))
+          return problem(
+            422,
+            'Invalid driver week',
+            'Choose a travel week in the forecast horizon.',
+            request.url,
+          );
+        const forecast = mockItemForecast(
+          String(params.product_id),
+          driverWeek,
+        );
+        return forecast
+          ? HttpResponse.json(forecast)
+          : problem(
+              404,
+              'Product not found',
+              'Choose a product from the catalog.',
+              request.url,
+            );
+      },
+    ),
+    http.get('*/api/v1/opportunities', async ({ request }) => {
+      await pause();
+      const parsed = querySchema.safeParse(
+        Object.fromEntries(new URL(request.url).searchParams),
+      );
+      if (!parsed.success)
+        return problem(
+          422,
+          'Invalid query parameters',
+          parsed.error.message,
+          request.url,
+        );
+      const { destination_id, kind, limit, offset } = parsed.data;
+      const items = opportunities.filter(
+        (item) =>
+          (!destination_id || item.destination_id === destination_id) &&
+          (!kind || item.kind === kind),
+      );
+      return HttpResponse.json({
+        items: items.slice(offset, offset + limit),
+        total: items.length,
+        limit,
+        offset,
+      });
+    }),
+    http.get('*/api/v1/models/metrics', async () => {
+      await pause();
+      return HttpResponse.json(modelMetrics);
+    }),
     http.get('*/api/v1/health', async () => {
       await pause();
       return HttpResponse.json<components['schemas']['HealthResponse']>({

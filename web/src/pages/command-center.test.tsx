@@ -49,6 +49,15 @@ function dataRows(table: HTMLElement) {
 const initial = mockPlan({ budget: 50_000_000 });
 
 describe('Command Center', () => {
+  it('includes a print-only header and full plan table', async () => {
+    openDesk();
+    await ready();
+    const print = screen.getByTestId('print-plan');
+    expect(print).toHaveTextContent('As of 20 Nov 2026');
+    expect(print).toHaveTextContent('Expected profit');
+    expect(print.querySelectorAll('tbody tr').length).toBeGreaterThan(0);
+    expect(print).toHaveAttribute('aria-hidden', 'true');
+  });
   it('automatically builds the default plan and renders all six KPIs and dataset chips', async () => {
     const requests: PlanRequest[] = [];
     server.use(

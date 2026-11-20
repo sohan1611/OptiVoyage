@@ -1,3 +1,4 @@
+import { LoadingState } from '@/components/ui/loading-state';
 import {
   createRootRoute,
   createRoute,
@@ -106,8 +107,8 @@ export function createAppRouter(history?: RouterHistory) {
     defaultPreload: 'intent',
     scrollRestoration: true,
     defaultPendingComponent: () => (
-      <div className="p-8 text-sm text-subtle" role="status">
-        Preparing your workspace…
+      <div className="p-8">
+        <LoadingState label="workspace" height={600} />
       </div>
     ),
   });

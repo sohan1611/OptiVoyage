@@ -7,16 +7,36 @@ export default defineConfig({
   resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
   server: { port: 5173, proxy: { '/api': 'http://127.0.0.1:8000' } },
   build: {
-    rollupOptions: {
+    rolldownOptions: {
       output: {
-        manualChunks: (id) =>
-          /[\\/]node_modules[\\/](?:.*[\\/])?(?:echarts|zrender)[\\/]/.test(id)
-            ? 'echarts'
-            : undefined,
+        strictExecutionOrder: true,
+        codeSplitting: {
+          includeDependenciesRecursively: false,
+          groups: [
+            {
+              name: 'world-map',
+              test: /[\\/](world-atlas|topojson-client)[\\/]|[\\/]assets[\\/]world-map\.ts$/,
+              priority: 30,
+            },
+            {
+              name: 'echarts-renderer',
+              test: /[\\/]zrender[\\/]/,
+              priority: 20,
+            },
+            {
+              name: 'echarts-features',
+              test: /[\\/]echarts[\\/]lib[\\/](chart|component|coord)[\\/](treemap|sankey|heatmap|custom|geo|dataZoom|visualMap|marker)[\\/]/,
+              priority: 10,
+              entriesAware: true,
+            },
+            { name: 'echarts', test: /[\\/]echarts[\\/]/ },
+          ],
+        },
       },
     },
   },
   test: {
+    maxWorkers: 4,
     environment: 'jsdom',
     globals: true,
     setupFiles: ['./src/test/setup.ts'],

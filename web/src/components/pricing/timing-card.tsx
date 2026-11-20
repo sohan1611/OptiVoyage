@@ -1,4 +1,5 @@
-﻿import { format, parseISO } from 'date-fns';
+import { EmptyState } from '@/components/ui/empty-state';
+import { format, parseISO } from 'date-fns';
 import type { TimingAnalysis } from '@/api/types';
 import { useTheme } from '@/app/theme-context';
 import { EChart } from '@/components/charts/EChart';
@@ -58,6 +59,16 @@ export function TimingCard({ timing }: { timing: TimingAnalysis }) {
               option={buildTimingOption(timing, demandColors(resolvedTheme))}
               height={280}
               ariaLabel="Expected unit cost and availability over coming weeks with recommended purchase week highlighted"
+              summary={
+                timing.rationale +
+                ' Buy by ' +
+                format(parseISO(timing.buy_by), 'dd MMM yyyy') +
+                '; expected rate change ' +
+                formatINR(timing.expected_rate_change) +
+                '; availability ' +
+                formatPct(timing.availability_probability) +
+                '.'
+              }
             />
             <p className="text-xs text-subtle">
               Recommended purchase:{' '}
@@ -68,9 +79,10 @@ export function TimingCard({ timing }: { timing: TimingAnalysis }) {
             </p>
           </>
         ) : (
-          <p className="text-sm text-subtle">
-            No purchase timing projections available.
-          </p>
+          <EmptyState
+            title="No data available"
+            description="No purchase timing projections available."
+          />
         )}
       </CardContent>
     </Card>

@@ -40,6 +40,7 @@ describe('EChart lifecycle', () => {
         <EChart
           option={{ series: [] }}
           ariaLabel="Demand preview"
+          summary="Accessible chart data summary"
           loading
           onEvents={{ click }}
         />
@@ -49,6 +50,18 @@ describe('EChart lifecycle', () => {
       'aria-busy',
       'true',
     );
+    expect(
+      screen.getByRole('img', { name: 'Demand preview' }),
+    ).toHaveAccessibleDescription('Accessible chart data summary');
+    expect(screen.getByText('Accessible chart data summary')).toHaveClass(
+      'sr-only',
+    );
+    expect(
+      screen.getByRole('img', { name: 'Demand preview' }),
+    ).toHaveAccessibleDescription('Accessible chart data summary');
+    expect(screen.getByText('Accessible chart data summary')).toHaveClass(
+      'sr-only',
+    );
     expect(mocks.init).toHaveBeenCalled();
     expect(mocks.showLoading).toHaveBeenCalled();
     expect(mocks.on).toHaveBeenCalledWith('click', click);
@@ -57,6 +70,7 @@ describe('EChart lifecycle', () => {
         <EChart
           option={{ series: [], animation: false }}
           ariaLabel="Demand preview"
+          summary="Accessible chart data summary"
         />
       </ThemeProvider>,
     );
@@ -74,7 +88,11 @@ describe('EChart lifecycle', () => {
     const { unmount } = render(
       <ThemeProvider>
         <DarkButton />
-        <EChart option={{}} ariaLabel="Theme preview" />
+        <EChart
+          option={{}}
+          ariaLabel="Theme preview"
+          summary="Accessible chart data summary"
+        />
       </ThemeProvider>,
     );
     await userEvent.click(screen.getByText('Dark chart'));
@@ -98,7 +116,11 @@ describe('EChart lifecycle', () => {
     }));
     render(
       <ThemeProvider>
-        <EChart option={{ animation: true }} ariaLabel="Reduced motion" />
+        <EChart
+          option={{ animation: true }}
+          ariaLabel="Reduced motion"
+          summary="Accessible chart data summary"
+        />
       </ThemeProvider>,
     );
     expect(mocks.setOption).toHaveBeenLastCalledWith(

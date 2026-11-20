@@ -1,4 +1,6 @@
-﻿import { useEffect, useMemo, useRef, useState } from 'react';
+import { EmptyState } from '@/components/ui/empty-state';
+import '@/components/charts/demand-runtime';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { format, parseISO } from 'date-fns';
 import {
   useDemandHeatmap,
@@ -73,7 +75,7 @@ export default function DemandExplorer() {
   );
   const fanOption = useMemo(
     () =>
-      forecast.data && metadata.data
+      forecast.data?.forecast.length && metadata.data
         ? buildFanChartOption(forecast.data, {
             colors,
             asOf: metadata.data.dataset.as_of,
@@ -108,7 +110,12 @@ export default function DemandExplorer() {
           </p>
         </CardHeader>
         <CardContent>
-          {heatmap.data ? (
+          {heatmap.data && !heatmap.data.cells.length ? (
+            <EmptyState
+              title="No demand observations"
+              description="Load inventory in the current horizon to explore destination demand."
+            />
+          ) : heatmap.data ? (
             <>
               <div className="overflow-x-auto">
                 <div className="min-w-[640px]">
@@ -116,6 +123,19 @@ export default function DemandExplorer() {
                     option={heatmapOption}
                     height={410}
                     ariaLabel="Destination by travel week demand heatmap"
+                    summary={
+                      formatNumber(heatmap.data.destinations.length) +
+                      ' destinations across ' +
+                      formatNumber(heatmap.data.weeks.length) +
+                      ' weeks. Total P50 demand ' +
+                      formatNumber(
+                        heatmap.data.cells.reduce(
+                          (sum, cell) => sum + cell.p50,
+                          0,
+                        ),
+                      ) +
+                      ' units.'
+                    }
                     onEvents={{
                       click: (params) => {
                         const index = clickedIndex(params);
@@ -145,6 +165,7 @@ export default function DemandExplorer() {
               error={heatmap.error}
               retry={() => void heatmap.refetch()}
               label="heatmap"
+              height={410}
             />
           )}
         </CardContent>
@@ -173,13 +194,29 @@ export default function DemandExplorer() {
           <CardContent>{selector()}</CardContent>
         </Card>
         <div className="min-w-0 space-y-6">
-          {forecast.error || metadata.error || !item || !metadata.data ? (
+          {products.data && !products.data.items.length ? (
+            <EmptyState
+              title="No products in this destination"
+              description="Choose another destination to explore demand forecasts."
+            />
+          ) : item && !item.forecast.length ? (
+            <EmptyState
+              title="No forecast observations"
+              description="Choose another product or forecast week to explore demand."
+            />
+          ) : item && !item.forecast.length ? (
+            <EmptyState
+              title="No forecast observations"
+              description="Choose another product or forecast week to explore demand."
+            />
+          ) : forecast.error || metadata.error || !item || !metadata.data ? (
             <QueryState
               error={forecast.error ?? metadata.error}
               retry={() => {
                 void forecast.refetch();
                 void metadata.refetch();
               }}
+              height={580}
               label="item forecast"
             />
           ) : (
@@ -217,6 +254,17 @@ export default function DemandExplorer() {
                     option={fanOption}
                     height={400}
                     ariaLabel="Item bookings and demand forecast with uncertainty bands"
+                    summary={
+                      formatNumber(item.history.length) +
+                      ' observed weeks. Horizon P50 ' +
+                      formatNumber(
+                        item.forecast.reduce(
+                          (sum, point) => sum + point.q50,
+                          0,
+                        ),
+                      ) +
+                      ' demand units.'
+                    }
                     onEvents={{
                       click: (params) => {
                         const week = clickedWeek(params);

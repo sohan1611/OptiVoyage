@@ -6,36 +6,21 @@ import {
 } from 'echarts/core';
 import {
   LineChart,
-  CustomChart,
   BarChart,
   ScatterChart,
-  PieChart,
-  HeatmapChart,
-  TreemapChart,
-  SankeyChart,
-  MapChart,
   type LineSeriesOption,
   type CustomSeriesOption,
   type BarSeriesOption,
   type ScatterSeriesOption,
-  type PieSeriesOption,
   type HeatmapSeriesOption,
   type TreemapSeriesOption,
   type SankeySeriesOption,
-  type MapSeriesOption,
 } from 'echarts/charts';
 import {
-  GeoComponent,
+  AriaComponent,
   GridComponent,
   TooltipComponent,
-  LegendComponent,
-  DataZoomComponent,
-  MarkLineComponent,
-  MarkAreaComponent,
-  VisualMapComponent,
-  TitleComponent,
-  DatasetComponent,
-  AriaComponent,
+  LegendScrollComponent,
   type GeoComponentOption,
   type GridComponentOption,
   type TooltipComponentOption,
@@ -44,34 +29,18 @@ import {
   type MarkLineComponentOption,
   type MarkAreaComponentOption,
   type VisualMapComponentOption,
-  type TitleComponentOption,
-  type DatasetComponentOption,
   type AriaComponentOption,
 } from 'echarts/components';
-import { CanvasRenderer, SVGRenderer } from 'echarts/renderers';
+import { SVGRenderer } from 'echarts/renderers';
 import type { ComposeOption } from 'echarts/core';
 registerECharts([
   LineChart,
-  CustomChart,
   BarChart,
   ScatterChart,
-  PieChart,
-  HeatmapChart,
-  TreemapChart,
-  SankeyChart,
-  MapChart,
-  GeoComponent,
+  AriaComponent,
   GridComponent,
   TooltipComponent,
-  LegendComponent,
-  DataZoomComponent,
-  MarkLineComponent,
-  MarkAreaComponent,
-  VisualMapComponent,
-  TitleComponent,
-  DatasetComponent,
-  AriaComponent,
-  CanvasRenderer,
+  LegendScrollComponent,
   SVGRenderer,
 ]);
 export { init, registerTheme, registerMap };
@@ -81,11 +50,9 @@ export type ChartOption = ComposeOption<
   | CustomSeriesOption
   | BarSeriesOption
   | ScatterSeriesOption
-  | PieSeriesOption
   | HeatmapSeriesOption
   | TreemapSeriesOption
   | SankeySeriesOption
-  | MapSeriesOption
   | GeoComponentOption
   | GridComponentOption
   | TooltipComponentOption
@@ -94,7 +61,5 @@ export type ChartOption = ComposeOption<
   | MarkLineComponentOption
   | MarkAreaComponentOption
   | VisualMapComponentOption
-  | TitleComponentOption
-  | DatasetComponentOption
   | AriaComponentOption
 >;

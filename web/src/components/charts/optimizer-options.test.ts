@@ -1,3 +1,4 @@
+import './optimizer-runtime';
 import { describe, expect, it } from 'vitest';
 import { setPlatformAPI } from 'echarts/core';
 import type {

@@ -1,4 +1,4 @@
-﻿import { useMemo } from 'react';
+import { useMemo } from 'react';
 import { useTheme } from '@/app/theme-context';
 import type { PlanResponse } from '@/api/types';
 import { EChart } from '@/components/charts/EChart';
@@ -55,7 +55,7 @@ export function AllocationChart({
     };
   }, [allocation, resolvedTheme]);
   return (
-    <Card className="min-w-0">
+    <Card className="min-h-[470px] min-w-0">
       <CardHeader>
         <CardTitle>Allocation by destination</CardTitle>
         <p className="text-sm text-subtle">
@@ -67,6 +67,20 @@ export function AllocationChart({
           option={option}
           height={340}
           ariaLabel="Inventory spend by destination"
+          summary={allocation.by_destination
+            .slice()
+            .sort((a, b) => b.spend - a.spend)
+            .slice(0, 10)
+            .map(
+              (slice) =>
+                slice.label +
+                ': ' +
+                formatINR(slice.spend) +
+                ' spend, ' +
+                formatNumber(slice.units) +
+                ' units.',
+            )
+            .join(' ')}
         />
       </CardContent>
     </Card>

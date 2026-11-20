@@ -61,7 +61,7 @@ export function OptimizerKpis({
           key={label}
           role="region"
           aria-label={label ?? ''}
-          className="min-w-0 p-4"
+          className="min-h-[124px] min-w-0 p-4"
         >
           <h2 className="text-xs font-medium text-subtle">{label}</h2>
           {loading ? (

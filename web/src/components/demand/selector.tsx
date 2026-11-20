@@ -1,4 +1,5 @@
-﻿import { useId, useState } from 'react';
+import { EmptyState } from '@/components/ui/empty-state';
+import { useId, useState } from 'react';
 import type { Destination, Product } from '@/api/types';
 import { useDemandStore } from '@/api/demand-store';
 import { Button } from '@/components/ui/button';
@@ -63,7 +64,10 @@ export function DemandSelector({
           </Button>
         ))}
         {!filtered.length && (
-          <p className="text-sm text-subtle">No matching destinations.</p>
+          <EmptyState
+            title="No data available"
+            description="No matching destinations."
+          />
         )}
       </div>
       <div>
@@ -92,9 +96,10 @@ export function DemandSelector({
             ))}
           </div>
         ) : (
-          <p className="text-sm text-subtle">
-            No products in this destination.
-          </p>
+          <EmptyState
+            title="No data available"
+            description="No products in this destination."
+          />
         )}
       </div>
     </div>

@@ -78,7 +78,7 @@ export function PlanKpis({
       {titles.map((title, index) => (
         <Card
           key={title}
-          className="min-w-0 p-5"
+          className="min-h-[175px] min-w-0 p-5"
           role="region"
           aria-label={title}
         >

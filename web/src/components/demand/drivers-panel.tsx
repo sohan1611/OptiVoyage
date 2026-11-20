@@ -1,4 +1,4 @@
-﻿import { useMemo } from 'react';
+import { useMemo } from 'react';
 import { format, parseISO } from 'date-fns';
 import type { ItemForecast } from '@/api/types';
 import { useTheme } from '@/app/theme-context';
@@ -58,6 +58,15 @@ export function DriversPanel({ item }: { item: ItemForecast }) {
           option={option}
           height={240}
           ariaLabel="Demand drivers for selected week"
+          summary={item.drivers
+            .map(
+              (driver) =>
+                driver.label +
+                ': ' +
+                formatNumber(driver.contribution) +
+                ' demand units.',
+            )
+            .join(' ')}
         />
         <ul className="sr-only">
           {item.drivers.map((d) => (

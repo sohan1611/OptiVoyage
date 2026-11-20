@@ -1,4 +1,6 @@
-﻿import { describe, expect, it } from 'vitest';
+import './demand-runtime';
+import './map-runtime';
+import { describe, expect, it } from 'vitest';
 import { setPlatformAPI } from 'echarts/core';
 import { init, registerMap } from './echarts';
 import { buildChartTheme, demandColors } from './theme';

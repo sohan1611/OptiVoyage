@@ -59,6 +59,21 @@ beforeEach(() => {
   window.history.replaceState({}, '', '/app/demand');
 });
 describe('Demand Explorer', () => {
+  it('shows an empty state for a product without forecast observations', async () => {
+    server.use(
+      http.get('*/api/v1/forecasts/items/:product_id', ({ params }) =>
+        HttpResponse.json({
+          ...mockItemForecast(String(params.product_id)),
+          forecast: [],
+        }),
+      ),
+    );
+    openExplorer();
+    await screen.findByRole('heading', { name: 'No forecast observations' });
+    expect(
+      screen.queryByRole('status', { name: 'Loading item forecast' }),
+    ).not.toBeInTheDocument();
+  });
   it('loads a destination and product forecast, updates drivers on chart click and computes hidden demand over 52 weeks', async () => {
     const requests: string[] = [];
     server.use(

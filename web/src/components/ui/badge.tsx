@@ -6,11 +6,9 @@ const badgeVariants = cva(
   {
     variants: {
       variant: {
-        default:
-          'border-transparent bg-coral-tint text-primary dark:text-coral',
+        default: 'border-transparent bg-coral-tint text-primary',
         secondary: 'border-transparent bg-secondary text-secondary-foreground',
-        success:
-          'border-transparent bg-success-tint text-success dark:text-green',
+        success: 'border-transparent bg-success-tint text-success',
         warning: 'border-transparent bg-warning-tint text-warning',
         destructive: 'border-transparent bg-rose-tint text-destructive',
         info: 'border-transparent bg-info-tint text-info',

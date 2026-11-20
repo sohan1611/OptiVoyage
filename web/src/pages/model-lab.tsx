@@ -1,4 +1,6 @@
-﻿import { useMemo } from 'react';
+import { SkeletonGrid } from '@/components/ui/skeleton-grid';
+import { EmptyState } from '@/components/ui/empty-state';
+import { useMemo } from 'react';
 import { format, parseISO } from 'date-fns';
 import { useModelMetrics } from '@/api/hooks';
 import { useTheme } from '@/app/theme-context';
@@ -33,12 +35,35 @@ export default function ModelLab() {
           error={query.error}
           retry={() => void query.refetch()}
           label="model metrics"
-        />
+        >
+          <div className="space-y-6">
+            <SkeletonGrid
+              count={4}
+              className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4"
+              heightClass="h-56"
+            />
+            <SkeletonGrid
+              count={2}
+              className="grid gap-6 xl:grid-cols-2"
+              heightClass="h-[480px]"
+            />
+            <SkeletonGrid
+              count={2}
+              className="grid gap-6 xl:grid-cols-2"
+              heightClass="h-[480px]"
+            />
+            <SkeletonGrid
+              count={2}
+              className="grid gap-6 xl:grid-cols-2"
+              heightClass="h-[460px]"
+            />
+          </div>
+        </QueryState>
       ) : (
         <>
           <MetricTiles metrics={metrics} />
           <div className="grid min-w-0 gap-6 xl:grid-cols-2">
-            <Card className="min-w-0">
+            <Card className="min-h-[480px] min-w-0">
               <CardHeader>
                 <CardTitle>Against the baselines</CardTitle>
                 <p className="text-sm text-subtle">
@@ -49,6 +74,15 @@ export default function ModelLab() {
                 <EChart
                   option={buildBaselinesOption(metrics, colors)}
                   ariaLabel="WAPE comparison with seasonal naive and moving average baselines"
+                  summary={
+                    'Model WAPE ' +
+                    formatPct(metrics.wape) +
+                    ', seasonal naive ' +
+                    formatPct(metrics.baseline_wape_seasonal_naive) +
+                    ', moving average ' +
+                    formatPct(metrics.baseline_wape_moving_average) +
+                    '.'
+                  }
                 />
                 <p className="sr-only">
                   Model WAPE {formatPct(metrics.wape)}, seasonal naive{' '}
@@ -57,7 +91,7 @@ export default function ModelLab() {
                 </p>
               </CardContent>
             </Card>
-            <Card className="min-w-0">
+            <Card className="min-h-[480px] min-w-0">
               <CardHeader>
                 <CardTitle>Are the quantiles calibrated?</CardTitle>
                 <p className="text-sm text-subtle">
@@ -74,6 +108,16 @@ export default function ModelLab() {
                         colors,
                       )}
                       ariaLabel="Empirical versus nominal quantiles with diagonal reference and five point tolerance band"
+                      summary={metrics.calibration
+                        .map(
+                          (point) =>
+                            'Nominal ' +
+                            formatPct(point.nominal) +
+                            ': empirical ' +
+                            formatPct(point.empirical) +
+                            '.',
+                        )
+                        .join(' ')}
                     />
                     <p className="sr-only">
                       Perfect calibration follows the diagonal.{' '}
@@ -90,9 +134,10 @@ export default function ModelLab() {
                     </p>
                   </>
                 ) : (
-                  <p role="status" className="py-12 text-center text-subtle">
-                    No calibration observations available.
-                  </p>
+                  <EmptyState
+                    title="No data available"
+                    description="No calibration observations available."
+                  />
                 )}
               </CardContent>
             </Card>
@@ -143,7 +188,7 @@ export default function ModelLab() {
                 </p>
               </CardContent>
             </Card>
-            <Card className="min-w-0">
+            <Card className="min-h-[480px] min-w-0">
               <CardHeader>
                 <CardTitle>Model card</CardTitle>
               </CardHeader>

@@ -40,6 +40,15 @@ async function ready() {
   return screen.findByRole('table', { name: 'Buy plan' });
 }
 describe('Optimizer Studio', () => {
+  it('includes a print-only header and full plan table', async () => {
+    openStudio();
+    await ready();
+    const print = screen.getByTestId('print-plan');
+    expect(print).toHaveTextContent('As of 20 Nov 2026');
+    expect(print).toHaveTextContent('Expected profit');
+    expect(print.querySelectorAll('tbody tr').length).toBeGreaterThan(0);
+    expect(print).toHaveAttribute('aria-hidden', 'true');
+  });
   it('applies the budget and raised risk appetite from stress navigation', async () => {
     window.history.replaceState(
       null,

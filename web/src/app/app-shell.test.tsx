@@ -26,6 +26,18 @@ async function openRoute(path = '/app/command-center') {
   return { ...view, router };
 }
 describe('console shell', () => {
+  it('offers the skip link first in the keyboard order', async () => {
+    await openRoute();
+    await screen.findByRole('heading', { level: 1, name: 'Command Center' });
+    await userEvent.tab();
+    const skip = screen.getByRole('link', { name: 'Skip to content' });
+    expect(skip).toHaveFocus();
+    expect(skip).toHaveAttribute('href', '#main-content');
+    expect(document.getElementById('main-content')).toHaveAttribute(
+      'tabindex',
+      '-1',
+    );
+  });
   it('renders every nav link and the disabled assistant', async () => {
     await openRoute();
     expect(
@@ -57,6 +69,15 @@ describe('console shell', () => {
         expect(
           await screen.findByRole('heading', { level: 1, name: item.title }),
         ).toBeInTheDocument();
+        await waitFor(() =>
+          expect(document.title).toBe(item.title + ' \u00b7 OptiVoyage'),
+        );
+        expect(
+          document.head.querySelectorAll('meta[name="description"]'),
+        ).toHaveLength(1);
+        expect(
+          document.head.querySelector('meta[name="description"]'),
+        ).toHaveAttribute('content', expect.stringMatching(/\S/));
         expect(screen.getByRole('link', { name: item.title })).toHaveAttribute(
           'aria-current',
           'page',
@@ -107,12 +128,18 @@ describe('console shell', () => {
     expect(
       await screen.findByRole('heading', { name: 'Uncharted territory.' }),
     ).toBeInTheDocument();
+    expect(document.title).toBe('Page not found \u00b7 OptiVoyage');
     expect(
       screen.getByRole('navigation', { name: 'Main navigation' }),
     ).toBeInTheDocument();
   });
   it('renders the landing CTA', async () => {
     await openRoute('/');
+    await waitFor(() =>
+      expect(document.title).toBe(
+        'Inventory decisions, with conviction \u00b7 OptiVoyage',
+      ),
+    );
     const consoleLinks = await screen.findAllByRole('link', {
       name: 'Open the console',
     });

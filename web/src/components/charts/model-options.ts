@@ -1,6 +1,10 @@
-﻿import type { ModelMetrics } from '@/api/types';
+import { use as registerECharts } from 'echarts/core';
+import { MarkLineComponent } from 'echarts/components';
+import type { ModelMetrics } from '@/api/types';
 import { formatPct } from '@/lib/format';
 import type { ChartOption } from './echarts';
+
+registerECharts([MarkLineComponent]);
 
 export type ModelColors = { coral: string; blue: string; muted: string };
 const percentAxis = {

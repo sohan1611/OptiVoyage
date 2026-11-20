@@ -1,4 +1,5 @@
-﻿import { Link } from '@tanstack/react-router';
+import { PageMetadata } from '@/components/layout/page-metadata';
+import { Link } from '@tanstack/react-router';
 import { motion, useReducedMotion } from 'motion/react';
 import { PackageOpen, TicketX } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
@@ -23,6 +24,10 @@ export default function Landing() {
 
   return (
     <div className="min-h-dvh bg-background">
+      <PageMetadata
+        title="Inventory decisions, with conviction"
+        description="Plan hotel and flight inventory purchases to maximize risk-adjusted profit within your budget."
+      />
       <LandingHeader />
       <main id="main-content">
         <section aria-labelledby="hero-heading" className="hero-paper border-b">

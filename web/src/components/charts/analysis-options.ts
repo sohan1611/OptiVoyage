@@ -1,3 +1,4 @@
+import './analysis-runtime';
 import type {
   PlanResponse,
   PricingCurve,

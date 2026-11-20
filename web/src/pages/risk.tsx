@@ -1,4 +1,5 @@
-﻿import { useState } from 'react';
+import { EmptyState } from '@/components/ui/empty-state';
+import { useState } from 'react';
 import { useAnalysisPlans } from '@/api/analysis-hooks';
 import { PageHeader } from '@/components/layout/page-header';
 import { AnalysisState } from '@/components/plan/analysis-state';
@@ -30,12 +31,10 @@ export default function Risk() {
       ) : plan.lines.length ? (
         <RiskSimulation key={plan.plan_id} plan={plan} />
       ) : (
-        <Card className="p-6">
-          <h2 className="font-semibold">No inventory to simulate</h2>
-          <p className="mt-2 text-sm text-subtle">
-            Choose another plan, or broaden the allocation in Optimizer Studio.
-          </p>
-        </Card>
+        <EmptyState
+          title="No inventory to simulate"
+          description="Choose another plan, or broaden the allocation in Optimizer Studio."
+        />
       )}
     </div>
   );

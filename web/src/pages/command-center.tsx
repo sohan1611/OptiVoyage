@@ -1,8 +1,10 @@
+import { PrintPlan } from '@/components/plan/print-plan';
 import { DestinationMap } from '@/components/command-center/destination-map';
 import { useEffect, useRef } from 'react';
 import { format, parseISO } from 'date-fns';
 import { useCreatePlan, useMeta } from '@/api/hooks';
-import { ApiError } from '@/api/client';
+import { ErrorCard } from '@/components/ui/error-card';
+import { EmptyState } from '@/components/ui/empty-state';
 import { usePlanningStore } from '@/api/planning-store';
 import { AllocationChart } from '@/components/command-center/allocation-chart';
 import { BudgetControl } from '@/components/command-center/budget-control';
@@ -10,7 +12,6 @@ import { BuyPlanTable } from '@/components/plan/buy-plan-table';
 import { PlanKpis } from '@/components/command-center/plan-kpis';
 import { PageHeader } from '@/components/layout/page-header';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { formatNumber } from '@/lib/format';
@@ -37,6 +38,7 @@ export default function CommandCenter() {
   const dataset = metadata.data?.dataset;
   return (
     <div className="min-w-0">
+      {plan && <PrintPlan plan={plan} asOf={metadata.data?.dataset.as_of} />}
       <PageHeader
         eyebrow="Plan / your decision desk"
         title="Command Center"
@@ -58,7 +60,9 @@ export default function CommandCenter() {
           <Skeleton className="h-7 w-64 max-w-full" />
         )}
       </div>
-      {metadata.data && (
+      {!metadata.data ? (
+        <Skeleton className="mb-6 h-[224px] sm:h-[180px]" />
+      ) : (
         <BudgetControl
           budget={budget ?? metadata.data.default_budget}
           pending={loading}
@@ -66,26 +70,15 @@ export default function CommandCenter() {
         />
       )}
       {error ? (
-        <Card role="alert" className="mb-6 border-destructive/40 p-6">
-          <h2 className="text-lg font-semibold">
-            {error instanceof ApiError
-              ? error.title
-              : 'Unable to load your decision desk'}
-          </h2>
-          <p className="mt-2 text-sm text-subtle">
-            {error instanceof ApiError ? error.detail : error.message}
-          </p>
-          <Button
-            className="mt-4"
-            onClick={() => {
-              if (metadata.error) void metadata.refetch();
-              else if (metadata.data)
-                optimize(budget ?? metadata.data.default_budget);
-            }}
-          >
-            Retry
-          </Button>
-        </Card>
+        <ErrorCard
+          error={error}
+          title="Unable to load your decision desk"
+          retry={() => {
+            if (metadata.error) void metadata.refetch();
+            else if (metadata.data)
+              optimize(budget ?? metadata.data.default_budget);
+          }}
+        />
       ) : (
         <>
           <PlanKpis plan={plan} loading={loading} />
@@ -97,8 +90,8 @@ export default function CommandCenter() {
               className="space-y-6"
             >
               <div className="grid gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-                <Skeleton className="h-[450px]" />
-                <Skeleton className="h-[450px]" />
+                <Skeleton className="h-[470px]" />
+                <Skeleton className="h-[470px]" />
               </div>
               <Skeleton className="h-80" />
               <span className="sr-only">Building your buy plan…</span>
@@ -154,14 +147,10 @@ export default function CommandCenter() {
                     <BuyPlanTable key={plan.plan_id} plan={plan} />
                   </>
                 ) : (
-                  <Card className="p-8 text-center">
-                    <h2 className="text-xl font-semibold">
-                      No inventory fits this plan
-                    </h2>
-                    <p className="mt-3 text-sm text-subtle">
-                      Try another budget or review your planning constraints.
-                    </p>
-                  </Card>
+                  <EmptyState
+                    title="No inventory fits this plan"
+                    description="Try another budget or review your planning constraints."
+                  />
                 )}
               </>
             )

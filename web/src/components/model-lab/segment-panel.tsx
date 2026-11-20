@@ -1,4 +1,5 @@
-﻿import { useState } from 'react';
+import { EmptyState } from '@/components/ui/empty-state';
+import { useState } from 'react';
 import type { ModelMetrics } from '@/api/types';
 import { EChart } from '@/components/charts/EChart';
 import {
@@ -20,7 +21,7 @@ export function SegmentPanel({
 }) {
   const [view, setView] = useState('chart');
   return (
-    <Card className="min-w-0">
+    <Card className="min-h-[480px] min-w-0">
       <CardHeader className="flex-row flex-wrap items-center justify-between gap-3">
         <CardTitle>{title}</CardTitle>
         <ToggleGroup
@@ -41,14 +42,28 @@ export function SegmentPanel({
       </CardHeader>
       <CardContent>
         {!segments.length ? (
-          <p role="status" className="py-12 text-center text-subtle">
-            No segment observations available.
-          </p>
+          <EmptyState
+            title="No data available"
+            description="No segment observations available."
+          />
         ) : view === 'chart' ? (
           <>
             <EChart
               option={buildSegmentsOption(segments, colors)}
               ariaLabel={title + ': WAPE and P10–P90 coverage'}
+              summary={segments
+                .map(
+                  (segment) =>
+                    segment.segment +
+                    ': WAPE ' +
+                    formatPct(segment.wape) +
+                    ', coverage ' +
+                    formatPct(segment.coverage_p10_p90) +
+                    ', ' +
+                    formatNumber(segment.rows) +
+                    ' observations.',
+                )
+                .join(' ')}
             />
             <p className="sr-only">
               {segments

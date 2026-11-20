@@ -1,3 +1,5 @@
+import { formatINR, formatNumber } from '@/lib/format';
+import '@/components/charts/optimizer-runtime';
 import { useTheme } from '@/app/theme-context';
 import type { PlanResponse, Frontier } from '@/api/types';
 import { EChart } from '@/components/charts/EChart';
@@ -14,7 +16,7 @@ export function AllocationCharts({ plan }: { plan: PlanResponse }) {
   const colors = demandColors(resolvedTheme);
   return (
     <div className="grid min-w-0 gap-5 2xl:grid-cols-2">
-      <Card className="min-w-0 overflow-hidden">
+      <Card className="min-h-[450px] min-w-0 overflow-hidden">
         <CardHeader>
           <CardTitle>Allocation treemap</CardTitle>
           <p className="text-xs text-subtle">
@@ -26,10 +28,21 @@ export function AllocationCharts({ plan }: { plan: PlanResponse }) {
             option={buildTreemapOption(plan, colors)}
             height={340}
             ariaLabel="Allocation by destination and product, sized by spend and coloured by expected ROI"
+            summary={plan.allocation.by_destination
+              .map(
+                (destination) =>
+                  destination.label +
+                  ': ' +
+                  formatINR(destination.spend) +
+                  ' spend, ' +
+                  formatINR(destination.expected_profit) +
+                  ' expected profit.',
+              )
+              .join(' ')}
           />
         </CardContent>
       </Card>
-      <Card className="min-w-0 overflow-hidden">
+      <Card className="min-h-[450px] min-w-0 overflow-hidden">
         <CardHeader>
           <CardTitle>Budget flow</CardTitle>
           <p className="text-xs text-subtle">
@@ -41,6 +54,15 @@ export function AllocationCharts({ plan }: { plan: PlanResponse }) {
             option={buildSankeyOption(plan)}
             height={340}
             ariaLabel="Budget flow through hotels and flights to destinations, including unallocated funds"
+            summary={
+              'Budget ' +
+              formatINR(plan.metrics.budget) +
+              '; allocated ' +
+              formatINR(plan.metrics.spend) +
+              '; unallocated ' +
+              formatINR(plan.metrics.budget - plan.metrics.spend) +
+              '.'
+            }
           />
         </CardContent>
       </Card>
@@ -65,6 +87,19 @@ export function FrontierChart({
         )}
         height={340}
         ariaLabel="Efficient frontier: CVaR versus expected profit, with recommended knee and current risk appetite"
+        summary={frontier.points
+          .map(
+            (point, index) =>
+              (index === frontier.knee_index ? 'Recommended knee. ' : '') +
+              'Risk appetite ' +
+              formatNumber(point.risk_aversion, 2) +
+              ': expected profit ' +
+              formatINR(point.expected_profit) +
+              ', CVaR ' +
+              formatINR(point.cvar_95) +
+              '.',
+          )
+          .join(' ')}
       />
       <p className="mt-3 text-xs text-subtle">
         The current λ marker is interpolated between computed points. The

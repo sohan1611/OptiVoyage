@@ -1,4 +1,5 @@
-﻿import { useTheme } from '@/app/theme-context';
+import { EmptyState } from '@/components/ui/empty-state';
+import { useTheme } from '@/app/theme-context';
 import type { PlanResponse, RiskReport } from '@/api/types';
 import { EChart } from '@/components/charts/EChart';
 import {
@@ -62,11 +63,25 @@ export function RiskResults({
               option={buildRiskDistributionOption(report, colors)}
               height={360}
               ariaLabel="P&L distribution with VaR 95, shaded CVaR tail and expected profit"
+              summary={
+                'Across ' +
+                formatNumber(report.n_scenarios) +
+                ' scenarios, expected profit ' +
+                formatINR(report.expected_profit) +
+                ', VaR ' +
+                formatINR(report.var_95) +
+                ', CVaR ' +
+                formatINR(report.cvar_95) +
+                ', probability of loss ' +
+                formatPct(report.prob_loss) +
+                '.'
+              }
             />
           ) : (
-            <p className="py-8 text-sm text-subtle">
-              No scenario distribution is available for this plan.
-            </p>
+            <EmptyState
+              title="No data available"
+              description="No scenario distribution is available for this plan."
+            />
           )}
           <p className="mt-3 text-xs text-subtle">
             Expected unsold inventory:{' '}
@@ -90,11 +105,25 @@ export function RiskResults({
                 Math.min(15, report.contributions.length) * 30 + 60,
               )}
               ariaLabel="Top 15 lines by CVaR contribution"
+              summary={report.contributions
+                .slice()
+                .sort((a, b) => b.cvar_contribution - a.cvar_contribution)
+                .slice(0, 15)
+                .map(
+                  (item) =>
+                    (plan.lines.find((line) => line.line_id === item.line_id)
+                      ?.product_name ?? item.line_id) +
+                    ': CVaR contribution ' +
+                    formatINR(item.cvar_contribution) +
+                    '.',
+                )
+                .join(' ')}
             />
           ) : (
-            <p className="text-sm text-subtle">
-              No line risk contributions are available.
-            </p>
+            <EmptyState
+              title="No data available"
+              description="No line risk contributions are available."
+            />
           )}
         </CardContent>
       </Card>
@@ -135,9 +164,10 @@ export function RiskResults({
               </TableBody>
             </Table>
           ) : (
-            <p className="text-sm text-subtle">
-              No destination exposure is available.
-            </p>
+            <EmptyState
+              title="No data available"
+              description="No destination exposure is available."
+            />
           )}
         </CardContent>
       </Card>

@@ -1,3 +1,7 @@
+import { SkeletonGrid } from '@/components/ui/skeleton-grid';
+import { PrintPlan } from '@/components/plan/print-plan';
+import { EmptyState } from '@/components/ui/empty-state';
+import { QueryState } from '@/components/ui/query-state';
 import { optimizerSearch } from '@/components/optimizer/search';
 import { useEffect, useMemo, useState } from 'react';
 import { ApiError } from '@/api/client';
@@ -99,6 +103,7 @@ export default function Optimizer() {
   const sourceError = metadata.error ?? destinations.error;
   return (
     <div className="min-w-0">
+      {plan && <PrintPlan plan={plan} asOf={metadata.data?.dataset.as_of} />}
       <PageHeader
         eyebrow="Plan / Put capital to work"
         title="Optimizer Studio"
@@ -204,21 +209,34 @@ export default function Optimizer() {
           {exactPlan && exact.variables && (
             <PlanDelta plan={exactPlan} baseline={exact.variables.baseline} />
           )}
-          {plan?.lines.length ? (
+          {!plan && fast.isUpdating ? (
+            <QueryState
+              label="allocation"
+              error={null}
+              retry={() => void fast.refetch()}
+              height={450}
+            >
+              <SkeletonGrid
+                count={2}
+                className="grid min-w-0 gap-5 2xl:grid-cols-2"
+                heightClass="h-[450px]"
+              />
+            </QueryState>
+          ) : plan?.lines.length ? (
             <AllocationCharts plan={plan} />
           ) : (
-            <Card className="p-6">
-              <h2 className="font-semibold">
-                {plan
+            <EmptyState
+              title={
+                plan
                   ? 'No inventory fits these constraints'
-                  : 'Ready to explore your allocation'}
-              </h2>
-              <p className="mt-2 text-sm text-subtle">
-                {plan
+                  : 'Ready to explore your allocation'
+              }
+              description={
+                plan
                   ? 'Broaden the destination or kind filters, or raise the concentration caps.'
-                  : 'Set your budget and risk appetite to build a fast estimate.'}
-              </p>
-            </Card>
+                  : 'Set your budget and risk appetite to build a fast estimate.'
+              }
+            />
           )}
           <Card className="min-w-0 overflow-hidden">
             <CardHeader className="flex-row flex-wrap items-center justify-between gap-3">
@@ -241,7 +259,7 @@ export default function Optimizer() {
                 Compute frontier
               </Button>
             </CardHeader>
-            <CardContent className="space-y-4">
+            <CardContent className="min-h-[420px] space-y-4">
               {frontier.isPending && (
                 <p role="status" className="text-sm text-subtle">
                   Submitting frontier computation…
@@ -280,17 +298,29 @@ export default function Optimizer() {
                   }}
                 />
               )}
-              {frontierMatches && frontierResult.data ? (
+              {frontier.isPending ||
+              frontierJob.isRunning ||
+              frontierResult.isFetching ? (
+                <QueryState
+                  label="efficient frontier"
+                  error={null}
+                  retry={launchFrontier}
+                  height={388}
+                />
+              ) : frontierMatches && frontierResult.data ? (
                 <FrontierChart
                   frontier={frontierResult.data}
                   lambda={request.risk_aversion}
                 />
               ) : (
-                <p className="py-8 text-sm text-subtle">
-                  {frontier.data && !frontierMatches
-                    ? 'Constraints changed. Compute a new frontier for these settings.'
-                    : 'Compute the frontier to find the knee between profit and downside risk.'}
-                </p>
+                <EmptyState
+                  title="Explore the efficient frontier"
+                  description={
+                    frontier.data && !frontierMatches
+                      ? 'Constraints changed. Compute a new frontier for these settings.'
+                      : 'Compute the frontier to find the knee between profit and downside risk.'
+                  }
+                />
               )}
             </CardContent>
           </Card>

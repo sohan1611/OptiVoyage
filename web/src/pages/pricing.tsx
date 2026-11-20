@@ -1,4 +1,6 @@
-﻿import { useState } from 'react';
+import { SkeletonGrid } from '@/components/ui/skeleton-grid';
+import { EmptyState } from '@/components/ui/empty-state';
+import { useState } from 'react';
 import { eachWeekOfInterval, format, parseISO } from 'date-fns';
 import {
   useAnalysisPlans,
@@ -78,17 +80,18 @@ export default function Pricing() {
           label="pricing selection"
           error={sourceError}
           retry={retry}
-        />
+        >
+          <div className="space-y-5">
+            <SkeletonGrid count={1} className="grid" heightClass="h-44" />
+            <SkeletonGrid count={1} className="grid" heightClass="h-[720px]" />
+            <SkeletonGrid count={1} className="grid" heightClass="h-[520px]" />
+          </div>
+        </AnalysisState>
       ) : !products.length || !weeks.length ? (
-        <Card className="p-6">
-          <h2 className="font-semibold">
-            No products or travel weeks available
-          </h2>
-          <p className="mt-2 text-sm text-subtle">
-            Pricing recommendations will appear when inventory is available in
-            the current horizon.
-          </p>
-        </Card>
+        <EmptyState
+          title="No products or travel weeks available"
+          description="Load inventory in the current horizon to explore pricing and purchase timing."
+        />
       ) : (
         <>
           <Card className="grid gap-4 p-5 md:grid-cols-2">

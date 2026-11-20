@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { init, type ChartOption, type EChartsType } from './echarts';
 import { registerChartTheme } from './theme';
 import { useTheme } from '@/app/theme-context';
@@ -9,6 +9,7 @@ export type EChartProps = {
   loading?: boolean;
   onEvents?: ChartEvents;
   ariaLabel: string;
+  summary: string;
 };
 function reducedMotion() {
   return (
@@ -22,16 +23,25 @@ export function EChart({
   loading = false,
   onEvents,
   ariaLabel,
+  summary,
 }: EChartProps) {
+  const summaryId = useId();
   const element = useRef<HTMLDivElement>(null);
   const chart = useRef<EChartsType | null>(null);
   const { resolvedTheme } = useTheme();
   const [reduce, setReduce] = useState(reducedMotion);
   // Keep the latest inputs for theme-driven reconstruction without rebuilding on every update.
-  const latest = useRef({ option, loading, onEvents, reduce, ariaLabel });
+  const latest = useRef({
+    option,
+    loading,
+    onEvents,
+    reduce,
+    ariaLabel,
+    summary,
+  });
   useEffect(() => {
-    latest.current = { option, loading, onEvents, reduce, ariaLabel };
-  }, [option, loading, onEvents, reduce, ariaLabel]);
+    latest.current = { option, loading, onEvents, reduce, ariaLabel, summary };
+  }, [option, loading, onEvents, reduce, ariaLabel, summary]);
   useEffect(() => {
     const media = window.matchMedia('(prefers-reduced-motion: reduce)');
     const update = (event: MediaQueryListEvent) => setReduce(event.matches);
@@ -49,7 +59,7 @@ export function EChart({
       {
         ...current.option,
         animation: !current.reduce && Boolean(current.option.animation ?? true),
-        aria: { enabled: true, label: { description: current.ariaLabel } },
+        aria: { enabled: true, label: { description: current.summary } },
       },
       { notMerge: true },
     );
@@ -67,11 +77,11 @@ export function EChart({
       {
         ...option,
         animation: !reduce && Boolean(option.animation ?? true),
-        aria: { enabled: true, label: { description: ariaLabel } },
+        aria: { enabled: true, label: { description: summary } },
       },
       { notMerge: true },
     );
-  }, [option, reduce, ariaLabel, resolvedTheme]);
+  }, [option, reduce, ariaLabel, summary, resolvedTheme]);
   useEffect(() => {
     if (loading) chart.current?.showLoading();
     else chart.current?.hideLoading();
@@ -87,12 +97,18 @@ export function EChart({
     };
   }, [onEvents, resolvedTheme]);
   return (
-    <div
-      ref={element}
-      role="img"
-      aria-label={ariaLabel}
-      aria-busy={loading}
-      style={{ height, width: '100%', minWidth: 0 }}
-    />
+    <div className="chart-container min-w-0">
+      <div
+        ref={element}
+        role="img"
+        aria-label={ariaLabel}
+        aria-describedby={summaryId}
+        aria-busy={loading}
+        style={{ height, width: '100%', minWidth: 0 }}
+      />
+      <p id={summaryId} className="sr-only">
+        {summary}
+      </p>
+    </div>
   );
 }

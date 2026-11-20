@@ -1,7 +1,7 @@
-﻿import countries from 'world-atlas/countries-110m.json';
+import countries from 'world-atlas/countries-110m.json';
 import { feature } from 'topojson-client';
 
-// Keep the country boundaries in the application bundle for offline use.
+// Load local country boundaries only when the destination map is requested.
 const topology = countries as unknown as Parameters<typeof feature>[0];
 const geometry = topology.objects.countries;
 if (geometry?.type !== 'GeometryCollection')

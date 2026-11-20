@@ -1,9 +1,10 @@
-﻿import { useMemo, useState } from 'react';
+import { EmptyState } from '@/components/ui/empty-state';
+import { useMemo, useState } from 'react';
 import { useDemandHeatmap } from '@/api/hooks';
 import { useTheme } from '@/app/theme-context';
 import { router } from '@/app/router';
 import { EChart } from '@/components/charts/EChart';
-import { registerMap } from '@/components/charts/echarts';
+import { useWorldMap } from '@/api/map-hooks';
 import {
   buildDestinationMapOption,
   clickedDestination,
@@ -11,16 +12,14 @@ import {
   destinationHref,
 } from '@/components/charts/destination-map-options';
 import { demandColors } from '@/components/charts/theme';
-import { worldCountries } from '@/assets/world-map';
 import { QueryState } from '@/components/demand/query-state';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { formatNumber, formatPct } from '@/lib/format';
 
-registerMap('world-110m', worldCountries);
-
 export function DestinationMap() {
   const query = useDemandHeatmap();
+  const map = useWorldMap(Boolean(query.data?.cells.length));
   const { resolvedTheme } = useTheme();
   const [reset, setReset] = useState(0);
   const option = useMemo(
@@ -54,13 +53,31 @@ export function DestinationMap() {
         </p>
       </CardHeader>
       <CardContent>
-        {query.data ? (
+        {query.data && (!query.data.cells.length || !bubbles.length) ? (
+          <EmptyState
+            title="No destination demand"
+            description="Load demand observations to explore destinations on the map."
+          />
+        ) : query.data && map.data ? (
           <>
             <EChart
               key={reset}
               option={option}
               height={360}
               ariaLabel="Destination demand map"
+              summary={bubbles
+                .map(
+                  (bubble) =>
+                    bubble.name +
+                    ': ' +
+                    formatNumber(bubble.total) +
+                    ' horizon units, ' +
+                    (bubble.lift === null
+                      ? 'YoY unavailable'
+                      : formatPct(bubble.lift) + ' YoY') +
+                    '.',
+                )
+                .join(' ')}
               onEvents={{
                 click: (params) => {
                   const id = clickedDestination(params);
@@ -94,9 +111,13 @@ export function DestinationMap() {
           </>
         ) : (
           <QueryState
-            error={query.error}
-            retry={() => void query.refetch()}
+            error={query.error ?? map.error}
+            retry={() => {
+              void query.refetch();
+              void map.refetch();
+            }}
             label="destination map"
+            height={388}
           />
         )}
       </CardContent>

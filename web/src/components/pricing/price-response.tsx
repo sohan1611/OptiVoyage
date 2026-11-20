@@ -1,4 +1,5 @@
-﻿import type { PricingCurve } from '@/api/types';
+import { EmptyState } from '@/components/ui/empty-state';
+import type { PricingCurve } from '@/api/types';
 import { useTheme } from '@/app/theme-context';
 import { EChart } from '@/components/charts/EChart';
 import { buildPriceResponseOption } from '@/components/charts/analysis-options';
@@ -52,12 +53,23 @@ export function PriceResponse({ curve }: { curve: PricingCurve }) {
               )}
               height={380}
               ariaLabel="Expected profit and expected demand versus selling price with current and optimal price markers"
+              summary={
+                'Current price ' +
+                formatINR(curve.current_price) +
+                ', optimal price ' +
+                formatINR(curve.optimal_price) +
+                ', market rate ' +
+                formatINR(curve.market_rate) +
+                ', unit cost ' +
+                formatINR(curve.unit_cost) +
+                '.'
+              }
             />
           ) : (
-            <p className="py-8 text-sm text-subtle">
-              No price-response points available for this product and travel
-              week.
-            </p>
+            <EmptyState
+              title="No data available"
+              description="No price-response points available for this product and travel week."
+            />
           )}
         </CardContent>
       </Card>
@@ -86,9 +98,10 @@ export function PriceResponse({ curve }: { curve: PricingCurve }) {
               </TableBody>
             </Table>
           ) : (
-            <p className="text-sm text-subtle">
-              No markdown steps recommended.
-            </p>
+            <EmptyState
+              title="No data available"
+              description="No markdown steps recommended."
+            />
           )}
         </CardContent>
       </Card>

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { JobAccepted } from '@/api/types';
 import type { useJob } from '@/api/optimizer-hooks';
-import { ApiError } from '@/api/client';
+import { ErrorCard } from '@/components/ui/error-card';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { formatNumber, formatPct } from '@/lib/format';
@@ -13,19 +13,7 @@ export function OptimizerError({
   error: Error;
   retry: () => void;
 }) {
-  return (
-    <Card role="alert" className="border-destructive/40 p-5">
-      <h2 className="font-semibold">
-        {error instanceof ApiError ? error.title : 'Optimization failed'}
-      </h2>
-      <p className="mt-2 text-sm text-subtle">
-        {error instanceof ApiError ? error.detail : error.message}
-      </p>
-      <Button className="mt-4" variant="outline" onClick={retry}>
-        Retry
-      </Button>
-    </Card>
-  );
+  return <ErrorCard error={error} title="Optimization failed" retry={retry} />;
 }
 export function JobProgress({
   accepted,

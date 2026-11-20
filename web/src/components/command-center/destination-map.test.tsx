@@ -10,7 +10,7 @@ import { heatmap } from '@/mocks/demand-fixtures';
 import { destinationBubbles } from '@/components/charts/destination-map-options';
 import { formatNumber } from '@/lib/format';
 import { server } from '@/mocks/node';
-import { http } from 'msw';
+import { http, HttpResponse } from 'msw';
 import { problem } from '@/mocks/handlers';
 vi.mock('@/app/router', () => ({ router: { navigate: vi.fn() } }));
 vi.mock('@/components/charts/EChart', () => ({
@@ -39,6 +39,21 @@ function openMap() {
   );
 }
 describe('destination map', () => {
+  it('shows an empty state when there are no demand observations', async () => {
+    server.use(
+      http.get('*/api/v1/forecasts/heatmap', () =>
+        HttpResponse.json({ ...heatmap, cells: [] }),
+      ),
+    );
+    openMap();
+    await screen.findByRole('heading', { name: 'No destination demand' });
+    expect(
+      screen.queryByRole('status', { name: 'Loading destination map' }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('img', { name: 'Destination demand map' }),
+    ).not.toBeInTheDocument();
+  });
   it('summarizes heatmap totals, navigates from a bubble and resets the viewport', async () => {
     openMap();
     await screen.findByRole('img', { name: 'Destination demand map' });

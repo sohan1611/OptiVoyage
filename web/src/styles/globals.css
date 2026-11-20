@@ -138,6 +138,9 @@
   --shadow-1: 0 3px 14px -5px #1d1d210f, 0 1px 3px #1d1d2105;
   --shadow-2: 0 20px 65px -20px #1d1d212e, 0 4px 16px #1d1d210a;
   --hero-glow: #ef7a5717;
+  --print-paper: #ffffff;
+  --print-ink: #1d1d21;
+  --print-line: #6e6e74;
 }
 .dark {
   color-scheme: dark;
@@ -283,4 +286,102 @@
   .optimizer-shimmer {
     animation: none;
   }
+}
+
+/* The duplicate print table includes every row, independently of screen virtualization. */
+.print-plan {
+  display: none;
+}
+
+@media print {
+  @page {
+    size: A4 landscape;
+    margin: 12mm;
+  }
+  body:has(.print-plan) > :not(.print-plan) {
+    display: none !important;
+  }
+  html,
+  body {
+    min-width: 0;
+    background: var(--print-paper);
+    color: var(--print-ink);
+  }
+  .print-plan {
+    display: block;
+    color: var(--print-ink);
+    background: var(--print-paper);
+    font-size: 9pt;
+  }
+  .print-plan header {
+    break-inside: avoid;
+    margin-bottom: 6mm;
+  }
+  .print-plan h1 {
+    font-size: 18pt;
+    margin-bottom: 3mm;
+  }
+  .print-plan dl {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 3mm;
+    margin-top: 4mm;
+  }
+  .print-plan dt {
+    font-size: 8pt;
+  }
+  .print-plan dd {
+    margin: 0;
+    font-weight: 600;
+  }
+  .print-plan table {
+    width: 100%;
+    table-layout: fixed;
+    border-collapse: collapse;
+    font-size: 7.5pt;
+  }
+  .print-plan caption {
+    text-align: left;
+    font-size: 10pt;
+    margin-bottom: 3mm;
+  }
+  .print-plan thead {
+    display: table-header-group;
+  }
+  .print-plan tr {
+    break-inside: avoid;
+  }
+  .print-plan th,
+  .print-plan td {
+    border-bottom: 0.3mm solid var(--print-line);
+    padding: 2mm 1mm;
+    text-align: left;
+    vertical-align: top;
+    overflow-wrap: anywhere;
+  }
+  .print-plan th:nth-child(2) {
+    width: 15%;
+  }
+  .print-plan th:nth-child(5) {
+    width: 6%;
+  }
+}
+
+:where(
+  a,
+  button,
+  input,
+  select,
+  textarea,
+  [tabindex],
+  [role='button'],
+  [role='menuitem'],
+  [role='option']
+):focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+select {
+  min-width: 0;
+  max-width: 100%;
 }

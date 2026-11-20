@@ -20,7 +20,7 @@ export function BudgetControl({
   const [error, setError] = useState('');
   const text = draft ?? formatINR(budget, { compact: false, decimals: 2 });
   return (
-    <Card className="mb-6 p-5 sm:p-6">
+    <Card className="mb-6 min-h-[224px] p-5 sm:min-h-[180px] sm:p-6">
       <form
         onSubmit={(event) => {
           event.preventDefault();

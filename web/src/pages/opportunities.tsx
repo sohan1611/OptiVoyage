@@ -1,4 +1,6 @@
-﻿import { useMemo, useState } from 'react';
+import { SkeletonGrid } from '@/components/ui/skeleton-grid';
+import { EmptyState } from '@/components/ui/empty-state';
+import { useMemo, useState } from 'react';
 import { useDestinations, useOpportunities } from '@/api/hooks';
 import { QueryState } from '@/components/demand/query-state';
 import { PageHeader } from '@/components/layout/page-header';
@@ -70,7 +72,16 @@ export default function Opportunities() {
           error={query.error}
           retry={() => void query.refetch()}
           label="opportunities"
-        />
+        >
+          <div className="space-y-6">
+            <SkeletonGrid
+              count={3}
+              className="grid gap-4 sm:grid-cols-3"
+              heightClass="h-32"
+            />
+            <SkeletonGrid count={1} className="grid" heightClass="h-[660px]" />
+          </div>
+        </QueryState>
       ) : (
         <>
           <OpportunitySummary items={items} />
@@ -90,18 +101,14 @@ export default function Opportunities() {
               offset={offset}
             />
           ) : (
-            <div
-              role="status"
-              className="rounded-xl border bg-card p-8 text-center"
+            <EmptyState
+              title="No opportunities match"
+              description="Try another destination, inventory kind or lower minimum score."
             >
-              <h2 className="font-semibold">No opportunities match</h2>
-              <p className="mt-2 text-sm text-subtle">
-                Try another destination, inventory kind or lower minimum score.
-              </p>
               <Button variant="outline" className="mt-4" onClick={reset}>
                 Clear filters
               </Button>
-            </div>
+            </EmptyState>
           )}
           {(query.data.total > pageSize || offset > 0) && (
             <nav

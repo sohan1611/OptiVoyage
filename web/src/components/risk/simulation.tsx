@@ -1,3 +1,5 @@
+import { EmptyState } from '@/components/ui/empty-state';
+import { QueryState } from '@/components/ui/query-state';
 import { useState } from 'react';
 import { useSimulateRisk, useStressTests } from '@/api/analysis-hooks';
 import type { PlanResponse } from '@/api/types';
@@ -85,10 +87,10 @@ export function RiskSimulation({ plan }: { plan: PlanResponse }) {
                 ))}
               </fieldset>
             ) : (
-              <p className="text-sm text-subtle">
-                No stress tests available. You can still simulate the baseline
-                plan.
-              </p>
+              <EmptyState
+                title="No stress tests available"
+                description="You can still simulate the baseline plan."
+              />
             )
           ) : (
             <AnalysisState
@@ -126,7 +128,14 @@ export function RiskSimulation({ plan }: { plan: PlanResponse }) {
           retry={simulate}
         />
       )}
-      {report ? (
+      {simulation.isPending ? (
+        <QueryState
+          label="risk simulation"
+          error={null}
+          retry={simulate}
+          height={500}
+        />
+      ) : report ? (
         <>
           <RiskResults report={report} plan={plan} />
           <Card className="min-w-0 overflow-hidden">
@@ -174,13 +183,10 @@ export function RiskSimulation({ plan }: { plan: PlanResponse }) {
       ) : (
         !simulation.isPending &&
         !simulation.error && (
-          <Card className="p-6">
-            <h2 className="font-semibold">Ready to measure downside</h2>
-            <p className="mt-2 text-sm text-subtle">
-              Simulate the selected plan to see the profit distribution and risk
-              contributions.
-            </p>
-          </Card>
+          <EmptyState
+            title="Ready to measure downside"
+            description="Simulate the selected plan to see the profit distribution and risk contributions."
+          />
         )
       )}
       {!matches && simulation.data && (

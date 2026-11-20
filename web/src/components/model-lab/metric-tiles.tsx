@@ -13,7 +13,7 @@ export function MetricTiles({ metrics }: { metrics: ModelMetrics }) {
     metrics.coverage_p10_p90 >= 0.75 && metrics.coverage_p10_p90 <= 0.85;
   return (
     <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-      <Card>
+      <Card className="min-h-56">
         <CardHeader>
           <CardTitle className="text-sm text-subtle">Forecast WAPE</CardTitle>
         </CardHeader>
@@ -30,7 +30,7 @@ export function MetricTiles({ metrics }: { metrics: ModelMetrics }) {
           </p>
         </CardContent>
       </Card>
-      <Card>
+      <Card className="min-h-56">
         <CardHeader>
           <CardTitle className="text-sm text-subtle">
             P10–P90 coverage
@@ -48,7 +48,7 @@ export function MetricTiles({ metrics }: { metrics: ModelMetrics }) {
           <p className="mt-2 text-xs text-subtle">Nominal target: 80%</p>
         </CardContent>
       </Card>
-      <Card>
+      <Card className="min-h-56">
         <CardHeader>
           <CardTitle className="text-sm text-subtle">Pinball loss</CardTitle>
         </CardHeader>
@@ -61,7 +61,7 @@ export function MetricTiles({ metrics }: { metrics: ModelMetrics }) {
           </p>
         </CardContent>
       </Card>
-      <Card>
+      <Card className="min-h-56">
         <CardHeader>
           <CardTitle className="text-sm text-subtle">Forecast bias</CardTitle>
         </CardHeader>

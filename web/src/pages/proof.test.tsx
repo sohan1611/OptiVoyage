@@ -1,0 +1,154 @@
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { http, HttpResponse } from 'msw';
+import { describe, expect, it, vi } from 'vitest';
+import { api } from '@/api/client';
+import { usePlanningStore } from '@/api/planning-store';
+import { ThemeProvider } from '@/app/theme-provider';
+import {
+  defaultBacktestRequest,
+  mockBacktest,
+} from '@/mocks/operations-fixtures';
+import { problem } from '@/mocks/handlers';
+import { server } from '@/mocks/node';
+import { formatINR } from '@/lib/format';
+import { summarizeBacktest } from '@/components/proof/summary';
+import Proof from './proof';
+
+vi.mock('@/components/charts/EChart', () => ({
+  EChart: ({ ariaLabel }: { ariaLabel: string }) => (
+    <div role="img" aria-label={ariaLabel} />
+  ),
+}));
+function openProof() {
+  const cache = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  });
+  render(
+    <QueryClientProvider client={cache}>
+      <ThemeProvider>
+        <Proof />
+      </ThemeProvider>
+    </QueryClientProvider>,
+  );
+  return cache;
+}
+describe('Proof', () => {
+  it('shows the latest simulated report, highlights OptiVoyage and computes its share of oracle', async () => {
+    const report = mockBacktest(defaultBacktestRequest);
+    // An inconsistent stored summary must not change shares derived from seasonal evidence.
+    report.summary = report.summary.map((row) => ({
+      ...row,
+      share_of_oracle: 0.1,
+    }));
+    server.use(
+      http.get('*/api/v1/backtests/latest', () => HttpResponse.json(report)),
+    );
+    openProof();
+    expect(
+      screen.getByText(
+        'Simulated market — results until TBO data is connected',
+      ),
+    ).toBeInTheDocument();
+    const table = await screen.findByRole('table', {
+      name: 'Strategy summary',
+    });
+    const row = within(table).getByRole('row', { name: /OptiVoyage/ });
+    expect(row).toHaveClass('bg-coral-tint');
+    expect(within(row).getByText('Recommended')).toBeInTheDocument();
+    expect(within(row).getByText('80.0%')).toBeInTheDocument();
+    expect(
+      screen.getByRole('img', { name: 'Strategy profit comparison' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('img', { name: 'Unsold cost versus lost sales' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { name: 'How we test' }),
+    ).toBeInTheDocument();
+  });
+  it('runs an equal-budget seeded backtest through job progress and replaces the latest report', async () => {
+    usePlanningStore.setState({ budget: 25_000_000 });
+    const create = vi.spyOn(api, 'createBacktest');
+    const now = Date.now();
+    const cache = openProof();
+    await screen.findByRole('table', { name: 'Strategy summary' });
+    await userEvent.click(screen.getByRole('button', { name: 'Run backtest' }));
+    await screen.findByRole('region', { name: 'Backtest progress' });
+    await waitFor(() =>
+      expect(create).toHaveBeenCalledWith(
+        expect.objectContaining({ budget: 25_000_000, seed: 42 }),
+      ),
+    );
+    expect(screen.getByRole('button', { name: 'Run backtest' })).toBeDisabled();
+    vi.spyOn(Date, 'now').mockReturnValue(now + 5000);
+    await cache.invalidateQueries({ queryKey: ['job'] });
+    await waitFor(() =>
+      expect(screen.getByRole('row', { name: /OptiVoyage/ })).toHaveTextContent(
+        formatINR(
+          mockBacktest({
+            ...defaultBacktestRequest,
+            budget: 25_000_000,
+          }).summary.find((row) => row.strategy === 'optivoyage')!
+            .total_realized_profit,
+        ),
+      ),
+    );
+    expect(
+      screen.getByRole('region', { name: 'Backtest progress' }),
+    ).toHaveTextContent('succeeded');
+  });
+  it('handles missing reports, empty seasons and unavailable oracle shares', async () => {
+    server.use(
+      http.get('*/api/v1/backtests/latest', () =>
+        problem(404, 'Not found', 'No report yet.'),
+      ),
+    );
+    const cache = openProof();
+    await screen.findByRole('heading', { name: 'No backtest yet' });
+    const report = mockBacktest(defaultBacktestRequest);
+    server.use(
+      http.get('*/api/v1/backtests/latest', () =>
+        HttpResponse.json({ ...report, results: [], summary: [] }),
+      ),
+    );
+    await cache.invalidateQueries({ queryKey: ['backtest', 'latest'] });
+    await screen.findByRole('heading', { name: 'No seasonal results' });
+    const noOracle = {
+      ...report,
+      results: report.results.filter((row) => row.strategy !== 'oracle'),
+    };
+    expect(
+      summarizeBacktest(noOracle).every((row) => row.share_of_oracle === null),
+    ).toBe(true);
+  });
+  it('retries latest-report errors and creation errors', async () => {
+    server.use(
+      http.get(
+        '*/api/v1/backtests/latest',
+        () => problem(503, 'Unavailable', 'Report retry.'),
+        { once: true },
+      ),
+      http.post(
+        '*/api/v1/backtests',
+        () => problem(503, 'Unavailable', 'Creation retry.'),
+        { once: true },
+      ),
+    );
+    openProof();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Report retry.');
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Retry latest backtest' }),
+    );
+    await screen.findByRole('table', { name: 'Strategy summary' });
+    await userEvent.click(screen.getByRole('button', { name: 'Run backtest' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Creation retry.',
+    );
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Retry backtest' }),
+    );
+    await screen.findByRole('region', { name: 'Backtest progress' });
+  });
+});

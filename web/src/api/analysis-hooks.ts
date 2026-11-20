@@ -1,5 +1,10 @@
 import { useCallback, useSyncExternalStore } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  notifyManager,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
 import { api } from './client';
 import { useMeta } from './hooks';
 import { useFastPlan } from './optimizer-hooks';
@@ -18,7 +23,7 @@ export function useAnalysisPlans() {
   const client = useQueryClient();
   const cache = client.getQueryCache();
   const subscribe = useCallback(
-    (notify: () => void) => cache.subscribe(notify),
+    (notify: () => void) => cache.subscribe(notifyManager.batchCalls(notify)),
     [cache],
   );
   const snapshot = useCallback(

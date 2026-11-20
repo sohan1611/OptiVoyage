@@ -1,0 +1,208 @@
+import { http, HttpResponse } from 'msw';
+import { z } from 'zod';
+import type { BacktestRequest, Problem } from '@/api/types';
+import { plans, createMockTask } from './optimizer-fixtures';
+import {
+  strategies,
+  seasons,
+  reports,
+  latestReport,
+  storeReport,
+  sessions,
+  createSimulation,
+  advanceSimulation,
+  applyAction,
+  mockPickup,
+} from './operations-fixtures';
+
+const monday = z.iso
+  .date()
+  .refine((date) => new Date(date + 'T00:00:00Z').getUTCDay() === 1);
+const backtestRequest = z.object({
+  budget: z.number().positive().max(10_000_000_000),
+  seed: z.number().int().nonnegative(),
+  strategies: z
+    .array(
+      z.enum([
+        'naive_last_year',
+        'proportional',
+        'newsvendor_greedy',
+        'optivoyage',
+        'oracle',
+      ]),
+    )
+    .min(1)
+    .refine((values) => new Set(values).size === values.length)
+    .default(strategies),
+  seasons: z
+    .array(
+      z.enum([
+        'diwali_2024',
+        'christmas_2024',
+        'summer_2025',
+        'diwali_2025',
+        'christmas_2025',
+        'summer_2026',
+      ]),
+    )
+    .min(1)
+    .refine((values) => new Set(values).size === values.length)
+    .default(seasons),
+  risk_aversion: z.number().nonnegative().default(0.5),
+});
+function failure(status: number, detail: string) {
+  return HttpResponse.json<Problem>(
+    {
+      type: 'about:blank',
+      status,
+      title:
+        status === 404
+          ? 'Not found'
+          : status === 409
+            ? 'Session finished'
+            : 'Invalid request',
+      detail,
+    },
+    { status, headers: { 'Content-Type': 'application/problem+json' } },
+  );
+}
+async function json(request: Request): Promise<unknown> {
+  try {
+    return await request.json();
+  } catch {
+    return null;
+  }
+}
+export function createOperationsHandlers(pause: () => Promise<void>) {
+  return [
+    http.get('*/api/v1/backtests/latest', async () => {
+      await pause();
+      return latestReport
+        ? HttpResponse.json(latestReport)
+        : failure(404, 'Run a backtest to create the first report.');
+    }),
+    http.post('*/api/v1/backtests', async ({ request }) => {
+      await pause();
+      const parsed = backtestRequest.safeParse(await json(request));
+      if (!parsed.success) return failure(422, parsed.error.message);
+      const input: BacktestRequest = parsed.data;
+      const accepted = createMockTask('backtest', () => {
+        storeReport(accepted.job_id, input);
+        return accepted.job_id;
+      });
+      return HttpResponse.json(accepted, { status: 202 });
+    }),
+    http.get('*/api/v1/backtests/:backtest_id', async ({ params }) => {
+      await pause();
+      const report = reports.get(String(params.backtest_id));
+      return report
+        ? HttpResponse.json(report)
+        : failure(404, 'Run a new backtest.');
+    }),
+    http.post('*/api/v1/sim/sessions', async ({ request }) => {
+      await pause();
+      const parsed = z
+        .object({
+          plan_id: z.string().min(1),
+          seed: z.number().int().nonnegative(),
+          start_week: monday.nullable().default(null),
+        })
+        .safeParse(await json(request));
+      if (!parsed.success) return failure(422, parsed.error.message);
+      const plan = plans.get(parsed.data.plan_id);
+      return plan
+        ? HttpResponse.json(
+            createSimulation(plan, parsed.data.start_week ?? undefined),
+            { status: 201 },
+          )
+        : failure(404, 'Choose a plan from the current session.');
+    }),
+    http.get('*/api/v1/sim/sessions/:session_id', async ({ params }) => {
+      await pause();
+      const state = sessions.get(String(params.session_id));
+      return state
+        ? HttpResponse.json(state.session)
+        : failure(404, 'Start a new simulation session.');
+    }),
+    http.post(
+      '*/api/v1/sim/sessions/:session_id/advance',
+      async ({ params, request }) => {
+        await pause();
+        const state = sessions.get(String(params.session_id));
+        if (!state) return failure(404, 'Start a new simulation session.');
+        if (state.session.status === 'finished')
+          return failure(409, 'Reset to replay the simulation.');
+        const parsed = z
+          .object({ weeks: z.number().int().min(1).max(8).default(1) })
+          .safeParse(await json(request));
+        return parsed.success
+          ? HttpResponse.json(advanceSimulation(state, parsed.data.weeks))
+          : failure(422, parsed.error.message);
+      },
+    ),
+    http.get(
+      '*/api/v1/sim/sessions/:session_id/pickup',
+      async ({ params, request }) => {
+        await pause();
+        const state = sessions.get(String(params.session_id));
+        if (!state) return failure(404, 'Start a new simulation session.');
+        const parsed = z
+          .object({ product_id: z.string().min(1), travel_week: monday })
+          .safeParse(Object.fromEntries(new URL(request.url).searchParams));
+        if (!parsed.success) return failure(422, parsed.error.message);
+        const series = mockPickup(
+          state,
+          parsed.data.product_id,
+          parsed.data.travel_week,
+        );
+        return series
+          ? HttpResponse.json(series)
+          : failure(404, 'Choose an item from this plan.');
+      },
+    ),
+    http.get('*/api/v1/sim/sessions/:session_id/alerts', async ({ params }) => {
+      await pause();
+      const state = sessions.get(String(params.session_id));
+      return state
+        ? HttpResponse.json(state.alerts)
+        : failure(404, 'Start a new simulation session.');
+    }),
+    http.get(
+      '*/api/v1/sim/sessions/:session_id/timeline',
+      async ({ params }) => {
+        await pause();
+        const state = sessions.get(String(params.session_id));
+        return state
+          ? HttpResponse.json(state.events)
+          : failure(404, 'Start a new simulation session.');
+      },
+    ),
+    http.post(
+      '*/api/v1/sim/sessions/:session_id/actions',
+      async ({ params, request }) => {
+        await pause();
+        const state = sessions.get(String(params.session_id));
+        if (!state) return failure(404, 'Start a new simulation session.');
+        const parsed = z
+          .object({
+            alert_id: z.string().min(1),
+            action: z.enum(['reprice', 'release', 'resell', 'top_up', 'hold']),
+            parameters: z
+              .record(z.string(), z.unknown())
+              .nullable()
+              .default(null),
+          })
+          .safeParse(await json(request));
+        if (!parsed.success) return failure(422, parsed.error.message);
+        if (
+          !state.alerts.some((alert) => alert.alert_id === parsed.data.alert_id)
+        )
+          return failure(404, 'Choose an alert from this session.');
+        const result = applyAction(state, parsed.data);
+        return result
+          ? HttpResponse.json(result)
+          : failure(422, 'Choose the recommended action, or hold to dismiss.');
+      },
+    ),
+  ];
+}

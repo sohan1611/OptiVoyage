@@ -8,6 +8,9 @@ import type {
   ProductsParams,
   FrontierInput,
   RiskRequest,
+  BacktestRequest,
+  SimSessionRequest,
+  SimActionRequest,
 } from './types';
 
 export class ApiError extends Error {
@@ -59,6 +62,72 @@ async function createPlan(body: PlanInput, signal?: AbortSignal) {
 }
 
 export const api = {
+  createBacktest: async (body: BacktestRequest) =>
+    unwrap(await client.POST('/backtests', { body })),
+  latestBacktest: async (signal?: AbortSignal) => {
+    const result = await client.GET('/backtests/latest', { signal });
+    if (result.response.status === 404) return null;
+    return unwrap(result);
+  },
+  backtest: async (id: string, signal?: AbortSignal) =>
+    unwrap(
+      await client.GET('/backtests/{backtest_id}', {
+        params: { path: { backtest_id: id } },
+        signal,
+      }),
+    ),
+  createSimSession: async (body: SimSessionRequest) =>
+    unwrap(await client.POST('/sim/sessions', { body })),
+  simSession: async (id: string, signal?: AbortSignal) =>
+    unwrap(
+      await client.GET('/sim/sessions/{session_id}', {
+        params: { path: { session_id: id } },
+        signal,
+      }),
+    ),
+  advanceSimSession: async (id: string, weeks = 1) =>
+    unwrap(
+      await client.POST('/sim/sessions/{session_id}/advance', {
+        params: { path: { session_id: id } },
+        body: { weeks },
+      }),
+    ),
+  simPickup: async (
+    id: string,
+    product: string,
+    week: string,
+    signal?: AbortSignal,
+  ) =>
+    unwrap(
+      await client.GET('/sim/sessions/{session_id}/pickup', {
+        params: {
+          path: { session_id: id },
+          query: { product_id: product, travel_week: week },
+        },
+        signal,
+      }),
+    ),
+  simAlerts: async (id: string, signal?: AbortSignal) =>
+    unwrap(
+      await client.GET('/sim/sessions/{session_id}/alerts', {
+        params: { path: { session_id: id } },
+        signal,
+      }),
+    ),
+  simTimeline: async (id: string, signal?: AbortSignal) =>
+    unwrap(
+      await client.GET('/sim/sessions/{session_id}/timeline', {
+        params: { path: { session_id: id } },
+        signal,
+      }),
+    ),
+  applySimAction: async (id: string, body: SimActionRequest) =>
+    unwrap(
+      await client.POST('/sim/sessions/{session_id}/actions', {
+        params: { path: { session_id: id } },
+        body,
+      }),
+    ),
   simulateRisk: async (body: RiskRequest) =>
     unwrap(await client.POST('/risk/simulate', { body })),
   stressTests: async (signal?: AbortSignal) =>

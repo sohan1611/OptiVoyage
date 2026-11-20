@@ -1,3 +1,5 @@
+import { createOperationsHandlers } from './operations-handlers';
+import { resetOperationsMocks } from './operations-fixtures';
 import {
   mockPricing,
   mockRisk,
@@ -29,6 +31,7 @@ import {
 } from './optimizer-fixtures';
 export function resetPlans() {
   resetOptimizerMocks();
+  resetOperationsMocks();
 }
 const date = z.iso
   .date()
@@ -109,6 +112,7 @@ export function createHandlers(browserLatency = false) {
     if (browserLatency) await delay(200);
   };
   return [
+    ...createOperationsHandlers(pause),
     http.get('*/api/v1/risk/stress-tests', async () => {
       await pause();
       return HttpResponse.json(stressTests);

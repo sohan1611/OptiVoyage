@@ -300,6 +300,172 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/backtests': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Queue a seasonal strategy comparison on the simulated twin
+     * @description Poll the existing job status URL for a Job; its result_id identifies the completed backtest report.
+     */
+    post: operations['createBacktest'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/backtests/latest': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations['getLatestBacktest'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/backtests/{backtest_id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations['getBacktest'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/sim/sessions': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Start a weekly live-operations simulation for a plan */
+    post: operations['createSimSession'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/sim/sessions/{session_id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations['getSimSession'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/sim/sessions/{session_id}/advance': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Advance the simulation clock by one or more weeks */
+    post: operations['advanceSimSession'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/sim/sessions/{session_id}/pickup': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations['getSimPickup'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/sim/sessions/{session_id}/alerts': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations['listSimAlerts'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/sim/sessions/{session_id}/actions': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: operations['applySimAction'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/sim/sessions/{session_id}/timeline': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations['getSimTimeline'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -894,6 +1060,230 @@ export interface components {
       availability_probability: number;
       rationale: string;
       points: components['schemas']['TimingPoint'][];
+    };
+    /** @enum {string} */
+    StrategyId:
+      | 'naive_last_year'
+      | 'proportional'
+      | 'newsvendor_greedy'
+      | 'optivoyage'
+      | 'oracle';
+    /** @enum {string} */
+    SeasonId:
+      | 'diwali_2024'
+      | 'christmas_2024'
+      | 'summer_2025'
+      | 'diwali_2025'
+      | 'christmas_2025'
+      | 'summer_2026';
+    BacktestRequest: {
+      /** @description Maximum spend per strategy and season in INR */
+      budget: number;
+      /**
+       * @default [
+       *       "naive_last_year",
+       *       "proportional",
+       *       "newsvendor_greedy",
+       *       "optivoyage",
+       *       "oracle"
+       *     ]
+       */
+      strategies: components['schemas']['StrategyId'][];
+      /**
+       * @default [
+       *       "diwali_2024",
+       *       "christmas_2024",
+       *       "summer_2025",
+       *       "diwali_2025",
+       *       "christmas_2025",
+       *       "summer_2026"
+       *     ]
+       */
+      seasons: components['schemas']['SeasonId'][];
+      /**
+       * @description Risk penalty coefficient
+       * @default 0.5
+       */
+      risk_aversion: number;
+      /** @description Explicit random seed for reproducible backtests */
+      seed: number;
+    };
+    BacktestResult: {
+      strategy: components['schemas']['StrategyId'];
+      season: components['schemas']['SeasonId'];
+      /** @description Inventory spend in INR */
+      spend: number;
+      /** @description Realized profit in INR */
+      realized_profit: number;
+      /** @description Realized profit divided by spend */
+      realized_roi: number;
+      sell_through: number;
+      unsold_units: number;
+      /** @description Cost of unsold inventory in INR */
+      unsold_cost: number;
+      lost_sales_units: number;
+      /** @description Conditional value at risk at 95% confidence in INR; null when unavailable */
+      cvar_95: number | null;
+    };
+    BacktestSummary: {
+      strategy: components['schemas']['StrategyId'];
+      /** @description Total realized profit across the requested seasons in INR */
+      total_realized_profit: number;
+      /** @description Arithmetic mean of seasonal realized ROI */
+      mean_roi: number;
+      mean_sell_through: number;
+      /** @description Lowest seasonal realized profit in INR */
+      worst_season_profit: number;
+      /** @description Total realized profit divided by oracle total realized profit over the same seasons */
+      share_of_oracle: number;
+    };
+    BacktestReport: {
+      request: components['schemas']['BacktestRequest'];
+      results: components['schemas']['BacktestResult'][];
+      summary: components['schemas']['BacktestSummary'][];
+      /** Format: date-time */
+      generated_at: string;
+      /**
+       * @description Results always come from the simulated twin
+       * @constant
+       */
+      simulated: true;
+    };
+    SimSessionRequest: {
+      plan_id: string;
+      /**
+       * Format: date
+       * @description ISO start week identified by its Monday date; null uses the plan simulation start week
+       * @default null
+       */
+      start_week: string | null;
+      /** @description Explicit random seed for reproducible simulation */
+      seed: number;
+    };
+    SimKpis: {
+      /** @description Revenue realized to date in INR */
+      realized_revenue: number;
+      /** @description Profit realized to date in INR */
+      realized_profit: number;
+      /** @description Profit in INR for the same plan and simulation clock without operational actions */
+      static_plan_profit: number;
+      units_sold: number;
+      /** @description Projected units remaining unsold at the end of the session */
+      units_unsold_projected: number;
+      sell_through_to_date: number;
+    };
+    SimSession: {
+      session_id: string;
+      plan_id: string;
+      /**
+       * Format: date
+       * @description Current ISO simulation week identified by its Monday date
+       */
+      current_week: string;
+      /**
+       * Format: date
+       * @description First ISO simulation week identified by its Monday date
+       */
+      start_week: string;
+      /**
+       * Format: date
+       * @description Last ISO simulation week identified by its Monday date
+       */
+      end_week: string;
+      /** @enum {string} */
+      status: 'running' | 'finished';
+      kpis: components['schemas']['SimKpis'];
+      /** @description Number of product and travel-week items in the session */
+      items: number;
+    };
+    AdvanceRequest: {
+      /** @default 1 */
+      weeks: number;
+    };
+    PickupPoint: {
+      /** @description Whole weeks before the Monday-dated ISO travel week */
+      lead: number;
+      /** @description Units booked at this lead */
+      bookings_on_hand: number;
+      /** @description 25th percentile of expected bookings on hand in units */
+      expected_p25: number;
+      /** @description 50th percentile of expected bookings on hand in units */
+      expected_p50: number;
+      /** @description 75th percentile of expected bookings on hand in units */
+      expected_p75: number;
+      /** @description Updated demand forecast in units */
+      reforecast_demand: number;
+    };
+    PickupSeries: {
+      weeks: components['schemas']['PickupPoint'][];
+    };
+    /** @enum {string} */
+    SimActionKind: 'reprice' | 'release' | 'resell' | 'top_up' | 'hold';
+    SimAlert: {
+      alert_id: string;
+      /**
+       * Format: date
+       * @description ISO simulation week identified by its Monday date
+       */
+      week: string;
+      /** @enum {string} */
+      kind: 'pickup_lag' | 'pickup_surge' | 'release_deadline' | 'unsold_stock';
+      product_id: string;
+      product_name: string;
+      /**
+       * Format: date
+       * @description ISO travel week identified by its Monday date
+       */
+      travel_week: string;
+      /** @enum {string} */
+      severity: 'info' | 'warning' | 'critical';
+      message: string;
+      recommended_action: components['schemas']['SimActionKind'];
+      /** @description Expected change in profit from the recommended action in INR */
+      expected_impact: number;
+      /** @enum {string} */
+      status: 'open' | 'accepted' | 'dismissed';
+    };
+    SimActionRequest: {
+      alert_id: string;
+      action: components['schemas']['SimActionKind'];
+      /**
+       * @description Action-specific parameters; monetary values are INR
+       * @default null
+       */
+      parameters: {
+        [key: string]: unknown;
+      } | null;
+    };
+    SimActionResult: {
+      alert_id: string;
+      action: components['schemas']['SimActionKind'];
+      applied: boolean;
+      /** @description Expected change in profit from the action in INR */
+      expected_impact: number;
+      message: string;
+      kpis: components['schemas']['SimKpis'];
+    };
+    SimEvent: {
+      /**
+       * Format: date
+       * @description ISO simulation week identified by its Monday date
+       */
+      week: string;
+      /** @enum {string} */
+      kind:
+        | 'booking'
+        | 'cancellation'
+        | 'alert'
+        | 'action'
+        | 'release'
+        | 'resale'
+        | 'markdown';
+      product_id: string | null;
+      units: number | null;
+      /** @description Event amount in INR; null when no monetary amount applies */
+      amount: number | null;
+      message: string;
     };
   };
   responses: never;
@@ -1551,6 +1941,420 @@ export interface operations {
         };
       };
       /** @description Invalid product identifier or travel week (must be a Monday) */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  createBacktest: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['BacktestRequest'];
+      };
+    };
+    responses: {
+      /** @description Backtest queued */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['JobAccepted'];
+        };
+      };
+      /** @description Invalid request */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  getLatestBacktest: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Most recently generated backtest report */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['BacktestReport'];
+        };
+      };
+      /** @description No completed backtest report yet */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Invalid query parameters */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  getBacktest: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        backtest_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description A previously generated backtest report */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['BacktestReport'];
+        };
+      };
+      /** @description Unknown backtest */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Invalid backtest identifier */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  createSimSession: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['SimSessionRequest'];
+      };
+    };
+    responses: {
+      /** @description Simulation session created */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['SimSession'];
+        };
+      };
+      /** @description Unknown plan */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Invalid request or start week (must be a Monday) */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  getSimSession: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        session_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Simulation session at its current weekly clock */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['SimSession'];
+        };
+      };
+      /** @description Unknown simulation session */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Invalid session identifier */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  advanceSimSession: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        session_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['AdvanceRequest'];
+      };
+    };
+    responses: {
+      /** @description Simulation session after advancing the clock */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['SimSession'];
+        };
+      };
+      /** @description Unknown simulation session */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Simulation session already finished */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Invalid session identifier or request */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  getSimPickup: {
+    parameters: {
+      query: {
+        product_id: string;
+        /** @description ISO travel week identified by its Monday date */
+        travel_week: string;
+      };
+      header?: never;
+      path: {
+        session_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Weekly booking pickup and reforecast for the selected item */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['PickupSeries'];
+        };
+      };
+      /** @description Unknown simulation session, product or travel week */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Invalid identifiers or travel week (must be a Monday) */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  listSimAlerts: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        session_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Simulation alerts and recommended actions */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['SimAlert'][];
+        };
+      };
+      /** @description Unknown simulation session */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Invalid session identifier */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  applySimAction: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        session_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['SimActionRequest'];
+      };
+    };
+    responses: {
+      /** @description Action outcome and updated simulation KPIs */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['SimActionResult'];
+        };
+      };
+      /** @description Unknown simulation session or alert */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Invalid session identifier or action request */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  getSimTimeline: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        session_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Simulation event timeline */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['SimEvent'][];
+        };
+      };
+      /** @description Unknown simulation session */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Invalid session identifier */
       422: {
         headers: {
           [name: string]: unknown;

@@ -54,33 +54,43 @@ export function createMockJob(
   input: PlanRequest | FrontierRequest,
   kind: 'exact_plan' | 'frontier',
 ): JobAccepted {
+  const resultId = 'mock-frontier-' + String(sequence + 1);
+  return createMockTask(kind, () => {
+    if (kind === 'exact_plan') {
+      const plan = mockPlan({ ...input, mode: 'exact' });
+      plans.set(plan.plan_id, plan);
+      return plan.plan_id;
+    }
+    const id = resultId;
+    const frontier = mockFrontier(input as FrontierRequest, id);
+    frontiers.set(id, frontier);
+    return id;
+  });
+}
+
+export function createMockTask(
+  kind: Job['kind'],
+  complete: () => string,
+): JobAccepted {
   const id = 'mock-job-' + String(++sequence);
-  const created = new Date().toISOString();
-  const resultId = 'mock-frontier-' + String(sequence);
   jobs.set(id, {
     started: Date.now(),
+    complete,
     job: {
       job_id: id,
       kind,
       status: 'queued',
       progress: 0,
-      message: 'Queued for optimization',
-      created_at: created,
+      message:
+        kind === 'backtest'
+          ? 'Queued for rolling-origin backtest'
+          : 'Queued for optimization',
+      created_at: new Date().toISOString(),
       started_at: null,
       finished_at: null,
       result_type: null,
       result_id: null,
       error: null,
-    },
-    complete: () => {
-      if (kind === 'exact_plan') {
-        const plan = mockPlan({ ...input, mode: 'exact' });
-        plans.set(plan.plan_id, plan);
-        return plan.plan_id;
-      }
-      const frontier = mockFrontier(input as FrontierRequest, resultId);
-      frontiers.set(resultId, frontier);
-      return resultId;
     },
   });
   return {
@@ -89,7 +99,6 @@ export function createMockJob(
     events_url: '/api/v1/jobs/' + id + '/events',
   };
 }
-
 /** Advances deterministic stages by elapsed time, without background workers. */
 export function getMockJob(id: string): Job | undefined {
   const entry = jobs.get(id);
@@ -106,9 +115,15 @@ export function getMockJob(id: string): Job | undefined {
     job.started_at = new Date(entry.started + 400).toISOString();
     job.status = 'succeeded';
     job.progress = 1;
-    job.message = 'Optimization completed';
+    job.message =
+      job.kind === 'backtest' ? 'Backtest completed' : 'Optimization completed';
     job.finished_at = new Date(entry.started + 4000).toISOString();
-    job.result_type = job.kind === 'frontier' ? 'frontier' : 'plan';
+    job.result_type =
+      job.kind === 'backtest'
+        ? 'backtest'
+        : job.kind === 'frontier'
+          ? 'frontier'
+          : 'plan';
     job.result_id = entry.complete();
   } else if (elapsed >= 400) {
     job.status = 'running';

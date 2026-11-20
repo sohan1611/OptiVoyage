@@ -1,0 +1,45 @@
+import type { BacktestReport, BacktestSummary, StrategyId } from '@/api/types';
+
+export const strategyNames: Record<StrategyId, string> = {
+  naive_last_year: 'Naive last year',
+  proportional: 'Proportional',
+  newsvendor_greedy: 'Newsvendor greedy',
+  optivoyage: 'OptiVoyage',
+  oracle: 'Oracle',
+};
+export const seasonName = (season: string) =>
+  season.replaceAll('_', ' ').replace(/^\w/, (letter) => letter.toUpperCase());
+
+/** Summarizes equal-budget seasonal results; oracle shares are unavailable without a positive oracle total. */
+export function summarizeBacktest(report: BacktestReport): (Omit<
+  BacktestSummary,
+  'share_of_oracle'
+> & {
+  share_of_oracle: number | null;
+  mean_cvar: number | null;
+})[] {
+  const strategies = [...new Set(report.results.map((row) => row.strategy))];
+  const oracle = report.results
+    .filter((row) => row.strategy === 'oracle')
+    .reduce((sum, row) => sum + row.realized_profit, 0);
+  return strategies.map((strategy) => {
+    const rows = report.results.filter((row) => row.strategy === strategy);
+    const profit = rows.reduce((sum, row) => sum + row.realized_profit, 0);
+    const cvars = rows.flatMap((row) =>
+      row.cvar_95 === null ? [] : [row.cvar_95],
+    );
+    return {
+      strategy,
+      total_realized_profit: profit,
+      mean_roi:
+        rows.reduce((sum, row) => sum + row.realized_roi, 0) / rows.length,
+      mean_sell_through:
+        rows.reduce((sum, row) => sum + row.sell_through, 0) / rows.length,
+      worst_season_profit: Math.min(...rows.map((row) => row.realized_profit)),
+      share_of_oracle: oracle > 0 ? profit / oracle : null,
+      mean_cvar: cvars.length
+        ? cvars.reduce((sum, value) => sum + value, 0) / cvars.length
+        : null,
+    };
+  });
+}

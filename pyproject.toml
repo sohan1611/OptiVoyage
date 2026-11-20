@@ -3,6 +3,8 @@ members = ["engine", "api"]
 
 [tool.uv]
 python-preference = "only-system"
+# Windows Smart App Control blocks newer pydantic-core builds on development machines; 2.50.2 is known to load.
+constraint-dependencies = ["pydantic-core==2.50.2"]
 
 [dependency-groups]
 dev = [

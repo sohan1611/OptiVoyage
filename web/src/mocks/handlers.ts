@@ -1,4 +1,10 @@
 import {
+  mockPricing,
+  mockRisk,
+  mockTiming,
+  stressTests,
+} from './analysis-fixtures';
+import {
   heatmap,
   mockItemForecast,
   opportunities,
@@ -103,6 +109,75 @@ export function createHandlers(browserLatency = false) {
     if (browserLatency) await delay(200);
   };
   return [
+    http.get('*/api/v1/risk/stress-tests', async () => {
+      await pause();
+      return HttpResponse.json(stressTests);
+    }),
+    http.post('*/api/v1/risk/simulate', async ({ request }) => {
+      await pause();
+      const parsed = z
+        .object({
+          plan_id: z.string().min(1),
+          seed: z.number().int().nonnegative(),
+          n_scenarios: z.number().int().min(1).max(50000).default(10000),
+          stress_ids: z.array(z.string()).nullable().default(null),
+        })
+        .safeParse(await request.json());
+      if (!parsed.success)
+        return problem(
+          422,
+          'Invalid simulation request',
+          parsed.error.message,
+          request.url,
+        );
+      const plan = plans.get(parsed.data.plan_id);
+      if (!plan)
+        return problem(
+          404,
+          'Plan not found',
+          'Choose a plan from the current session.',
+          request.url,
+        );
+      if (
+        parsed.data.stress_ids?.some(
+          (id) => !stressTests.some((test) => test.stress_id === id),
+        )
+      )
+        return problem(
+          404,
+          'Stress test not found',
+          'Choose an available stress test.',
+          request.url,
+        );
+      return HttpResponse.json(mockRisk(plan, parsed.data));
+    }),
+    ...(['pricing', 'timing'] as const).map((kind) =>
+      http.get(`*/api/v1/${kind}/:product_id`, async ({ params, request }) => {
+        await pause();
+        const week = new URL(request.url).searchParams.get('travel_week');
+        if (!date.safeParse(week).success)
+          return problem(
+            422,
+            'Invalid travel week',
+            'Choose a Monday travel week.',
+            request.url,
+          );
+        const id = String(params.product_id);
+        if (
+          !products.some((product) => product.product_id === id) ||
+          !weeksInclude(week!)
+        )
+          return problem(
+            404,
+            'Product or week not found',
+            'Choose a product and week in the current horizon.',
+            request.url,
+          );
+        return HttpResponse.json(
+          kind === 'pricing' ? mockPricing(id, week!) : mockTiming(id, week!),
+        );
+      }),
+    ),
     http.get('*/api/v1/forecasts/heatmap', async () => {
       await pause();
       return HttpResponse.json(heatmap);

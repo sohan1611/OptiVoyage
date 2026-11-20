@@ -1,4 +1,4 @@
-﻿import {
+import {
   use as registerECharts,
   init,
   registerTheme,
@@ -6,6 +6,7 @@
 } from 'echarts/core';
 import {
   LineChart,
+  CustomChart,
   BarChart,
   ScatterChart,
   PieChart,
@@ -14,6 +15,7 @@ import {
   SankeyChart,
   MapChart,
   type LineSeriesOption,
+  type CustomSeriesOption,
   type BarSeriesOption,
   type ScatterSeriesOption,
   type PieSeriesOption,
@@ -50,6 +52,7 @@ import { CanvasRenderer, SVGRenderer } from 'echarts/renderers';
 import type { ComposeOption } from 'echarts/core';
 registerECharts([
   LineChart,
+  CustomChart,
   BarChart,
   ScatterChart,
   PieChart,
@@ -75,6 +78,7 @@ export { init, registerTheme, registerMap };
 export type { EChartsType } from 'echarts/core';
 export type ChartOption = ComposeOption<
   | LineSeriesOption
+  | CustomSeriesOption
   | BarSeriesOption
   | ScatterSeriesOption
   | PieSeriesOption

@@ -1,0 +1,193 @@
+import { useState } from 'react';
+import { useSimulateRisk, useStressTests } from '@/api/analysis-hooks';
+import type { PlanResponse } from '@/api/types';
+import { AnalysisState } from '@/components/plan/analysis-state';
+import { Button } from '@/components/ui/button';
+import { buttonVariants } from '@/components/ui/button-variants';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table';
+import { formatINR, formatPct } from '@/lib/format';
+import { RiskResults } from './results';
+
+export function RiskSimulation({ plan }: { plan: PlanResponse }) {
+  const tests = useStressTests();
+  const simulation = useSimulateRisk();
+  const [selected, setSelected] = useState<string[]>([]);
+  const simulate = () =>
+    simulation.mutate({
+      plan_id: plan.plan_id,
+      n_scenarios: 10_000,
+      seed: 42,
+      stress_ids: selected,
+    });
+  const matches =
+    JSON.stringify(simulation.variables?.stress_ids) ===
+    JSON.stringify(selected);
+  const report = matches ? simulation.data : undefined;
+  const stressQuery = new URLSearchParams({
+    budget: String(plan.request.budget),
+    risk_aversion: String(plan.request.risk_aversion + 0.5),
+  });
+  return (
+    <div className="space-y-5">
+      <Card>
+        <CardHeader>
+          <CardTitle>Stress tests</CardTitle>
+          <p className="text-sm text-subtle">
+            Select shocks, then simulate to compare their individual effect and
+            the combined portfolio downside.
+          </p>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          {tests.data ? (
+            tests.data.length ? (
+              <fieldset
+                className="grid gap-3 lg:grid-cols-2"
+                disabled={simulation.isPending}
+              >
+                <legend className="sr-only">Scenario shocks</legend>
+                {tests.data.map((test) => (
+                  <label
+                    key={test.stress_id}
+                    htmlFor={`stress-${test.stress_id}`}
+                    aria-label={test.label}
+                    className="flex cursor-pointer items-start gap-3 rounded-lg border p-3"
+                  >
+                    <input
+                      id={`stress-${test.stress_id}`}
+                      type="checkbox"
+                      className="mt-1 accent-primary"
+                      checked={selected.includes(test.stress_id)}
+                      onChange={(event) =>
+                        setSelected((current) =>
+                          event.target.checked
+                            ? [...current, test.stress_id].sort()
+                            : current.filter((id) => id !== test.stress_id),
+                        )
+                      }
+                    />
+                    <span>
+                      <span className="block text-sm font-medium">
+                        {test.label}
+                      </span>
+                      <span className="mt-1 block text-xs text-subtle">
+                        {test.description}
+                      </span>
+                    </span>
+                  </label>
+                ))}
+              </fieldset>
+            ) : (
+              <p className="text-sm text-subtle">
+                No stress tests available. You can still simulate the baseline
+                plan.
+              </p>
+            )
+          ) : (
+            <AnalysisState
+              label="stress tests"
+              error={tests.error}
+              retry={() => {
+                void tests.refetch();
+              }}
+            />
+          )}
+          <div className="flex flex-wrap items-center gap-3">
+            <Button onClick={simulate} disabled={simulation.isPending}>
+              {simulation.isPending
+                ? 'Simulating scenarios…'
+                : 'Simulate 10,000 scenarios'}
+            </Button>
+            <a
+              className={buttonVariants({ variant: 'outline' })}
+              href={`/app/optimizer?${stressQuery.toString()}`}
+            >
+              Re-optimize under stress
+            </a>
+          </div>
+          {simulation.isPending && (
+            <p role="status" className="text-sm text-subtle">
+              Simulating the selected shocks…
+            </p>
+          )}
+        </CardContent>
+      </Card>
+      {matches && simulation.error && (
+        <AnalysisState
+          label="risk simulation"
+          error={simulation.error}
+          retry={simulate}
+        />
+      )}
+      {report ? (
+        <>
+          <RiskResults report={report} plan={plan} />
+          <Card className="min-w-0 overflow-hidden">
+            <CardHeader>
+              <CardTitle>Stress results</CardTitle>
+              <p className="text-xs text-subtle">
+                Each shock compared with the unstressed plan. The distribution
+                above includes all selected shocks together.
+              </p>
+            </CardHeader>
+            <CardContent>
+              {report.stress_results.length ? (
+                <Table aria-label="Stress results">
+                  <TableHeader>
+                    <TableRow>
+                      {['Stress test', 'Δ profit', 'CVaR₉₅', 'P(loss)'].map(
+                        (label) => (
+                          <TableHead key={label} scope="col">
+                            {label}
+                          </TableHead>
+                        ),
+                      )}
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {report.stress_results.map((result) => (
+                      <TableRow key={result.stress_id}>
+                        <TableCell>{result.label}</TableCell>
+                        <TableCell>{formatINR(result.delta_profit)}</TableCell>
+                        <TableCell>{formatINR(result.cvar_95)}</TableCell>
+                        <TableCell>{formatPct(result.prob_loss)}</TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              ) : (
+                <p className="text-sm text-subtle">
+                  Baseline simulation. Select stress tests and simulate again to
+                  compare downside.
+                </p>
+              )}
+            </CardContent>
+          </Card>
+        </>
+      ) : (
+        !simulation.isPending &&
+        !simulation.error && (
+          <Card className="p-6">
+            <h2 className="font-semibold">Ready to measure downside</h2>
+            <p className="mt-2 text-sm text-subtle">
+              Simulate the selected plan to see the profit distribution and risk
+              contributions.
+            </p>
+          </Card>
+        )
+      )}
+      {!matches && simulation.data && (
+        <p role="status" className="text-sm text-subtle">
+          Stress selection changed. Simulate again to update the results.
+        </p>
+      )}
+    </div>
+  );
+}

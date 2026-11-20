@@ -1,3 +1,4 @@
+import { optimizerSearch } from '@/components/optimizer/search';
 import { useEffect, useMemo, useState } from 'react';
 import { ApiError } from '@/api/client';
 import { useDestinations, useMeta, usePlan } from '@/api/hooks';
@@ -30,17 +31,26 @@ function jobError(problem: Problem | null | undefined) {
     : new Error('The job failed. Retry the optimization.');
 }
 export default function Optimizer() {
+  const [constraints, setConstraints] = useState<Partial<PlanRequest>>(() =>
+    optimizerSearch(window.location.search),
+  );
   const metadata = useMeta();
   const destinations = useDestinations();
   const storedBudget = usePlanningStore((state) => state.budget);
   const setBudget = usePlanningStore((state) => state.setBudget);
   useEffect(() => {
-    if (storedBudget === null && metadata.data)
-      setBudget(metadata.data.default_budget);
-  }, [storedBudget, metadata.data, setBudget]);
+    if (constraints.budget !== undefined && constraints.budget !== storedBudget)
+      setBudget(constraints.budget);
+    else if (storedBudget === null && metadata.data)
+      setBudget(constraints.budget ?? metadata.data.default_budget);
+  }, [storedBudget, metadata.data, setBudget, constraints.budget]);
   const [previousPlan, setPreviousPlan] = useState<PlanResponse>();
-  const [constraints, setConstraints] = useState<Partial<PlanRequest>>({});
-  const budget = storedBudget ?? metadata.data?.default_budget ?? 50_000_000;
+
+  const budget =
+    constraints.budget ??
+    storedBudget ??
+    metadata.data?.default_budget ??
+    50_000_000;
   const request = useMemo(
     () => toPlanRequest({ ...constraints, budget, mode: 'fast' }),
     [budget, constraints],
@@ -84,7 +94,7 @@ export default function Optimizer() {
   const update = (patch: Partial<PlanRequest>) => {
     if (plan) setPreviousPlan(plan);
     if (patch.budget !== undefined) setBudget(patch.budget);
-    else setConstraints((current) => ({ ...current, ...patch }));
+    setConstraints((current) => ({ ...current, ...patch }));
   };
   const sourceError = metadata.error ?? destinations.error;
   return (

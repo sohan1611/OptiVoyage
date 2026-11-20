@@ -40,6 +40,27 @@ async function ready() {
   return screen.findByRole('table', { name: 'Buy plan' });
 }
 describe('Optimizer Studio', () => {
+  it('applies the budget and raised risk appetite from stress navigation', async () => {
+    window.history.replaceState(
+      null,
+      '',
+      '/app/optimizer?budget=25000000&risk_aversion=2.5',
+    );
+    usePlanningStore.setState({ budget: 50_000_000 });
+    try {
+      openStudio();
+      await ready();
+      expect(
+        screen.getByRole('slider', { name: 'Risk appetite λ' }),
+      ).toHaveAttribute('aria-valuenow', '2.5');
+      expect(
+        screen.getByRole('spinbutton', { name: 'Maximum budget (₹)' }),
+      ).toHaveValue(25_000_000);
+      expect(usePlanningStore.getState().budget).toBe(25_000_000);
+    } finally {
+      window.history.replaceState(null, '', '/');
+    }
+  });
   it('loads a fast plan, exposes unavailable risk metrics and synchronizes the keyboard budget slider and numeric input', async () => {
     const user = userEvent.setup();
     usePlanningStore.setState({ budget: 25_000_000 });

@@ -1,0 +1,187 @@
+﻿import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { http, HttpResponse } from 'msw';
+import { describe, expect, it, vi } from 'vitest';
+import { api } from '@/api/client';
+import type { PlanResponse } from '@/api/types';
+import { ThemeProvider } from '@/app/theme-provider';
+import { mockPlan, products } from '@/mocks/fixtures';
+import { mockPricing, mockTiming } from '@/mocks/analysis-fixtures';
+import { plans } from '@/mocks/optimizer-fixtures';
+import { problem } from '@/mocks/handlers';
+import { server } from '@/mocks/node';
+import Pricing from './pricing';
+
+vi.mock('@/components/charts/EChart', () => ({
+  EChart: ({ ariaLabel }: { ariaLabel: string }) => (
+    <div role="img" aria-label={ariaLabel} />
+  ),
+}));
+function openPricing(
+  cached: PlanResponse[] = [mockPlan({ budget: 50_000_000 })],
+) {
+  const cache = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  cached.forEach((plan, index) => {
+    plans.set(plan.plan_id, plan);
+    cache.setQueryData(['plan', plan.plan_id], plan, { updatedAt: index + 1 });
+  });
+  return render(
+    <QueryClientProvider client={cache}>
+      <ThemeProvider>
+        <Pricing />
+      </ThemeProvider>
+    </QueryClientProvider>,
+  );
+}
+
+describe('Pricing & Timing', () => {
+  it('selects the highest-spend line of the latest plan and sends both product and week when selectors change', async () => {
+    const older = mockPlan({ budget: 25_000_000 });
+    const latest = mockPlan({ budget: 50_000_000 });
+    const target = latest.lines[5]!;
+    target.spend = Math.max(...latest.lines.map((line) => line.spend)) + 40_000;
+    const pricing = vi.spyOn(api, 'pricingCurve');
+    const timing = vi.spyOn(api, 'timingAnalysis');
+    openPricing([older, latest]);
+    const product = await screen.findByRole('combobox', { name: 'Product' });
+    expect(product).toHaveValue(target.product_id);
+    expect(screen.getByRole('combobox', { name: 'Travel week' })).toHaveValue(
+      target.travel_week,
+    );
+    await screen.findByRole('heading', { name: 'Price response' });
+    expect(pricing).toHaveBeenCalledWith(
+      target.product_id,
+      target.travel_week,
+      expect.any(AbortSignal),
+    );
+    expect(timing).toHaveBeenCalledWith(
+      target.product_id,
+      target.travel_week,
+      expect.any(AbortSignal),
+    );
+    expect(
+      screen.getByRole('table', { name: 'Markdown ladder' }),
+    ).toBeInTheDocument();
+    await userEvent.selectOptions(product, products[0]!.product_id);
+    await userEvent.selectOptions(
+      screen.getByRole('combobox', { name: 'Travel week' }),
+      '2027-01-04',
+    );
+    await waitFor(() =>
+      expect(pricing).toHaveBeenLastCalledWith(
+        products[0]!.product_id,
+        '2027-01-04',
+        expect.any(AbortSignal),
+      ),
+    );
+    await waitFor(() =>
+      expect(timing).toHaveBeenLastCalledWith(
+        products[0]!.product_id,
+        '2027-01-04',
+        expect.any(AbortSignal),
+      ),
+    );
+    await screen.findByRole('heading', { name: 'Buy now vs wait' });
+  });
+  it.each(['buy_now', 'wait'] as const)(
+    'shows the %s recommendation badge from the response',
+    async (recommendation) => {
+      server.use(
+        http.get('*/api/v1/timing/:product_id', ({ params, request }) =>
+          HttpResponse.json({
+            ...mockTiming(
+              String(params.product_id),
+              new URL(request.url).searchParams.get('travel_week')!,
+            ),
+            recommendation,
+          }),
+        ),
+      );
+      openPricing();
+      expect(
+        await screen.findByLabelText('Purchase recommendation'),
+      ).toHaveTextContent(recommendation === 'buy_now' ? 'Buy now' : 'Wait');
+      expect(screen.getByText('Buy by')).toBeInTheDocument();
+      expect(screen.getByText('Expected rate change')).toBeInTheDocument();
+      expect(screen.getByText('Availability at purchase')).toBeInTheDocument();
+    },
+  );
+  it('retries independent pricing and timing failures', async () => {
+    server.use(
+      http.get(
+        '*/api/v1/pricing/:product_id',
+        () => problem(503, 'Unavailable', 'Pricing retry.'),
+        { once: true },
+      ),
+      http.get(
+        '*/api/v1/timing/:product_id',
+        () => problem(503, 'Unavailable', 'Timing retry.'),
+        { once: true },
+      ),
+    );
+    openPricing();
+    await screen.findByText('Pricing retry.');
+    await screen.findByText('Timing retry.');
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Retry price response' }),
+    );
+    await screen.findByRole('heading', { name: 'Price response' });
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Retry purchase timing' }),
+    );
+    await screen.findByLabelText('Purchase recommendation');
+  });
+  it('handles empty catalog and avoids pricing requests', async () => {
+    const pricing = vi.spyOn(api, 'pricingCurve');
+    server.use(
+      http.get('*/api/v1/catalog/products', () =>
+        HttpResponse.json({ items: [], total: 0, limit: 500, offset: 0 }),
+      ),
+    );
+    openPricing();
+    await screen.findByRole('heading', {
+      name: 'No products or travel weeks available',
+    });
+    expect(pricing).not.toHaveBeenCalled();
+  });
+  it('handles empty curves, markdowns and timing points', async () => {
+    server.use(
+      http.get('*/api/v1/pricing/:product_id', ({ params, request }) =>
+        HttpResponse.json({
+          ...mockPricing(
+            String(params.product_id),
+            new URL(request.url).searchParams.get('travel_week')!,
+          ),
+          points: [],
+          markdown_ladder: [],
+        }),
+      ),
+      http.get('*/api/v1/timing/:product_id', ({ params, request }) =>
+        HttpResponse.json({
+          ...mockTiming(
+            String(params.product_id),
+            new URL(request.url).searchParams.get('travel_week')!,
+          ),
+          points: [],
+        }),
+      ),
+    );
+    openPricing();
+    await screen.findByText(
+      'No price-response points available for this product and travel week.',
+    );
+    expect(
+      screen.getByText('No markdown steps recommended.'),
+    ).toBeInTheDocument();
+    await screen.findByText('No purchase timing projections available.');
+  });
+  it('creates a fallback plan when no latest plan is cached', async () => {
+    const create = vi.spyOn(api, 'fastPlan');
+    openPricing([]);
+    await screen.findByRole('heading', { name: 'Price response' });
+    expect(create).toHaveBeenCalledTimes(1);
+  });
+});

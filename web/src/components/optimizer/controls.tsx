@@ -110,7 +110,7 @@ export function OptimizerControls({
             aria-label="Risk appetite λ"
             aria-valuetext={formatNumber(request.risk_aversion, 2)}
             min={0}
-            max={2}
+            max={Math.max(2, request.risk_aversion)}
             step={0.05}
             value={[request.risk_aversion]}
             onValueChange={([value]) => {

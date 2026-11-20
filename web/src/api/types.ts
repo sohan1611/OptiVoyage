@@ -28,3 +28,8 @@ export type Frontier = components['schemas']['Frontier'];
 export type FrontierRequest = components['schemas']['FrontierRequest'];
 export type FrontierInput = Pick<FrontierRequest, 'budget'> &
   Partial<Omit<FrontierRequest, 'budget'>>;
+export type RiskRequest = components['schemas']['RiskRequest'];
+export type RiskReport = components['schemas']['RiskReport'];
+export type StressTest = components['schemas']['StressTest'];
+export type PricingCurve = components['schemas']['PricingCurve'];
+export type TimingAnalysis = components['schemas']['TimingAnalysis'];

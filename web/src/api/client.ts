@@ -7,6 +7,7 @@ import type {
   Problem,
   ProductsParams,
   FrontierInput,
+  RiskRequest,
 } from './types';
 
 export class ApiError extends Error {
@@ -58,6 +59,38 @@ async function createPlan(body: PlanInput, signal?: AbortSignal) {
 }
 
 export const api = {
+  simulateRisk: async (body: RiskRequest) =>
+    unwrap(await client.POST('/risk/simulate', { body })),
+  stressTests: async (signal?: AbortSignal) =>
+    unwrap(await client.GET('/risk/stress-tests', { signal })),
+  pricingCurve: async (
+    productId: string,
+    travelWeek: string,
+    signal?: AbortSignal,
+  ) =>
+    unwrap(
+      await client.GET('/pricing/{product_id}', {
+        params: {
+          path: { product_id: productId },
+          query: { travel_week: travelWeek },
+        },
+        signal,
+      }),
+    ),
+  timingAnalysis: async (
+    productId: string,
+    travelWeek: string,
+    signal?: AbortSignal,
+  ) =>
+    unwrap(
+      await client.GET('/timing/{product_id}', {
+        params: {
+          path: { product_id: productId },
+          query: { travel_week: travelWeek },
+        },
+        signal,
+      }),
+    ),
   demandHeatmap: async (signal?: AbortSignal) =>
     unwrap(await client.GET('/forecasts/heatmap', { signal })),
   itemForecast: async (

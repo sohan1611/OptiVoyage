@@ -1,22 +1,160 @@
+﻿import { useState } from 'react';
+import { eachWeekOfInterval, format, parseISO } from 'date-fns';
+import {
+  useAnalysisPlans,
+  usePricingCurve,
+  useTimingAnalysis,
+} from '@/api/analysis-hooks';
+import { useMeta, useProducts } from '@/api/hooks';
 import { PageHeader } from '@/components/layout/page-header';
-import { EmptyState } from '@/components/layout/empty-state';
-export default function Page() {
+import { AnalysisState } from '@/components/plan/analysis-state';
+import { PriceResponse } from '@/components/pricing/price-response';
+import { TimingCard } from '@/components/pricing/timing-card';
+import { Card } from '@/components/ui/card';
+
+export default function Pricing() {
+  const source = useAnalysisPlans();
+  const catalog = useProducts({ limit: 500 });
+  const metadata = useMeta();
+  const [selection, setSelection] = useState<{
+    product?: string;
+    week?: string;
+  }>({});
+  const plan = source.plans[0];
+  const largest = plan?.lines.reduce<(typeof plan.lines)[number] | undefined>(
+    (best, line) => (!best || line.spend > best.spend ? line : best),
+    undefined,
+  );
+  const products = catalog.data?.items ?? [];
+  const product =
+    products.find((item) => item.product_id === selection.product) ??
+    products.find((item) => item.product_id === largest?.product_id) ??
+    products[0];
+  const dataset = metadata.data?.dataset;
+  const weeks = dataset
+    ? eachWeekOfInterval(
+        {
+          start: parseISO(dataset.horizon_start),
+          end: parseISO(dataset.horizon_end),
+        },
+        { weekStartsOn: 1 },
+      ).map((date) => format(date, 'yyyy-MM-dd'))
+    : [];
+  const productLine = plan?.lines
+    .filter((line) => line.product_id === product?.product_id)
+    .sort((a, b) => b.spend - a.spend)[0];
+  const defaultWeek =
+    productLine?.travel_week ?? largest?.travel_week ?? weeks[0] ?? '';
+  const week =
+    selection.week && weeks.includes(selection.week)
+      ? selection.week
+      : defaultWeek;
+  const ready = Boolean(
+    plan && catalog.data && metadata.data && product && week,
+  );
+  const curve = usePricingCurve(
+    ready ? product!.product_id : '',
+    ready ? week : '',
+  );
+  const timing = useTimingAnalysis(
+    ready ? product!.product_id : '',
+    ready ? week : '',
+  );
+  const sourceError = source.error ?? catalog.error ?? metadata.error;
+  const retry = () => {
+    source.retry();
+    void catalog.refetch();
+    void metadata.refetch();
+  };
   return (
-    <>
+    <div className="min-w-0 space-y-5">
       <PageHeader
         eyebrow="Control / Price with purpose"
         title="Pricing & Timing"
-        description="Choose selling prices and release windows that turn pre-bought inventory into margin."
+        description="Choose selling prices and purchase windows that turn pre-bought inventory into margin."
       />
-      <EmptyState
-        description="Choose selling prices and release windows that turn pre-bought inventory into margin."
-        panels={[
-          'Recommended selling prices',
-          'Price elasticity and margin curves',
-          'Release timing by stay or departure date',
-          'Markdown and sell-through scenarios',
-        ]}
-      />
-    </>
+      {sourceError || !plan || !catalog.data || !metadata.data ? (
+        <AnalysisState
+          label="pricing selection"
+          error={sourceError}
+          retry={retry}
+        />
+      ) : !products.length || !weeks.length ? (
+        <Card className="p-6">
+          <h2 className="font-semibold">
+            No products or travel weeks available
+          </h2>
+          <p className="mt-2 text-sm text-subtle">
+            Pricing recommendations will appear when inventory is available in
+            the current horizon.
+          </p>
+        </Card>
+      ) : (
+        <>
+          <Card className="grid gap-4 p-5 md:grid-cols-2">
+            <label className="grid min-w-0 gap-2 text-sm font-medium">
+              Product
+              <select
+                className="h-10 min-w-0 rounded-md border bg-card px-3 focus-visible:outline-2 focus-visible:outline-ring"
+                value={product?.product_id ?? ''}
+                onChange={(event) =>
+                  setSelection({ product: event.target.value })
+                }
+              >
+                {products.map((item) => (
+                  <option key={item.product_id} value={item.product_id}>
+                    {item.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="grid gap-2 text-sm font-medium">
+              Travel week
+              <select
+                className="h-10 rounded-md border bg-card px-3 focus-visible:outline-2 focus-visible:outline-ring"
+                value={week}
+                onChange={(event) =>
+                  setSelection({
+                    product: product?.product_id,
+                    week: event.target.value,
+                  })
+                }
+              >
+                {weeks.map((week) => (
+                  <option key={week} value={week}>
+                    {format(parseISO(week), 'dd MMM yyyy')}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <p className="text-xs text-subtle md:col-span-2">
+              Defaults to the highest-spend line of your latest plan.
+            </p>
+          </Card>
+          {curve.data ? (
+            <PriceResponse curve={curve.data} />
+          ) : (
+            <AnalysisState
+              label="price response"
+              error={curve.error}
+              retry={() => {
+                void curve.refetch();
+              }}
+            />
+          )}
+          {timing.data ? (
+            <TimingCard timing={timing.data} />
+          ) : (
+            <AnalysisState
+              label="purchase timing"
+              error={timing.error}
+              retry={() => {
+                void timing.refetch();
+              }}
+            />
+          )}
+        </>
+      )}
+    </div>
   );
 }

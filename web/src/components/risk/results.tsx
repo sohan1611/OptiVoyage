@@ -1,0 +1,146 @@
+﻿import { useTheme } from '@/app/theme-context';
+import type { PlanResponse, RiskReport } from '@/api/types';
+import { EChart } from '@/components/charts/EChart';
+import {
+  buildRiskContributionsOption,
+  buildRiskDistributionOption,
+} from '@/components/charts/analysis-options';
+import { demandColors } from '@/components/charts/theme';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table';
+import { formatINR, formatNumber, formatPct } from '@/lib/format';
+
+export function RiskResults({
+  report,
+  plan,
+}: {
+  report: RiskReport;
+  plan: PlanResponse;
+}) {
+  const { resolvedTheme } = useTheme();
+  const colors = demandColors(resolvedTheme);
+  const kpis: [string, string][] = [
+    ['Expected profit', formatINR(report.expected_profit)],
+    ['σ · Profit volatility', formatINR(report.std)],
+    ['VaR₉₅', formatINR(report.var_95)],
+    ['CVaR₉₅', formatINR(report.cvar_95)],
+    ['P(loss)', formatPct(report.prob_loss)],
+    ['Sell-through', formatPct(report.expected_sell_through)],
+    ['Unsold cost', formatINR(report.expected_unsold_cost)],
+    ['Lost sales', formatNumber(report.expected_lost_sales_units) + ' units'],
+  ];
+  return (
+    <div className="space-y-5">
+      <dl className="grid gap-3 sm:grid-cols-2 2xl:grid-cols-4">
+        {kpis.map(([label, value]) => (
+          <Card key={label} className="p-4" role="region" aria-label={label}>
+            <dt className="text-xs text-subtle">{label}</dt>
+            <dd className="mt-2 font-display text-xl font-semibold tabular-nums">
+              {value}
+            </dd>
+          </Card>
+        ))}
+      </dl>
+      <Card className="min-w-0 overflow-hidden">
+        <CardHeader>
+          <CardTitle>P&L distribution</CardTitle>
+          <p className="text-xs text-subtle">
+            {formatNumber(report.n_scenarios)} scenarios · VaR and CVaR are loss
+            amounts; their tail lies on the negative P&L axis.
+          </p>
+        </CardHeader>
+        <CardContent>
+          {report.histogram.length ? (
+            <EChart
+              option={buildRiskDistributionOption(report, colors)}
+              height={360}
+              ariaLabel="P&L distribution with VaR 95, shaded CVaR tail and expected profit"
+            />
+          ) : (
+            <p className="py-8 text-sm text-subtle">
+              No scenario distribution is available for this plan.
+            </p>
+          )}
+          <p className="mt-3 text-xs text-subtle">
+            Expected unsold inventory:{' '}
+            {formatNumber(report.expected_unsold_units)} units.
+          </p>
+        </CardContent>
+      </Card>
+      <Card className="min-w-0 overflow-hidden">
+        <CardHeader>
+          <CardTitle>Risk contributions</CardTitle>
+          <p className="text-xs text-subtle">
+            Top 15 inventory lines by CVaR contribution
+          </p>
+        </CardHeader>
+        <CardContent>
+          {report.contributions.length ? (
+            <EChart
+              option={buildRiskContributionsOption(report, plan, colors)}
+              height={Math.max(
+                260,
+                Math.min(15, report.contributions.length) * 30 + 60,
+              )}
+              ariaLabel="Top 15 lines by CVaR contribution"
+            />
+          ) : (
+            <p className="text-sm text-subtle">
+              No line risk contributions are available.
+            </p>
+          )}
+        </CardContent>
+      </Card>
+      <Card className="min-w-0 overflow-hidden">
+        <CardHeader>
+          <CardTitle>Risk by destination</CardTitle>
+        </CardHeader>
+        <CardContent>
+          {report.by_destination.length ? (
+            <Table aria-label="Risk by destination">
+              <TableHeader>
+                <TableRow>
+                  {[
+                    'Destination',
+                    'Spend',
+                    'Expected profit',
+                    'CVaR contribution',
+                  ].map((label) => (
+                    <TableHead key={label} scope="col">
+                      {label}
+                    </TableHead>
+                  ))}
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {report.by_destination.map((row) => (
+                  <TableRow key={row.destination_id}>
+                    <TableCell>
+                      {plan.lines.find(
+                        (line) => line.destination_id === row.destination_id,
+                      )?.destination_name ?? row.destination_id}
+                    </TableCell>
+                    <TableCell>{formatINR(row.spend)}</TableCell>
+                    <TableCell>{formatINR(row.expected_profit)}</TableCell>
+                    <TableCell>{formatINR(row.cvar_contribution)}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          ) : (
+            <p className="text-sm text-subtle">
+              No destination exposure is available.
+            </p>
+          )}
+        </CardContent>
+      </Card>
+    </div>
+  );
+}

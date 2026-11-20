@@ -1,4 +1,4 @@
-﻿import type { components, operations } from './schema';
+import type { components, operations } from './schema';
 export type PlanResponse = components['schemas']['PlanResponse'];
 export type PlanLine = components['schemas']['PlanLine'];
 export type PlanRequest = components['schemas']['PlanRequest'];
@@ -20,3 +20,11 @@ export type ModelMetrics = components['schemas']['ModelMetrics'];
 export type OpportunitiesParams = NonNullable<
   operations['listOpportunities']['parameters']['query']
 >;
+
+export type Job = components['schemas']['Job'];
+export type JobAccepted = components['schemas']['JobAccepted'];
+export type JobEvent = components['schemas']['JobEvent'];
+export type Frontier = components['schemas']['Frontier'];
+export type FrontierRequest = components['schemas']['FrontierRequest'];
+export type FrontierInput = Pick<FrontierRequest, 'budget'> &
+  Partial<Omit<FrontierRequest, 'budget'>>;

@@ -1,11 +1,12 @@
 import createClient from 'openapi-fetch';
 import type { paths } from './schema';
-import { toPlanRequest } from './requests';
+import { toFrontierRequest, toPlanRequest } from './requests';
 import type {
   OpportunitiesParams,
   PlanInput,
   Problem,
   ProductsParams,
+  FrontierInput,
 } from './types';
 
 export class ApiError extends Error {
@@ -50,6 +51,12 @@ function unwrap<T>(result: {
   return result.data;
 }
 
+async function createPlan(body: PlanInput, signal?: AbortSignal) {
+  return unwrap(
+    await client.POST('/plans', { body: toPlanRequest(body), signal }),
+  );
+}
+
 export const api = {
   demandHeatmap: async (signal?: AbortSignal) =>
     unwrap(await client.GET('/forecasts/heatmap', { signal })),
@@ -87,8 +94,50 @@ export const api = {
         signal,
       }),
     ),
-  createPlan: async (body: PlanInput) =>
-    unwrap(await client.POST('/plans', { body: toPlanRequest(body) })),
+  createPlan,
+  fastPlan: async (body: PlanInput, signal?: AbortSignal) => {
+    const result = await createPlan({ ...body, mode: 'fast' }, signal);
+    if (!('plan_id' in result))
+      throw new ApiError(202, {
+        title: 'Expected a fast plan',
+        detail: 'The server queued an immediate estimate. Retry the request.',
+      });
+    return result;
+  },
+  exactPlan: async (body: PlanInput) => {
+    const result = await createPlan({ ...body, mode: 'exact' });
+    if (!('job_id' in result))
+      throw new ApiError(201, {
+        title: 'Expected an optimization job',
+        detail: 'The server returned an immediate plan for exact mode.',
+      });
+    return result;
+  },
+  job: async (jobId: string, signal?: AbortSignal) =>
+    unwrap(
+      await client.GET('/jobs/{job_id}', {
+        params: { path: { job_id: jobId } },
+        signal,
+      }),
+    ),
+  cancelJob: async (jobId: string) => {
+    const result = await client.DELETE('/jobs/{job_id}', {
+      params: { path: { job_id: jobId } },
+    });
+    if (!result.response.ok)
+      throw new ApiError(result.response.status, result.error);
+  },
+  createFrontier: async (body: FrontierInput) =>
+    unwrap(
+      await client.POST('/plans/frontier', { body: toFrontierRequest(body) }),
+    ),
+  frontier: async (frontierId: string, signal?: AbortSignal) =>
+    unwrap(
+      await client.GET('/plans/frontier/{frontier_id}', {
+        params: { path: { frontier_id: frontierId } },
+        signal,
+      }),
+    ),
   plan: async (planId: string, signal?: AbortSignal) =>
     unwrap(
       await client.GET('/plans/{plan_id}', {

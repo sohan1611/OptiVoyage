@@ -16,9 +16,9 @@ import { mockPlan } from '@/mocks/fixtures';
 import { problem } from '@/mocks/handlers';
 import { server } from '@/mocks/node';
 import { formatINR, formatPct } from '@/lib/format';
-import { BuyPlanTable } from '@/components/command-center/buy-plan-table';
-import { buildPlanCsv } from '@/components/command-center/csv';
-import * as csv from '@/components/command-center/csv';
+import { BuyPlanTable } from '@/components/plan/buy-plan-table';
+import { buildPlanCsv } from '@/components/plan/csv';
+import * as csv from '@/components/plan/csv';
 import CommandCenter from './command-center';
 
 vi.mock('@/components/charts/EChart', () => ({

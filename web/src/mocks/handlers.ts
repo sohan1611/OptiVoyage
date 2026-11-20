@@ -7,14 +7,22 @@ import {
 import { delay, http, HttpResponse } from 'msw';
 import { z } from 'zod';
 import type { components } from '@/api/schema';
-import { toPlanRequest } from '@/api/requests';
-import type { PlanResponse, Problem } from '@/api/types';
+import { toFrontierRequest, toPlanRequest } from '@/api/requests';
+import type { JobAccepted, PlanResponse, Problem } from '@/api/types';
 import { destinations, meta, mockPlan, products } from './fixtures';
 
 const weeksInclude = (week: string) => heatmap.weeks.includes(week);
-const plans = new Map<string, PlanResponse>();
+import {
+  plans,
+  frontiers,
+  createMockJob,
+  getMockJob,
+  cancelMockJob,
+  mockJobStream,
+  resetOptimizerMocks,
+} from './optimizer-fixtures';
 export function resetPlans() {
-  plans.clear();
+  resetOptimizerMocks();
 }
 const date = z.iso
   .date()
@@ -27,6 +35,35 @@ const requestSchema = z
     budget: z.number().finite().positive().max(10_000_000_000),
     mode: z.enum(['fast', 'exact']).optional(),
     risk_aversion: z.number().finite().min(0).optional(),
+    alpha: z.number().min(0.5).max(0.995).optional(),
+    max_destination_share: z.number().positive().max(1).optional(),
+    max_supplier_share: z.number().positive().max(1).optional(),
+    destination_ids: z.array(z.string()).nullable().optional(),
+    kinds: z
+      .array(z.enum(['hotel_room', 'flight_block']))
+      .nullable()
+      .optional(),
+    horizon_start: date.nullable().optional(),
+    horizon_end: date.nullable().optional(),
+  })
+  .refine(
+    (value) =>
+      (value.horizon_start ?? meta.dataset.horizon_start) <=
+      (value.horizon_end ?? meta.dataset.horizon_end),
+    'Horizon start must be on or before horizon end',
+  );
+const frontierSchema = z
+  .object({
+    budget: z.number().finite().positive().max(10_000_000_000),
+    risk_aversions: z
+      .array(z.number().finite().nonnegative())
+      .min(1)
+      .optional(),
+    budget_multipliers: z
+      .array(z.number().finite().positive())
+      .min(1)
+      .nullable()
+      .optional(),
     alpha: z.number().min(0.5).max(0.995).optional(),
     max_destination_share: z.number().positive().max(1).optional(),
     max_supplier_share: z.number().positive().max(1).optional(),
@@ -126,6 +163,89 @@ export function createHandlers(browserLatency = false) {
       await pause();
       return HttpResponse.json(modelMetrics);
     }),
+    http.get('*/api/v1/jobs/:job_id/events', ({ params, request }) => {
+      const id = String(params.job_id);
+      if (!getMockJob(id))
+        return problem(
+          404,
+          'Job not found',
+          'Start a new optimization.',
+          request.url,
+        );
+      return new HttpResponse(mockJobStream(id, request.signal), {
+        headers: {
+          'Content-Type': 'text/event-stream',
+          'Cache-Control': 'no-cache',
+          Connection: 'keep-alive',
+        },
+      });
+    }),
+    http.get('*/api/v1/jobs/:job_id', ({ params, request }) => {
+      const job = getMockJob(String(params.job_id));
+      return job
+        ? HttpResponse.json(job)
+        : problem(
+            404,
+            'Job not found',
+            'Start a new optimization.',
+            request.url,
+          );
+    }),
+    http.delete('*/api/v1/jobs/:job_id', ({ params, request }) => {
+      const result = cancelMockJob(String(params.job_id));
+      if (result === 'missing')
+        return problem(
+          404,
+          'Job not found',
+          'Start a new optimization.',
+          request.url,
+        );
+      if (result === 'finished')
+        return problem(
+          409,
+          'Job already finished',
+          'This optimization can no longer be cancelled.',
+          request.url,
+        );
+      return new HttpResponse(null, { status: 204 });
+    }),
+    http.post('*/api/v1/plans/frontier', async ({ request }) => {
+      await pause();
+      let body: unknown;
+      try {
+        body = await request.json();
+      } catch {
+        return problem(
+          422,
+          'Invalid request',
+          'The request body must be valid JSON.',
+          request.url,
+        );
+      }
+      const result = frontierSchema.safeParse(body);
+      if (!result.success)
+        return problem(
+          422,
+          'Invalid request',
+          result.error.message,
+          request.url,
+        );
+      return HttpResponse.json(
+        createMockJob(toFrontierRequest(result.data), 'frontier'),
+        { status: 202 },
+      );
+    }),
+    http.get('*/api/v1/plans/frontier/:frontier_id', ({ params, request }) => {
+      const frontier = frontiers.get(String(params.frontier_id));
+      return frontier
+        ? HttpResponse.json(frontier)
+        : problem(
+            404,
+            'Frontier not found',
+            'Compute a frontier for the current constraints.',
+            request.url,
+          );
+    }),
     http.get('*/api/v1/health', async () => {
       await pause();
       return HttpResponse.json<components['schemas']['HealthResponse']>({
@@ -174,43 +294,41 @@ export function createHandlers(browserLatency = false) {
         offset,
       });
     }),
-    http.post<Record<string, string>, never, PlanResponse | Problem>(
-      '*/api/v1/plans',
-      async ({ request }) => {
-        await pause();
-        let body: unknown;
-        try {
-          body = await request.json();
-        } catch {
-          return problem(
-            422,
-            'Invalid request',
-            'The request body must be valid JSON.',
-            request.url,
-          );
-        }
-        const result = requestSchema.safeParse(body);
-        if (!result.success)
-          return problem(
-            422,
-            'Invalid request',
-            result.error.issues.map((issue) => issue.message).join('; '),
-            request.url,
-          );
-        const input = toPlanRequest(result.data);
-        if (input.mode === 'exact')
-          return problem(
-            501,
-            'Exact mode arrives in M3',
-            'Use fast mode to build a plan with the current engine.',
-            request.url,
-          );
-        const plan = mockPlan(input);
-        plans.set(plan.plan_id, plan);
-        return HttpResponse.json(plan, { status: 201 });
-      },
-    ),
-    http.get<{ plan_id: string }, never, PlanResponse | Problem>(
+    http.post<
+      Record<string, string>,
+      never,
+      PlanResponse | JobAccepted | Problem
+    >('*/api/v1/plans', async ({ request }) => {
+      await pause();
+      let body: unknown;
+      try {
+        body = await request.json();
+      } catch {
+        return problem(
+          422,
+          'Invalid request',
+          'The request body must be valid JSON.',
+          request.url,
+        );
+      }
+      const result = requestSchema.safeParse(body);
+      if (!result.success)
+        return problem(
+          422,
+          'Invalid request',
+          result.error.issues.map((issue) => issue.message).join('; '),
+          request.url,
+        );
+      const input = toPlanRequest(result.data);
+      if (input.mode === 'exact')
+        return HttpResponse.json(createMockJob(input, 'exact_plan'), {
+          status: 202,
+        });
+      const plan = mockPlan(input);
+      plans.set(plan.plan_id, plan);
+      return HttpResponse.json(plan, { status: 201 });
+    }),
+    http.get<{ plan_id: string }, never, PlanResponse | JobAccepted | Problem>(
       '*/api/v1/plans/:plan_id',
       async ({ params, request }) => {
         await pause();

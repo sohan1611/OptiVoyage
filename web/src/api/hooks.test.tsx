@@ -12,6 +12,9 @@ import {
   useProducts,
 } from './hooks';
 import type { MetaResponse, PlanResponse } from './types';
+import { http } from 'msw';
+import { server } from '@/mocks/node';
+import { problem } from '@/mocks/handlers';
 import { meta } from '@/mocks/fixtures';
 
 function setup() {
@@ -47,12 +50,17 @@ describe('typed API hooks', () => {
     await waitFor(() => expect(fetched.result.current.isSuccess).toBe(true));
     expect(fetched.result.current.data).toEqual(plan);
   });
-  it('surfaces RFC 9457 exact-mode errors as ApiError', async () => {
+  it('surfaces RFC 9457 server errors as ApiError', async () => {
+    server.use(
+      http.post('*/api/v1/plans', () =>
+        problem(501, 'Optimization unavailable', 'Retry fast mode later.'),
+      ),
+    );
     const { result } = renderHook(() => useCreatePlan(), setup());
     let caught: unknown;
     await act(async () => {
       try {
-        await result.current.mutateAsync({ budget: 50_000_000, mode: 'exact' });
+        await result.current.mutateAsync({ budget: 50_000_000, mode: 'fast' });
       } catch (error) {
         caught = error;
       }
@@ -60,7 +68,7 @@ describe('typed API hooks', () => {
     expect(caught).toBeInstanceOf(ApiError);
     expect(caught).toMatchObject({
       status: 501,
-      title: 'Exact mode arrives in M3',
+      title: 'Optimization unavailable',
     });
     expect((caught as ApiError).detail).toContain('fast mode');
   });

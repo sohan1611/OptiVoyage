@@ -260,3 +260,27 @@
     scroll-behavior: auto !important;
   }
 }
+
+@keyframes optimizer-shimmer {
+  from {
+    background-position: 200% 0;
+  }
+  to {
+    background-position: -200% 0;
+  }
+}
+.optimizer-shimmer {
+  background-image: linear-gradient(
+    100deg,
+    var(--muted) 25%,
+    var(--card) 50%,
+    var(--muted) 75%
+  );
+  background-size: 200% 100%;
+  animation: optimizer-shimmer 1.5s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .optimizer-shimmer {
+    animation: none;
+  }
+}

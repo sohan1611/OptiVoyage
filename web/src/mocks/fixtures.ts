@@ -285,7 +285,12 @@ export function mockPlan(input: PlanInput): PlanResponse {
       const spend = blocks * 40000;
       if (spend === 0) return;
       const quantity = spend / product.base_rate;
-      const selling_price = Math.round(product.base_rate / (1 - offer.margin));
+      const selling_price = Math.round(
+        (product.base_rate / (1 - offer.margin)) *
+          (request.mode === 'exact'
+            ? 0.988 - 0.008 * request.risk_aversion
+            : 1),
+      );
       const salvage_value = Math.round(product.base_rate * offer.salvage);
       const expected_sales = quantity * offer.sales;
       lines.push({
@@ -390,8 +395,22 @@ export function mockPlan(input: PlanInput): PlanResponse {
       ),
       candidates_considered: selected.length,
       lines: lines.length,
-      method: 'greedy_lagrangian',
-      solve_ms: 142,
+      method: request.mode === 'exact' ? 'milp_cvar' : 'greedy_lagrangian',
+      solve_ms: request.mode === 'exact' ? 4000 : 142,
+      var_95:
+        request.mode === 'exact'
+          ? (spend * 0.075) / (1 + request.risk_aversion * 1.5)
+          : null,
+      cvar_95:
+        request.mode === 'exact'
+          ? (spend * 0.11) / (1 + request.risk_aversion * 1.5)
+          : null,
+      prob_loss:
+        request.mode === 'exact' && spend
+          ? 0.14 / (1 + request.risk_aversion * 2)
+          : request.mode === 'exact'
+            ? 0
+            : null,
     },
     allocation: {
       by_destination: allocate(

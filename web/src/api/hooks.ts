@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from './client';
-import type { OpportunitiesParams, ProductsParams } from './types';
+import type { OpportunitiesParams, PlanInput, ProductsParams } from './types';
 
 export const queryKeys = {
   demandHeatmap: ['demand-heatmap'] as const,
@@ -35,7 +35,7 @@ export function useProducts(params: ProductsParams = {}) {
 export function useCreatePlan() {
   const cache = useQueryClient();
   return useMutation({
-    mutationFn: api.createPlan,
+    mutationFn: (input: PlanInput) => api.fastPlan(input),
     onSuccess: (plan) => cache.setQueryData(queryKeys.plan(plan.plan_id), plan),
   });
 }

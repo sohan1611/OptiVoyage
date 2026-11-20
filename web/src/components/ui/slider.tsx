@@ -24,6 +24,7 @@ export function Slider({
       {values.map((_, index) => (
         <Primitive.Thumb
           key={index}
+          aria-valuetext={props['aria-valuetext']}
           aria-label={
             props['aria-label']
               ? values.length > 1

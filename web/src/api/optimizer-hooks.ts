@@ -1,0 +1,137 @@
+import { useEffect, useState } from 'react';
+import {
+  keepPreviousData,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
+import { api } from './client';
+import { isJobFinished, subscribeJob } from './job-events';
+import { toPlanRequest } from './requests';
+import type {
+  FrontierInput,
+  JobAccepted,
+  JobEvent,
+  PlanInput,
+  PlanRequest,
+  PlanResponse,
+} from './types';
+
+export const optimizerKeys = {
+  fast: (request: string | null) => ['fast-plan', request] as const,
+  job: (id: string) => ['job', id] as const,
+  frontier: (id: string) => ['frontier', id] as const,
+};
+
+/** Debounces all planning constraints together and retains the last estimate during refresh. */
+export function useFastPlan(input: PlanInput, enabled = true) {
+  const requestKey = JSON.stringify(toPlanRequest({ ...input, mode: 'fast' }));
+  const [settledKey, setSettledKey] = useState<string | null>(null);
+  useEffect(() => {
+    if (!enabled) return;
+    const timer = setTimeout(() => setSettledKey(requestKey), 250);
+    return () => clearTimeout(timer);
+  }, [requestKey, enabled]);
+  const query = useQuery({
+    queryKey: optimizerKeys.fast(settledKey),
+    enabled: enabled && settledKey !== null,
+    queryFn: ({ signal }) =>
+      api.fastPlan(JSON.parse(settledKey!) as PlanRequest, signal),
+    placeholderData: keepPreviousData,
+  });
+  return {
+    ...query,
+    requestKey,
+    isUpdating: requestKey !== settledKey || query.isFetching,
+  };
+}
+
+export function useExactPlan() {
+  return useMutation({
+    mutationFn: ({
+      request,
+    }: {
+      request: PlanRequest;
+      baseline: PlanResponse;
+    }) => api.exactPlan(request),
+  });
+}
+
+export function useCreateFrontier() {
+  return useMutation({
+    mutationFn: (input: FrontierInput) => api.createFrontier(input),
+  });
+}
+
+export function useFrontier(id: string | undefined) {
+  return useQuery({
+    queryKey: optimizerKeys.frontier(id ?? ''),
+    enabled: Boolean(id),
+    queryFn: ({ signal }) => api.frontier(id!, signal),
+  });
+}
+
+/** Tracks progress over SSE, refreshes result references on completion, and polls after stream failure. */
+export function useJob(accepted: JobAccepted | undefined) {
+  const cache = useQueryClient();
+  const [pollingId, setPollingId] = useState<string | null>(null);
+  const [event, setEvent] = useState<JobEvent>();
+  const id = accepted?.job_id ?? '';
+  const liveEvent = event?.job_id === id ? event : undefined;
+  const query = useQuery({
+    queryKey: optimizerKeys.job(id),
+    enabled: Boolean(id),
+    queryFn: ({ signal }) => api.job(id, signal),
+    refetchInterval: (query) =>
+      id &&
+      (typeof EventSource === 'undefined' || pollingId === id) &&
+      !isJobFinished(query.state.data?.status)
+        ? 1000
+        : false,
+    refetchIntervalInBackground: true,
+  });
+  const terminal = isJobFinished(query.data?.status);
+  const eventsUrl = accepted?.events_url;
+  useEffect(() => {
+    if (!id || !eventsUrl || terminal) return;
+    return subscribeJob(
+      { job_id: id, events_url: eventsUrl, status_url: '' },
+      (next) => {
+        setEvent((previous) =>
+          previous?.job_id === id &&
+          (isJobFinished(previous.status) || previous.progress > next.progress)
+            ? previous
+            : next,
+        );
+        if (isJobFinished(next.status))
+          void cache.invalidateQueries({ queryKey: optimizerKeys.job(id) });
+      },
+      () => setPollingId(id),
+    );
+  }, [id, eventsUrl, terminal, cache]);
+  const cancel = useMutation({
+    mutationFn: () => api.cancelJob(id),
+    onSuccess: async () => {
+      setEvent({
+        job_id: id,
+        status: 'cancelled',
+        progress: query.data?.progress ?? 0,
+        message: 'Optimization cancelled',
+        at: new Date().toISOString(),
+      });
+      await cache.invalidateQueries({ queryKey: optimizerKeys.job(id) });
+    },
+  });
+  const progress = terminal
+    ? query.data
+    : liveEvent && liveEvent.progress >= (query.data?.progress ?? 0)
+      ? liveEvent
+      : query.data;
+  return {
+    ...query,
+    progress,
+    cancel,
+    isRunning: Boolean(id) && !isJobFinished(progress?.status),
+    polling: typeof EventSource === 'undefined' || pollingId === id,
+  };
+}

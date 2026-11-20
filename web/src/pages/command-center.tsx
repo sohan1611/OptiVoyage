@@ -1,4 +1,4 @@
-﻿import { DestinationMap } from '@/components/command-center/destination-map';
+import { DestinationMap } from '@/components/command-center/destination-map';
 import { useEffect, useRef } from 'react';
 import { format, parseISO } from 'date-fns';
 import { useCreatePlan, useMeta } from '@/api/hooks';
@@ -6,7 +6,7 @@ import { ApiError } from '@/api/client';
 import { usePlanningStore } from '@/api/planning-store';
 import { AllocationChart } from '@/components/command-center/allocation-chart';
 import { BudgetControl } from '@/components/command-center/budget-control';
-import { BuyPlanTable } from '@/components/command-center/buy-plan-table';
+import { BuyPlanTable } from '@/components/plan/buy-plan-table';
 import { PlanKpis } from '@/components/command-center/plan-kpis';
 import { PageHeader } from '@/components/layout/page-header';
 import { Badge } from '@/components/ui/badge';

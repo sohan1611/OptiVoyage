@@ -1,0 +1,75 @@
+import { useTheme } from '@/app/theme-context';
+import type { PlanResponse, Frontier } from '@/api/types';
+import { EChart } from '@/components/charts/EChart';
+import {
+  buildTreemapOption,
+  buildSankeyOption,
+  buildFrontierOption,
+} from '@/components/charts/optimizer-options';
+import { demandColors } from '@/components/charts/theme';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+
+export function AllocationCharts({ plan }: { plan: PlanResponse }) {
+  const { resolvedTheme } = useTheme();
+  const colors = demandColors(resolvedTheme);
+  return (
+    <div className="grid min-w-0 gap-5 2xl:grid-cols-2">
+      <Card className="min-w-0 overflow-hidden">
+        <CardHeader>
+          <CardTitle>Allocation treemap</CardTitle>
+          <p className="text-xs text-subtle">
+            Size: spend · Colour: expected ROI, blue low → coral high
+          </p>
+        </CardHeader>
+        <CardContent>
+          <EChart
+            option={buildTreemapOption(plan, colors)}
+            height={340}
+            ariaLabel="Allocation by destination and product, sized by spend and coloured by expected ROI"
+          />
+        </CardContent>
+      </Card>
+      <Card className="min-w-0 overflow-hidden">
+        <CardHeader>
+          <CardTitle>Budget flow</CardTitle>
+          <p className="text-xs text-subtle">
+            Budget → inventory kind → destination
+          </p>
+        </CardHeader>
+        <CardContent>
+          <EChart
+            option={buildSankeyOption(plan)}
+            height={340}
+            ariaLabel="Budget flow through hotels and flights to destinations, including unallocated funds"
+          />
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+export function FrontierChart({
+  frontier,
+  lambda,
+}: {
+  frontier: Frontier;
+  lambda: number;
+}) {
+  const { resolvedTheme } = useTheme();
+  return (
+    <>
+      <EChart
+        option={buildFrontierOption(
+          frontier,
+          lambda,
+          demandColors(resolvedTheme),
+        )}
+        height={340}
+        ariaLabel="Efficient frontier: CVaR versus expected profit, with recommended knee and current risk appetite"
+      />
+      <p className="mt-3 text-xs text-subtle">
+        The current λ marker is interpolated between computed points. The
+        diamond marks the recommended knee.
+      </p>
+    </>
+  );
+}

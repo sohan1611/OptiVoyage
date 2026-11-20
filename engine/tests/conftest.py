@@ -5,6 +5,7 @@ import pytest
 
 from optivoyage.config import load_preset
 from optivoyage.twin.catalog import Catalog, build_catalog
+from optivoyage.twin.simulator import TwinOutput, simulate
 
 
 @pytest.fixture(scope="session")
@@ -15,6 +16,16 @@ def tiny_catalog() -> Catalog:
 @pytest.fixture(scope="session")
 def full_catalog() -> Catalog:
     return build_catalog(load_preset("full"))
+
+
+@pytest.fixture(scope="session")
+def tiny_twin(tiny_catalog: Catalog) -> TwinOutput:
+    return simulate(tiny_catalog.config, tiny_catalog)
+
+
+@pytest.fixture(scope="session")
+def small_twin() -> TwinOutput:
+    return simulate(load_preset("small"))
 
 
 @pytest.fixture
@@ -93,6 +104,40 @@ def valid_tables(tiny_catalog: Catalog) -> dict[str, pd.DataFrame]:
                     "product_id": product_id,
                     "stay_week": later,
                     "true_demand": 7.5,
+                    "expected_demand": 6.2,
+                }
+            ]
+        ),
+        "shocks": pd.DataFrame(
+            [
+                {
+                    "shock_id": "shock-1",
+                    "destination_id": "goa",
+                    "start_week": monday,
+                    "end_week": later,
+                    "kind": "negative",
+                    "multiplier": 0.6,
+                }
+            ]
+        ),
+        "availability": pd.DataFrame(
+            [
+                {
+                    "product_id": product_id,
+                    "stay_week": later,
+                    "available_units": 50,
+                }
+            ]
+        ),
+        "product_params": pd.DataFrame(
+            [
+                {
+                    "product_id": product_id,
+                    "utilization": 0.62,
+                    "conv_ref": 0.04,
+                    "markup": 1.10,
+                    "lead_mean_weeks": 5.0,
+                    "price_elasticity": -4.0,
                 }
             ]
         ),

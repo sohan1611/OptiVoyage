@@ -248,9 +248,43 @@ class GroundTruthDemand(TableModel):
     product_id: Series[str] = pa.Field(str_matches=SLUG)
     stay_week: Series[pa.DateTime]
     true_demand: Series[float] = pa.Field(ge=0)
+    expected_demand: Series[float] = pa.Field(ge=0)
 
     class Config:
         unique: ClassVar[list[str]] = ["product_id", "stay_week"]
+
+
+class Shocks(TableModel):
+    shock_id: Series[str] = pa.Field(unique=True, str_matches=SLUG)
+    destination_id: Series[str] = pa.Field(str_matches=SLUG)
+    start_week: Series[pa.DateTime]
+    end_week: Series[pa.DateTime]
+    kind: Series[str] = pa.Field(isin=["negative", "positive"])
+    multiplier: Series[float] = pa.Field(gt=0)
+
+    @pa.dataframe_check
+    @classmethod
+    def ordered_weeks(cls, df: pd.DataFrame) -> Series[bool]:
+        """Require inclusive shock windows with non-negative duration."""
+        return cast(Series[bool], df["end_week"] >= df["start_week"])
+
+
+class Availability(TableModel):
+    product_id: Series[str] = pa.Field(str_matches=SLUG)
+    stay_week: Series[pa.DateTime]
+    available_units: Series[int] = pa.Field(ge=0)
+
+    class Config:
+        unique: ClassVar[list[str]] = ["product_id", "stay_week"]
+
+
+class ProductParams(TableModel):
+    product_id: Series[str] = pa.Field(unique=True, str_matches=SLUG)
+    utilization: Series[float] = pa.Field(ge=0.35, le=0.95)
+    conv_ref: Series[float] = pa.Field(gt=0, lt=1)
+    markup: Series[float] = pa.Field(gt=1)
+    lead_mean_weeks: Series[float] = pa.Field(gt=0)
+    price_elasticity: Series[float] = pa.Field(lt=0)
 
 
 CONTRACTS: dict[str, type[pa.DataFrameModel]] = {
@@ -266,11 +300,24 @@ CONTRACTS: dict[str, type[pa.DataFrameModel]] = {
     "fx_rates": FxRates,
     "trend_index": TrendIndex,
     "ground_truth_demand": GroundTruthDemand,
+    "shocks": Shocks,
+    "availability": Availability,
+    "product_params": ProductParams,
 }
 
 
 def validate(name: str, df: pd.DataFrame) -> pd.DataFrame:
     """Coerce a named table to its strict schema, collecting all failures in SchemaErrors."""
+    if name.startswith("future_") and name[7:] in {
+        "searches",
+        "bookings",
+        "cancellations",
+        "rate_quotes",
+        "allotment_offers",
+        "fx_rates",
+        "trend_index",
+    }:
+        name = name[7:]
     if name not in CONTRACTS:
         raise ValueError(f"Unknown contract {name!r}; choose from {sorted(CONTRACTS)}")
     return CONTRACTS[name].validate(df, lazy=True)

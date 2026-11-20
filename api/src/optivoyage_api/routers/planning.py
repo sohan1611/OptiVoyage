@@ -17,6 +17,7 @@ from optivoyage_api.schemas.models import (
     DatasetInfo,
     Destination,
     DestinationList,
+    JobAccepted,
     MetaResponse,
     PlanAllocation,
     PlanLine,
@@ -125,7 +126,7 @@ def products(
     response_model=PlanResponse,
     status_code=201,
     operation_id="createPlan",
-    responses=problem_responses(422, 501),
+    responses={202: {"model": JobAccepted}, **problem_responses(422, 501)},
 )
 def create_plan(body: PlanRequest, context: Context, cache: Cache) -> PlanResponse:
     """Build and retain a fast plan; exact risk optimization is reserved for a later release."""

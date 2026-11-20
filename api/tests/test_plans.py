@@ -6,6 +6,7 @@ from time import perf_counter
 import pytest
 from fastapi.testclient import TestClient
 
+from optivoyage.demand.lgbm import LightGBMQuantileForecaster
 from optivoyage_api.main import create_app
 from optivoyage_api.schemas.models import DestinationList, MetaResponse, PlanResponse, ProductPage
 from optivoyage_api.settings import Settings
@@ -43,6 +44,8 @@ def test_create_and_get_plan(client: TestClient) -> None:
     plan = PlanResponse.model_validate(response.json())
     assert plan.request.risk_aversion == 0.5
     assert plan.metrics.spend <= 50_000_000
+    for field in ("var_95", "cvar_95", "prob_loss"):
+        assert response.json()["metrics"][field] is None
     assert plan.metrics.candidates_considered > len(plan.lines) > 0
     assert client.get(f"/api/v1/plans/{plan.plan_id}").json() == response.json()
     filtered = client.post(
@@ -103,8 +106,16 @@ def test_lru_eviction(client: TestClient) -> None:
 
 @pytest.mark.slow
 def test_small_warm_plan(tmp_path: Path) -> None:
-    settings = Settings(preset="small", environment="test", artifacts_dir=tmp_path, _env_file=None)
-    with TestClient(create_app(settings)) as client:
+    settings = Settings(
+        preset="small",
+        environment="test",
+        artifacts_dir=tmp_path,
+        forecaster="lightgbm",
+        _env_file=None,
+    )
+    application = create_app(settings)
+    with TestClient(application) as client:
+        assert isinstance(application.state.planning_context.forecaster, LightGBMQuantileForecaster)
         assert client.post("/api/v1/plans", json={"budget": 50_000_000}).status_code == 201
         started = perf_counter()
         response = client.post("/api/v1/plans", json={"budget": 50_000_000})

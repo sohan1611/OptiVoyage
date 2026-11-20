@@ -15,6 +15,7 @@ def api_settings(tmp_path_factory: pytest.TempPathFactory) -> Settings:
     return Settings(
         environment="test",
         preset="tiny",
+        forecaster="baseline",
         artifacts_dir=tmp_path_factory.mktemp("api"),
         _env_file=None,
     )

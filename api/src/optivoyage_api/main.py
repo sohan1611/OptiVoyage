@@ -23,7 +23,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         app.state.planning_context = PlanningContext.build(
-            ensure_dataset(active_settings.preset, active_settings.artifacts_dir)
+            ensure_dataset(active_settings.preset, active_settings.artifacts_dir),
+            forecaster=active_settings.forecaster,
         )
         app.state.plan_cache = PlanCache(50)
         yield

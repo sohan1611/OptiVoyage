@@ -299,6 +299,16 @@
               }
             }
           },
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobAccepted"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Unprocessable Content",
             "content": {
@@ -794,6 +804,32 @@
         "title": "HealthResponse",
         "description": "HealthResponse payload with INR monetary values and ISO dates."
       },
+      "JobAccepted": {
+        "properties": {
+          "job_id": {
+            "type": "string",
+            "title": "Job Id"
+          },
+          "status_url": {
+            "type": "string",
+            "format": "uri-reference",
+            "title": "Status Url"
+          },
+          "events_url": {
+            "type": "string",
+            "format": "uri-reference",
+            "title": "Events Url"
+          }
+        },
+        "type": "object",
+        "required": [
+          "job_id",
+          "status_url",
+          "events_url"
+        ],
+        "title": "JobAccepted",
+        "description": "Accepted job identifier and relative URLs for status and event updates."
+      },
       "MetaResponse": {
         "properties": {
           "dataset": {
@@ -1029,6 +1065,39 @@
           "expected_roi": {
             "type": "number",
             "title": "Expected Roi"
+          },
+          "var_95": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Var 95"
+          },
+          "cvar_95": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cvar 95"
+          },
+          "prob_loss": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prob Loss"
           },
           "units_bought": {
             "type": "integer",

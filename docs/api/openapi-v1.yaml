@@ -81,13 +81,18 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/PlanResponse" }
+        "202":
+          description: Exact plan queued when mode is exact
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/JobAccepted" }
         "422":
           description: Invalid request
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
         "501":
-          description: Exact mode is not available yet (arrives in M3)
+          description: exact mode not available on this server
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
@@ -169,6 +174,231 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ModelMetrics" }
+  # ---------------------------------------------------------------- M3 additions
+  /jobs/{job_id}:
+    get:
+      operationId: getJob
+      x-milestone: M3
+      tags: [jobs]
+      parameters:
+        - { name: job_id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Current job status and result reference
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Job" }
+        "404":
+          description: Unknown job
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "422":
+          description: Invalid job identifier
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+    delete:
+      operationId: cancelJob
+      x-milestone: M3
+      tags: [jobs]
+      summary: Cancel a queued or running job
+      parameters:
+        - { name: job_id, in: path, required: true, schema: { type: string } }
+      responses:
+        "204":
+          description: Job cancelled
+        "404":
+          description: Unknown job
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "409":
+          description: Job already finished (succeeded, failed or cancelled)
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "422":
+          description: Invalid job identifier
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+  /jobs/{job_id}/events:
+    get:
+      operationId: getJobEvents
+      x-milestone: M3
+      tags: [jobs]
+      summary: Stream job progress and completion
+      parameters:
+        - { name: job_id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: >
+            Server-sent events named progress, succeeded, failed or cancelled.
+            Each data: payload is a JSON-encoded JobEvent. The stream closes
+            after a succeeded, failed or cancelled event.
+          content:
+            text/event-stream:
+              schema:
+                type: string
+                x-event-schema: { $ref: "#/components/schemas/JobEvent" }
+              example: |
+                event: progress
+                data: {"job_id":"job-1","status":"running","progress":0.5,"message":"Solving","at":"2026-11-20T10:00:00Z"}
+
+                event: succeeded
+                data: {"job_id":"job-1","status":"succeeded","progress":1,"message":"Completed","at":"2026-11-20T10:00:01Z"}
+
+        "404":
+          description: Unknown job
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "422":
+          description: Invalid job identifier
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+  /plans/frontier:
+    post:
+      operationId: createFrontier
+      x-milestone: M3
+      tags: [plans]
+      summary: Queue a risk-return frontier across risk aversion values and budgets
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/FrontierRequest" }
+      responses:
+        "202":
+          description: Frontier computation queued
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/JobAccepted" }
+        "404":
+          description: Unknown destination filter
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "422":
+          description: Invalid request
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+  /plans/frontier/{frontier_id}:
+    get:
+      operationId: getFrontier
+      x-milestone: M3
+      tags: [plans]
+      parameters:
+        - { name: frontier_id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: A previously computed frontier
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Frontier" }
+        "404":
+          description: Unknown frontier
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "422":
+          description: Invalid frontier identifier
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+  /risk/simulate:
+    post:
+      operationId: simulateRisk
+      x-milestone: M3
+      tags: [risk]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RiskRequest" }
+      responses:
+        "200":
+          description: Scenario-based risk report
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RiskReport" }
+        "404":
+          description: Unknown plan or stress test
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "422":
+          description: Invalid request
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+  /risk/stress-tests:
+    get:
+      operationId: listStressTests
+      x-milestone: M3
+      tags: [risk]
+      responses:
+        "200":
+          description: Available stress tests
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/StressTest" } }
+        "422":
+          description: Invalid query parameters
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+  /pricing/{product_id}:
+    get:
+      operationId: getPricingCurve
+      x-milestone: M3
+      tags: [pricing]
+      parameters:
+        - { name: product_id, in: path, required: true, schema: { type: string } }
+        - { name: travel_week, in: query, required: true, schema: { type: string, format: date }, description: ISO travel week identified by its Monday date }
+      responses:
+        "200":
+          description: Pricing curve and markdown recommendations
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PricingCurve" }
+        "404":
+          description: Unknown product or travel week
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "422":
+          description: Invalid product identifier or travel week (must be a Monday)
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+  /timing/{product_id}:
+    get:
+      operationId: getTimingAnalysis
+      x-milestone: M3
+      tags: [timing]
+      parameters:
+        - { name: product_id, in: path, required: true, schema: { type: string } }
+        - { name: travel_week, in: query, required: true, schema: { type: string, format: date }, description: ISO travel week identified by its Monday date }
+      responses:
+        "200":
+          description: Purchase timing recommendation and projected rates
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TimingAnalysis" }
+        "404":
+          description: Unknown product or travel week
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "422":
+          description: Invalid product identifier or travel week (must be a Monday)
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
 components:
   schemas:
     Problem:
@@ -339,6 +569,9 @@ components:
         lines: { type: integer }
         method: { type: string, enum: [greedy_lagrangian, milp_cvar] }
         solve_ms: { type: number }
+        var_95: { type: [number, "null"], description: Value at risk at 95% confidence in INR; null for fast plans }
+        cvar_95: { type: [number, "null"], description: Conditional value at risk at 95% confidence in INR; null for fast plans }
+        prob_loss: { type: [number, "null"], minimum: 0, maximum: 1, description: Probability of negative profit; null for fast plans }
     AllocationSlice:
       type: object
       required: [key, label, spend, units, expected_profit]
@@ -510,3 +743,216 @@ components:
         unconstraining_recovery: { type: number }
         unconstraining_wape: { type: number }
         raw_bookings_wape: { type: number }
+    # ------------------------------------------------------------ M3 schemas (x-milestone: M3)
+    JobKind:
+      x-milestone: M3
+      type: string
+      enum: [exact_plan, frontier, risk_simulation, backtest]
+    JobStatus:
+      x-milestone: M3
+      type: string
+      enum: [queued, running, succeeded, failed, cancelled]
+    Job:
+      x-milestone: M3
+      type: object
+      required: [job_id, kind, status, progress, message, created_at, started_at, finished_at, result_type, result_id, error]
+      properties:
+        job_id: { type: string }
+        kind: { $ref: "#/components/schemas/JobKind" }
+        status: { $ref: "#/components/schemas/JobStatus" }
+        progress: { type: number, minimum: 0, maximum: 1 }
+        message: { type: string }
+        created_at: { type: string, format: date-time }
+        started_at: { type: [string, "null"], format: date-time, description: Null until execution starts }
+        finished_at: { type: [string, "null"], format: date-time, description: Null until the job finishes }
+        result_type: { type: [string, "null"], description: Type of result resource; null until a result is available }
+        result_id: { type: [string, "null"], description: Identifier of the result resource; null until a result is available }
+        error:
+          description: Failure details; null unless the job failed
+          anyOf:
+            - { $ref: "#/components/schemas/Problem" }
+            - { type: "null" }
+    JobAccepted:
+      x-milestone: M3
+      type: object
+      required: [job_id, status_url, events_url]
+      properties:
+        job_id: { type: string }
+        status_url: { type: string, format: uri-reference, description: URL for polling the job status }
+        events_url: { type: string, format: uri-reference, description: URL for the job event stream }
+    JobEvent:
+      x-milestone: M3
+      type: object
+      required: [job_id, status, progress, message, at]
+      properties:
+        job_id: { type: string }
+        status: { $ref: "#/components/schemas/JobStatus" }
+        progress: { type: number, minimum: 0, maximum: 1 }
+        message: { type: string }
+        at: { type: string, format: date-time }
+    FrontierRequest:
+      x-milestone: M3
+      type: object
+      required: [budget]
+      properties:
+        budget: { type: number, exclusiveMinimum: 0, maximum: 10000000000, description: Maximum spend in INR before applying optional multipliers }
+        risk_aversions: { type: array, minItems: 1, items: { type: number, minimum: 0 }, default: [0, 0.1, 0.25, 0.5, 1, 2] }
+        budget_multipliers: { type: [array, "null"], minItems: 1, items: { type: number, exclusiveMinimum: 0 }, default: null, description: Each multiplier scales budget; null uses the base budget only }
+        alpha: { type: number, minimum: 0.5, maximum: 0.995, default: 0.95 }
+        max_destination_share: { type: number, exclusiveMinimum: 0, maximum: 1, default: 0.25 }
+        max_supplier_share: { type: number, exclusiveMinimum: 0, maximum: 1, default: 0.2 }
+        destination_ids: { type: [array, "null"], items: { type: string }, default: null }
+        kinds: { type: [array, "null"], items: { $ref: "#/components/schemas/ProductKind" }, default: null }
+        horizon_start: { type: [string, "null"], format: date, default: null, description: First travel week identified by its Monday date }
+        horizon_end: { type: [string, "null"], format: date, default: null, description: Last travel week identified by its Monday date }
+    FrontierPoint:
+      x-milestone: M3
+      type: object
+      required: [risk_aversion, budget, spend, expected_profit, var_95, cvar_95, prob_loss, plan_id]
+      properties:
+        risk_aversion: { type: number, minimum: 0 }
+        budget: { type: number, exclusiveMinimum: 0, description: Maximum spend in INR for this point }
+        spend: { type: number, minimum: 0 }
+        expected_profit: { type: number }
+        var_95: { type: number, description: Value at risk at 95% confidence in INR }
+        cvar_95: { type: number, description: Conditional value at risk at 95% confidence in INR }
+        prob_loss: { type: number, minimum: 0, maximum: 1 }
+        plan_id: { type: string }
+    Frontier:
+      x-milestone: M3
+      type: object
+      required: [frontier_id, points, knee_index]
+      properties:
+        frontier_id: { type: string }
+        points: { type: array, minItems: 1, items: { $ref: "#/components/schemas/FrontierPoint" } }
+        knee_index: { type: integer, minimum: 0, description: Zero-based index of the recommended knee point in points }
+    RiskRequest:
+      x-milestone: M3
+      type: object
+      required: [plan_id, seed]
+      properties:
+        plan_id: { type: string }
+        n_scenarios: { type: integer, minimum: 1, maximum: 50000, default: 10000 }
+        stress_ids: { type: [array, "null"], items: { type: string }, default: null }
+        seed: { type: integer, minimum: 0, description: Explicit random seed for reproducible simulation }
+    HistogramBin:
+      x-milestone: M3
+      type: object
+      required: [lo, hi, count]
+      properties:
+        lo: { type: number, description: Lower profit bound in INR (inclusive) }
+        hi: { type: number, description: Upper profit bound in INR (exclusive except for the final bin) }
+        count: { type: integer, minimum: 0 }
+    RiskContribution:
+      x-milestone: M3
+      type: object
+      required: [line_id, destination_id, cvar_contribution, expected_profit]
+      properties:
+        line_id: { type: string }
+        destination_id: { type: string }
+        cvar_contribution: { type: number, description: Contribution to portfolio CVaR in INR }
+        expected_profit: { type: number }
+    DestinationRisk:
+      x-milestone: M3
+      type: object
+      required: [destination_id, spend, expected_profit, cvar_contribution]
+      properties:
+        destination_id: { type: string }
+        spend: { type: number, minimum: 0 }
+        expected_profit: { type: number }
+        cvar_contribution: { type: number, description: Contribution to portfolio CVaR in INR }
+    StressResult:
+      x-milestone: M3
+      type: object
+      required: [stress_id, label, expected_profit, cvar_95, prob_loss, delta_profit]
+      properties:
+        stress_id: { type: string }
+        label: { type: string }
+        expected_profit: { type: number }
+        cvar_95: { type: number, description: Conditional value at risk at 95% confidence in INR }
+        prob_loss: { type: number, minimum: 0, maximum: 1 }
+        delta_profit: { type: number, description: Stressed expected profit minus baseline expected profit in INR }
+    RiskReport:
+      x-milestone: M3
+      type: object
+      required: [plan_id, n_scenarios, expected_profit, std, var_95, cvar_95, prob_loss, expected_sell_through, expected_unsold_units, expected_unsold_cost, expected_lost_sales_units, histogram, contributions, by_destination, stress_results]
+      properties:
+        plan_id: { type: string }
+        n_scenarios: { type: integer, minimum: 1, maximum: 50000 }
+        expected_profit: { type: number }
+        std: { type: number, minimum: 0, description: Standard deviation of scenario profit in INR }
+        var_95: { type: number, description: Value at risk at 95% confidence in INR }
+        cvar_95: { type: number, description: Conditional value at risk at 95% confidence in INR }
+        prob_loss: { type: number, minimum: 0, maximum: 1 }
+        expected_sell_through: { type: number, minimum: 0, maximum: 1 }
+        expected_unsold_units: { type: number, minimum: 0 }
+        expected_unsold_cost: { type: number, minimum: 0 }
+        expected_lost_sales_units: { type: number, minimum: 0 }
+        histogram: { type: array, items: { $ref: "#/components/schemas/HistogramBin" } }
+        contributions: { type: array, items: { $ref: "#/components/schemas/RiskContribution" } }
+        by_destination: { type: array, items: { $ref: "#/components/schemas/DestinationRisk" } }
+        stress_results: { type: array, items: { $ref: "#/components/schemas/StressResult" } }
+    StressTest:
+      x-milestone: M3
+      type: object
+      required: [stress_id, label, description, kind, parameters]
+      properties:
+        stress_id: { type: string }
+        label: { type: string }
+        description: { type: string }
+        kind: { type: string, enum: [destination_shock, cancellation_spike, fx_move, price_war, event_cancelled] }
+        parameters: { type: object, additionalProperties: true }
+    PricingPoint:
+      x-milestone: M3
+      type: object
+      required: [price, conversion, expected_demand, expected_revenue, expected_profit]
+      properties:
+        price: { type: number, minimum: 0, description: Selling price per unit in INR }
+        conversion: { type: number, minimum: 0, maximum: 1 }
+        expected_demand: { type: number, minimum: 0, description: Expected units demanded at this price }
+        expected_revenue: { type: number, minimum: 0 }
+        expected_profit: { type: number }
+    MarkdownStep:
+      x-milestone: M3
+      type: object
+      required: [days_before, price, trigger]
+      properties:
+        days_before: { type: integer, minimum: 0, description: Days before the travel week starts }
+        price: { type: number, minimum: 0, description: Selling price per unit in INR }
+        trigger: { type: string, description: Condition for applying this markdown }
+    PricingCurve:
+      x-milestone: M3
+      type: object
+      required: [product_id, travel_week, unit_cost, market_rate, current_price, optimal_price, elasticity, points, markdown_ladder]
+      properties:
+        product_id: { type: string }
+        travel_week: { type: string, format: date, description: ISO travel week identified by its Monday date }
+        unit_cost: { type: number, minimum: 0 }
+        market_rate: { type: number, minimum: 0 }
+        current_price: { type: number, minimum: 0 }
+        optimal_price: { type: number, minimum: 0 }
+        elasticity: { type: number, description: Dimensionless price elasticity of demand }
+        points: { type: array, items: { $ref: "#/components/schemas/PricingPoint" } }
+        markdown_ladder: { type: array, items: { $ref: "#/components/schemas/MarkdownStep" } }
+    TimingPoint:
+      x-milestone: M3
+      type: object
+      required: [weeks_from_now, expected_unit_cost, availability_probability, expected_value]
+      properties:
+        weeks_from_now: { type: integer, minimum: 0 }
+        expected_unit_cost: { type: number, minimum: 0 }
+        availability_probability: { type: number, minimum: 0, maximum: 1 }
+        expected_value: { type: number, description: Expected value in INR of buying at this time }
+    TimingAnalysis:
+      x-milestone: M3
+      type: object
+      required: [product_id, travel_week, recommendation, buy_by, expected_rate_change, availability_probability, rationale, points]
+      properties:
+        product_id: { type: string }
+        travel_week: { type: string, format: date, description: ISO travel week identified by its Monday date }
+        recommendation: { type: string, enum: [buy_now, wait] }
+        buy_by: { type: string, format: date }
+        expected_rate_change: { type: number, description: Expected change in unit cost in INR by buy_by relative to the current unit cost }
+        availability_probability: { type: number, minimum: 0, maximum: 1 }
+        rationale: { type: string }
+        points: { type: array, items: { $ref: "#/components/schemas/TimingPoint" } }

@@ -151,6 +151,14 @@ class PlanRequest(BaseModel):
         return self
 
 
+class JobAccepted(BaseModel):
+    """Accepted job identifier and relative URLs for status and event updates."""
+
+    job_id: str
+    status_url: str = Field(json_schema_extra={"format": "uri-reference"})
+    events_url: str = Field(json_schema_extra={"format": "uri-reference"})
+
+
 class ReasonCode(BaseModel):
     """ReasonCode payload with INR monetary values and ISO dates."""
 
@@ -210,6 +218,9 @@ class PlanMetrics(BaseModel):
     expected_revenue: float
     expected_profit: float
     expected_roi: float
+    var_95: float | None = None
+    cvar_95: float | None = None
+    prob_loss: float | None = None
     units_bought: int
     expected_units_sold: float
     expected_sell_through: float = Field(ge=0, le=1)

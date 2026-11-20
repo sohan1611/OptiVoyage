@@ -1,0 +1,306 @@
+openapi: 3.1.0
+info:
+  title: OptiVoyage API
+  version: 0.1.0
+  description: >
+    Contract-first specification for the M1 walking skeleton (implemented by the FastAPI service,
+    consumed by the web app). Monetary values are Indian rupees (INR). Weeks are ISO
+    weeks identified by their Monday date. Component names are the exact Pydantic model names.
+servers:
+  - url: /api/v1
+paths:
+  /health:
+    get:
+      operationId: getHealth
+      tags: [system]
+      responses:
+        "200":
+          description: Service status
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/HealthResponse" }
+  /meta:
+    get:
+      operationId: getMeta
+      tags: [system]
+      summary: Dataset, horizon and catalog counts behind the console
+      responses:
+        "200":
+          description: Dataset metadata
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MetaResponse" }
+        "503":
+          description: No dataset has been bootstrapped yet
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+  /catalog/destinations:
+    get:
+      operationId: listDestinations
+      tags: [catalog]
+      responses:
+        "200":
+          description: All destinations in the active dataset
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DestinationList" }
+  /catalog/products:
+    get:
+      operationId: listProducts
+      tags: [catalog]
+      parameters:
+        - { name: destination_id, in: query, required: false, schema: { type: string } }
+        - { name: kind, in: query, required: false, schema: { $ref: "#/components/schemas/ProductKind" } }
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 500, default: 100 } }
+        - { name: offset, in: query, required: false, schema: { type: integer, minimum: 0, default: 0 } }
+      responses:
+        "200":
+          description: A page of products
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProductPage" }
+        "422":
+          description: Invalid query parameters
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+  /plans:
+    post:
+      operationId: createPlan
+      tags: [plans]
+      summary: Build a buy plan for a budget (fast mode in M1)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PlanRequest" }
+      responses:
+        "201":
+          description: Plan created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PlanResponse" }
+        "422":
+          description: Invalid request
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "501":
+          description: Exact mode is not available yet (arrives in M3)
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+  /plans/{plan_id}:
+    get:
+      operationId: getPlan
+      tags: [plans]
+      parameters:
+        - { name: plan_id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: A previously created plan
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PlanResponse" }
+        "404":
+          description: Unknown plan
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+components:
+  schemas:
+    Problem:
+      type: object
+      required: [type, title, status]
+      properties:
+        type: { type: string }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+        instance: { type: string }
+        errors: { type: array, items: { type: object } }
+    HealthResponse:
+      type: object
+      required: [status, version, engine_version, environment]
+      properties:
+        status: { type: string }
+        version: { type: string }
+        engine_version: { type: string }
+        environment: { type: string }
+    DatasetInfo:
+      type: object
+      required: [preset, config_hash, seed, as_of, history_start, horizon_start, horizon_end, generated_at]
+      properties:
+        preset: { type: string, examples: [small] }
+        config_hash: { type: string, examples: ["948a1b8aa872"] }
+        seed: { type: integer }
+        as_of: { type: string, format: date, description: Decision date; data after it is hidden }
+        history_start: { type: string, format: date }
+        horizon_start: { type: string, format: date, description: First travel week that can be planned }
+        horizon_end: { type: string, format: date, description: Last travel week that can be planned }
+        generated_at: { type: string, format: date-time }
+    CatalogCounts:
+      type: object
+      required: [destinations, suppliers, hotel_products, flight_products, open_offers]
+      properties:
+        destinations: { type: integer }
+        suppliers: { type: integer }
+        hotel_products: { type: integer }
+        flight_products: { type: integer }
+        open_offers: { type: integer, description: Allotment offers open at the as-of date for travel in the horizon }
+    MetaResponse:
+      type: object
+      required: [dataset, counts, currency, engine_version, default_budget]
+      properties:
+        dataset: { $ref: "#/components/schemas/DatasetInfo" }
+        counts: { $ref: "#/components/schemas/CatalogCounts" }
+        currency: { type: string, const: INR }
+        engine_version: { type: string }
+        default_budget: { type: number, examples: [50000000] }
+    Destination:
+      type: object
+      required: [destination_id, name, country, region, dest_type, airport, lat, lon, is_international, product_count, open_offer_count]
+      properties:
+        destination_id: { type: string, examples: [goa] }
+        name: { type: string }
+        country: { type: string }
+        region: { type: string }
+        dest_type: { type: string }
+        airport: { type: string }
+        lat: { type: number }
+        lon: { type: number }
+        is_international: { type: boolean }
+        product_count: { type: integer }
+        open_offer_count: { type: integer }
+    DestinationList:
+      type: object
+      required: [items]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/Destination" } }
+    ProductKind:
+      type: string
+      enum: [hotel_room, flight_block]
+    Product:
+      type: object
+      required: [product_id, kind, name, destination_id, supplier_id, supplier_name, star_band, room_type, origin, capacity, base_rate, lot_size, min_units]
+      properties:
+        product_id: { type: string }
+        kind: { $ref: "#/components/schemas/ProductKind" }
+        name: { type: string }
+        destination_id: { type: string }
+        supplier_id: { type: string }
+        supplier_name: { type: string }
+        star_band: { type: [integer, "null"] }
+        room_type: { type: [string, "null"] }
+        origin: { type: [string, "null"] }
+        capacity: { type: integer, description: Weekly units available to TBO }
+        base_rate: { type: number }
+        lot_size: { type: integer }
+        min_units: { type: integer }
+    ProductPage:
+      type: object
+      required: [items, total, limit, offset]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/Product" } }
+        total: { type: integer }
+        limit: { type: integer }
+        offset: { type: integer }
+    PlanMode:
+      type: string
+      enum: [fast, exact]
+    PlanRequest:
+      type: object
+      required: [budget]
+      properties:
+        budget: { type: number, exclusiveMinimum: 0, maximum: 10000000000, description: Maximum spend in INR }
+        mode: { $ref: "#/components/schemas/PlanMode", default: fast }
+        risk_aversion: { type: number, minimum: 0, default: 0.5, description: "λ; echoed in fast mode, used by exact mode (M3)" }
+        alpha: { type: number, minimum: 0.5, maximum: 0.995, default: 0.95 }
+        max_destination_share: { type: number, exclusiveMinimum: 0, maximum: 1, default: 0.25 }
+        max_supplier_share: { type: number, exclusiveMinimum: 0, maximum: 1, default: 0.2 }
+        destination_ids: { type: [array, "null"], items: { type: string }, default: null }
+        kinds: { type: [array, "null"], items: { $ref: "#/components/schemas/ProductKind" }, default: null }
+        horizon_start: { type: [string, "null"], format: date, default: null }
+        horizon_end: { type: [string, "null"], format: date, default: null }
+    ReasonCode:
+      type: object
+      required: [code, label]
+      properties:
+        code: { type: string, enum: [DEMAND_SURGE, SELLOUT_HISTORY, RATE_BELOW_CURVE, EVENT, SAFE_SALVAGE, HIGH_MARGIN] }
+        label: { type: string, examples: ["Sold out 3 of the last 4 years"] }
+    PlanLine:
+      type: object
+      required: [line_id, product_id, product_name, kind, destination_id, destination_name, supplier_id, supplier_name, travel_week, offer_id, buy_by, quantity, lot_size, unit_cost, selling_price, salvage_value, spend, demand_p10, demand_p50, demand_p90, expected_sales, expected_profit, sell_through_probability, critical_ratio, reasons]
+      properties:
+        line_id: { type: string }
+        product_id: { type: string }
+        product_name: { type: string }
+        kind: { $ref: "#/components/schemas/ProductKind" }
+        destination_id: { type: string }
+        destination_name: { type: string }
+        supplier_id: { type: string }
+        supplier_name: { type: string }
+        travel_week: { type: string, format: date }
+        offer_id: { type: string }
+        buy_by: { type: string, format: date }
+        quantity: { type: integer, description: Units to pre-buy (multiple of lot_size) }
+        lot_size: { type: integer }
+        unit_cost: { type: number }
+        selling_price: { type: number }
+        salvage_value: { type: number }
+        spend: { type: number, description: quantity × unit_cost }
+        demand_p10: { type: number }
+        demand_p50: { type: number }
+        demand_p90: { type: number }
+        expected_sales: { type: number }
+        expected_profit: { type: number }
+        sell_through_probability: { type: number, minimum: 0, maximum: 1, description: "P(demand ≥ quantity)" }
+        critical_ratio: { type: number, minimum: 0, maximum: 1 }
+        reasons: { type: array, items: { $ref: "#/components/schemas/ReasonCode" } }
+    PlanMetrics:
+      type: object
+      required: [budget, spend, budget_utilization, expected_revenue, expected_profit, expected_roi, units_bought, expected_units_sold, expected_sell_through, expected_unsold_units, expected_unsold_cost, expected_lost_sales_units, candidates_considered, lines, method, solve_ms]
+      properties:
+        budget: { type: number }
+        spend: { type: number }
+        budget_utilization: { type: number, minimum: 0, maximum: 1 }
+        expected_revenue: { type: number }
+        expected_profit: { type: number }
+        expected_roi: { type: number, description: expected_profit ÷ spend }
+        units_bought: { type: integer }
+        expected_units_sold: { type: number }
+        expected_sell_through: { type: number, minimum: 0, maximum: 1 }
+        expected_unsold_units: { type: number }
+        expected_unsold_cost: { type: number }
+        expected_lost_sales_units: { type: number }
+        candidates_considered: { type: integer }
+        lines: { type: integer }
+        method: { type: string, enum: [greedy_lagrangian, milp_cvar] }
+        solve_ms: { type: number }
+    AllocationSlice:
+      type: object
+      required: [key, label, spend, units, expected_profit]
+      properties:
+        key: { type: string }
+        label: { type: string }
+        spend: { type: number }
+        units: { type: integer }
+        expected_profit: { type: number }
+    PlanAllocation:
+      type: object
+      required: [by_destination, by_kind, by_week]
+      properties:
+        by_destination: { type: array, items: { $ref: "#/components/schemas/AllocationSlice" } }
+        by_kind: { type: array, items: { $ref: "#/components/schemas/AllocationSlice" } }
+        by_week: { type: array, items: { $ref: "#/components/schemas/AllocationSlice" } }
+    PlanResponse:
+      type: object
+      required: [plan_id, created_at, request, metrics, allocation, lines]
+      properties:
+        plan_id: { type: string }
+        created_at: { type: string, format: date-time }
+        request: { $ref: "#/components/schemas/PlanRequest" }
+        metrics: { $ref: "#/components/schemas/PlanMetrics" }
+        allocation: { $ref: "#/components/schemas/PlanAllocation" }
+        lines: { type: array, items: { $ref: "#/components/schemas/PlanLine" } }

@@ -1,22 +1,139 @@
+﻿import { useMemo, useState } from 'react';
+import { useDestinations, useOpportunities } from '@/api/hooks';
+import { QueryState } from '@/components/demand/query-state';
 import { PageHeader } from '@/components/layout/page-header';
-import { EmptyState } from '@/components/layout/empty-state';
-export default function Page() {
+import {
+  OpportunityFilters,
+  type KindFilter,
+} from '@/components/opportunities/filters';
+import { OpportunitiesTable } from '@/components/opportunities/opportunities-table';
+import { OpportunitySummary } from '@/components/opportunities/summary';
+import { Button } from '@/components/ui/button';
+import { formatNumber } from '@/lib/format';
+
+const pageSize = 500;
+export default function Opportunities() {
+  const [destination, setDestination] = useState('');
+  const [kind, setKind] = useState<KindFilter>('all');
+  const [minScore, setMinScore] = useState(0);
+  const [offset, setOffset] = useState(0);
+  const destinations = useDestinations();
+  const query = useOpportunities({
+    limit: pageSize,
+    offset,
+    ...(destination ? { destination_id: destination } : {}),
+    ...(kind === 'all' ? {} : { kind }),
+  });
+  const items = useMemo(
+    () => query.data?.items.filter((item) => item.score >= minScore) ?? [],
+    [query.data, minScore],
+  );
+  const reset = () => {
+    setDestination('');
+    setKind('all');
+    setMinScore(0);
+    setOffset(0);
+  };
   return (
-    <>
+    <div className="min-w-0 space-y-6">
       <PageHeader
         eyebrow="Plan / Find the edge"
         title="Opportunities"
         description="Find hotel and flight inventory worth pre-buying before the market catches up."
       />
-      <EmptyState
-        description="Find hotel and flight inventory worth pre-buying before the market catches up."
-        panels={[
-          'Destination opportunity ranking',
-          'Hotel and flight supply signals',
-          'Expected margin and sell-through',
-          'Seasonal and event catalysts',
-        ]}
-      />
-    </>
+      {destinations.error ? (
+        <QueryState
+          error={destinations.error}
+          retry={() => void destinations.refetch()}
+          label="destinations"
+        />
+      ) : (
+        <OpportunityFilters
+          destinations={destinations.data?.items ?? []}
+          destination={destination}
+          kind={kind}
+          minScore={minScore}
+          onDestination={(value) => {
+            setDestination(value);
+            setOffset(0);
+          }}
+          onKind={(value) => {
+            setKind(value);
+            setOffset(0);
+          }}
+          onScore={setMinScore}
+          onReset={reset}
+        />
+      )}
+      {query.error || !query.data ? (
+        <QueryState
+          error={query.error}
+          retry={() => void query.refetch()}
+          label="opportunities"
+        />
+      ) : (
+        <>
+          <OpportunitySummary items={items} />
+          <p className="text-sm text-subtle">
+            Ranked by opportunity score. Select an item for details.
+            {query.data.total > pageSize &&
+              ' Summary, minimum score and sorting apply to the current page.'}
+          </p>
+          {items.length ? (
+            <OpportunitiesTable
+              key={destination + kind + offset}
+              items={items}
+              maxScore={Math.max(
+                0,
+                ...query.data.items.map((item) => item.score),
+              )}
+              offset={offset}
+            />
+          ) : (
+            <div
+              role="status"
+              className="rounded-xl border bg-card p-8 text-center"
+            >
+              <h2 className="font-semibold">No opportunities match</h2>
+              <p className="mt-2 text-sm text-subtle">
+                Try another destination, inventory kind or lower minimum score.
+              </p>
+              <Button variant="outline" className="mt-4" onClick={reset}>
+                Clear filters
+              </Button>
+            </div>
+          )}
+          {(query.data.total > pageSize || offset > 0) && (
+            <nav
+              aria-label="Opportunity pages"
+              className="flex flex-wrap items-center justify-between gap-3"
+            >
+              <p className="text-sm text-subtle">
+                Page {formatNumber(Math.floor(offset / pageSize) + 1)} ·{' '}
+                {formatNumber(query.data.total)} candidates before minimum score
+              </p>
+              <div className="flex gap-2">
+                <Button
+                  variant="outline"
+                  disabled={offset === 0}
+                  onClick={() => setOffset(Math.max(0, offset - pageSize))}
+                >
+                  Previous page
+                </Button>
+                <Button
+                  variant="outline"
+                  disabled={
+                    offset + query.data.items.length >= query.data.total
+                  }
+                  onClick={() => setOffset(offset + pageSize)}
+                >
+                  Next page
+                </Button>
+              </div>
+            </nav>
+          )}
+        </>
+      )}
+    </div>
   );
 }

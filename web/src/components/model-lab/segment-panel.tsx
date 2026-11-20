@@ -1,0 +1,110 @@
+﻿import { useState } from 'react';
+import type { ModelMetrics } from '@/api/types';
+import { EChart } from '@/components/charts/EChart';
+import {
+  buildSegmentsOption,
+  type ModelColors,
+} from '@/components/charts/model-options';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
+import { formatNumber, formatPct } from '@/lib/format';
+
+export function SegmentPanel({
+  title,
+  segments,
+  colors,
+}: {
+  title: string;
+  segments: ModelMetrics['by_lead'];
+  colors: ModelColors;
+}) {
+  const [view, setView] = useState('chart');
+  return (
+    <Card className="min-w-0">
+      <CardHeader className="flex-row flex-wrap items-center justify-between gap-3">
+        <CardTitle>{title}</CardTitle>
+        <ToggleGroup
+          type="single"
+          value={view}
+          onValueChange={(value) => {
+            if (value) setView(value);
+          }}
+          aria-label={title + ' view'}
+        >
+          <ToggleGroupItem value="chart">
+            Chart<span className="sr-only">: {title}</span>
+          </ToggleGroupItem>
+          <ToggleGroupItem value="table">
+            Table<span className="sr-only">: {title}</span>
+          </ToggleGroupItem>
+        </ToggleGroup>
+      </CardHeader>
+      <CardContent>
+        {!segments.length ? (
+          <p role="status" className="py-12 text-center text-subtle">
+            No segment observations available.
+          </p>
+        ) : view === 'chart' ? (
+          <>
+            <EChart
+              option={buildSegmentsOption(segments, colors)}
+              ariaLabel={title + ': WAPE and P10–P90 coverage'}
+            />
+            <p className="sr-only">
+              {segments
+                .map(
+                  (segment) =>
+                    segment.segment +
+                    ': WAPE ' +
+                    formatPct(segment.wape) +
+                    ', coverage ' +
+                    formatPct(segment.coverage_p10_p90) +
+                    ', ' +
+                    formatNumber(segment.rows) +
+                    ' observations.',
+                )
+                .join(' ')}
+            </p>
+          </>
+        ) : (
+          <div className="overflow-x-auto">
+            <table
+              className="w-full text-left text-sm tabular-nums"
+              aria-label={title}
+            >
+              <thead>
+                <tr>
+                  {['Segment', 'WAPE', 'Coverage', 'Rows'].map((label) => (
+                    <th
+                      key={label}
+                      scope="col"
+                      className="border-b p-2 font-medium"
+                    >
+                      {label}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {segments.map((segment) => (
+                  <tr key={segment.segment}>
+                    <th scope="row" className="border-b p-2 font-normal">
+                      {segment.segment}
+                    </th>
+                    <td className="border-b p-2">{formatPct(segment.wape)}</td>
+                    <td className="border-b p-2">
+                      {formatPct(segment.coverage_p10_p90)}
+                    </td>
+                    <td className="border-b p-2">
+                      {formatNumber(segment.rows)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
+}

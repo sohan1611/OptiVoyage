@@ -113,8 +113,12 @@ describe('console shell', () => {
   });
   it('renders the landing CTA', async () => {
     await openRoute('/');
-    expect(
-      await screen.findByRole('link', { name: 'Open the console' }),
-    ).toHaveAttribute('href', '/app/command-center');
+    const consoleLinks = await screen.findAllByRole('link', {
+      name: 'Open the console',
+    });
+    expect(consoleLinks).toHaveLength(3);
+    for (const link of consoleLinks) {
+      expect(link).toHaveAttribute('href', '/app/command-center');
+    }
   });
 });

@@ -1,3 +1,5 @@
-"""Dataset ingestion, normalization, and storage adapters.
+"""Public dataset persistence API."""
 
-This package owns this stage of the inventory decision workflow."""
+from optivoyage.data.store import DatasetStore, HiddenDataError, ensure_dataset, write_dataset
+
+__all__ = ["DatasetStore", "HiddenDataError", "ensure_dataset", "write_dataset"]

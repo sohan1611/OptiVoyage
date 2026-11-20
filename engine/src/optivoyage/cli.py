@@ -5,7 +5,9 @@ import logging
 import os
 import platform
 from importlib.metadata import version as package_version
+from pathlib import Path
 from time import perf_counter
+from typing import Annotated
 
 import typer
 from rich.console import Console
@@ -85,4 +87,79 @@ def twin(
             name.replace("_", " ").title(), f"{value:.2%}" if name in ratios else f"{value:,.0f}"
         )
     table.add_row("Simulation time (s)", f"{elapsed:.3f}")
+    Console().print(table)
+
+
+data_app = typer.Typer(help="Generate and inspect persisted Market Twin datasets.")
+features_app = typer.Typer(help="Build observed-only point-in-time modeling features.")
+app.add_typer(data_app, name="data")
+app.add_typer(features_app, name="features")
+
+
+@data_app.command("generate")
+def data_generate(
+    preset: str = typer.Option("small"),
+    root: Annotated[Path, typer.Option()] = Path("artifacts"),
+    overwrite: bool = typer.Option(False),
+) -> None:
+    """Persist a preset dataset atomically, reusing an existing complete dataset."""
+    from optivoyage.config import load_preset
+    from optivoyage.data import ensure_dataset, write_dataset
+    from optivoyage.twin import simulate
+
+    config = load_preset(preset)
+    if overwrite:
+        started = perf_counter()
+        output = simulate(config)
+        path = write_dataset(
+            output, root, overwrite=True, generation_seconds=perf_counter() - started
+        )
+    else:
+        path = ensure_dataset(config, root).path
+    Console().print(f"Dataset: {path}")
+
+
+@data_app.command("info")
+def data_info(
+    preset: str = typer.Option("small"),
+    root: Annotated[Path, typer.Option()] = Path("artifacts"),
+) -> None:
+    """Display stored manifest metadata and row counts without generating data."""
+    from optivoyage.data import DatasetStore
+
+    store = DatasetStore.open(root, preset)
+    table = Table("Metric", "Value", title="Dataset manifest")
+    for key, value in store.manifest.items():
+        if key == "row_counts" and isinstance(value, dict):
+            for group, counts in value.items():
+                for name, count in counts.items():
+                    table.add_row(f"{group}.{name}", str(count))
+        elif key != "config":
+            table.add_row(key, str(value))
+    Console().print(table)
+
+
+@features_app.command("build")
+def features_build(
+    preset: str = typer.Option("small"),
+    root: Annotated[Path, typer.Option()] = Path("artifacts"),
+) -> None:
+    """Persist modeling features and report rows, train/predict split and elapsed seconds."""
+    from optivoyage.data import ensure_dataset
+    from optivoyage.features import build_modeling_table, write_features
+
+    store = ensure_dataset(preset, root)
+    started = perf_counter()
+    features = build_modeling_table(store)
+    write_features(features, store.path)
+    train = int(features.frame["is_train"].sum())
+    table = Table("Metric", "Value", title="Modeling features")
+    for key, value in {
+        "Rows": len(features.frame),
+        "Features": len(features.feature_columns),
+        "Train": train,
+        "Predict": len(features.frame) - train,
+        "Seconds": f"{perf_counter() - started:.3f}",
+    }.items():
+        table.add_row(key, str(value))
     Console().print(table)

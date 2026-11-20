@@ -1,3 +1,5 @@
-"""Deterministic feature construction for forecasting and optimization.
+"""Public observed-only feature API."""
 
-This package owns this stage of the inventory decision workflow."""
+from optivoyage.features.modeling import FeatureTable, build_modeling_table, write_features
+
+__all__ = ["FeatureTable", "build_modeling_table", "write_features"]

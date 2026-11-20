@@ -1,0 +1,226 @@
+import { useRef, useState } from 'react';
+import { format, parseISO } from 'date-fns';
+import {
+  createSortedRowModel,
+  rowSortingFeature,
+  sortFns,
+  tableFeatures,
+  useTable,
+  type ColumnDef,
+} from '@tanstack/react-table';
+import { useVirtualizer } from '@tanstack/react-virtual';
+import type { PlanLine, PlanResponse } from '@/api/types';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardHeader, CardTitle } from '@/components/ui/card';
+import { formatINR, formatNumber, formatPct } from '@/lib/format';
+import { downloadPlanCsv } from './csv';
+import { LineDetails } from './line-details';
+
+const features = tableFeatures({
+  rowSortingFeature,
+  sortedRowModel: createSortedRowModel(),
+  sortFns,
+});
+const columns: ColumnDef<typeof features, PlanLine>[] = [
+  { accessorKey: 'destination_name', header: 'Destination' },
+  {
+    accessorKey: 'product_name',
+    header: 'Product',
+    cell: ({ row }) => (
+      <button className="text-left font-medium text-info underline-offset-4 hover:underline">
+        {row.original.product_name}
+      </button>
+    ),
+  },
+  {
+    accessorKey: 'kind',
+    header: 'Kind',
+    cell: ({ row }) => (
+      <Badge
+        variant={row.original.kind === 'hotel_room' ? 'info' : 'secondary'}
+      >
+        {row.original.kind === 'hotel_room' ? 'Hotel room' : 'Flight block'}
+      </Badge>
+    ),
+  },
+  {
+    accessorKey: 'travel_week',
+    header: 'Travel week',
+    cell: ({ row }) =>
+      format(parseISO(row.original.travel_week), 'dd MMM yyyy'),
+  },
+  {
+    accessorKey: 'quantity',
+    header: 'Quantity',
+    cell: ({ row }) => formatNumber(row.original.quantity),
+  },
+  {
+    accessorKey: 'unit_cost',
+    header: 'Unit cost',
+    cell: ({ row }) => formatINR(row.original.unit_cost, { compact: false }),
+  },
+  {
+    accessorKey: 'selling_price',
+    header: 'Sell price',
+    cell: ({ row }) =>
+      formatINR(row.original.selling_price, { compact: false }),
+  },
+  {
+    accessorKey: 'spend',
+    header: 'Spend',
+    cell: ({ row }) => formatINR(row.original.spend),
+  },
+  {
+    accessorKey: 'expected_profit',
+    header: 'Expected profit',
+    cell: ({ row }) => formatINR(row.original.expected_profit),
+  },
+  {
+    accessorKey: 'sell_through_probability',
+    header: 'Sell-through (%)',
+    cell: ({ row }) => formatPct(row.original.sell_through_probability),
+  },
+  {
+    accessorKey: 'buy_by',
+    header: 'Buy by',
+    cell: ({ row }) => format(parseISO(row.original.buy_by), 'dd MMM yyyy'),
+  },
+];
+export function BuyPlanTable({ plan }: { plan: PlanResponse }) {
+  const [selected, setSelected] = useState<PlanLine | null>(null);
+  const scroll = useRef<HTMLDivElement>(null);
+  const table = useTable({
+    features,
+    data: plan.lines,
+    columns,
+    getRowId: (line) => line.line_id,
+    initialState: { sorting: [{ id: 'expected_profit', desc: true }] },
+    enableSortingRemoval: false,
+  });
+  const rows = table.getRowModel().rows;
+  const virtualized = rows.length > 100;
+  // eslint-disable-next-line react-hooks/incompatible-library -- This component is intentionally not compiler-memoized; virtual rows must track scroll state.
+  const virtualizer = useVirtualizer({
+    count: rows.length,
+    getScrollElement: () => scroll.current,
+    estimateSize: () => 52,
+    overscan: 8,
+    enabled: virtualized,
+    scrollMargin: 48,
+  });
+  const virtual = virtualizer.getVirtualItems();
+  const visible = virtualized
+    ? virtual.map((item) => ({ row: rows[item.index]!, index: item.index }))
+    : rows.map((row, index) => ({ row, index }));
+  const top =
+    virtualized && virtual.length ? Math.max(0, virtual[0]!.start - 48) : 0;
+  const bottom =
+    virtualized && virtual.length
+      ? Math.max(0, virtualizer.getTotalSize() - virtual.at(-1)!.end + 48)
+      : 0;
+  return (
+    <>
+      <Card className="min-w-0 overflow-hidden">
+        <CardHeader className="flex-row flex-wrap items-center justify-between gap-3">
+          <div>
+            <CardTitle>Buy plan</CardTitle>
+            <p className="mt-2 text-sm text-subtle">
+              {formatNumber(plan.lines.length)} recommendations · Select a
+              product for the full rationale
+            </p>
+          </div>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => downloadPlanCsv(plan.lines, plan.plan_id)}
+          >
+            Export CSV
+          </Button>
+        </CardHeader>
+        {/* eslint-disable jsx-a11y/no-noninteractive-tabindex -- Keyboard users need to focus the horizontal and vertical scroll region. */}
+        <div
+          ref={scroll}
+          className="max-h-[620px] w-full overflow-auto"
+          style={virtualized ? { height: 620 } : undefined}
+          role="region"
+          aria-label="Buy plan rows"
+          tabIndex={0}
+        >
+          <table
+            className="w-full min-w-[1350px] border-collapse text-left text-sm tabular-nums"
+            aria-label="Buy plan"
+            aria-rowcount={rows.length + 1}
+          >
+            <thead className="sticky top-0 z-10 bg-secondary">
+              {table.getHeaderGroups().map((group) => (
+                <tr key={group.id}>
+                  {group.headers.map((header) => (
+                    <th
+                      key={header.id}
+                      scope="col"
+                      className="h-12 border-y px-4 font-medium whitespace-nowrap"
+                      aria-sort={
+                        header.column.getIsSorted() === 'desc'
+                          ? 'descending'
+                          : header.column.getIsSorted() === 'asc'
+                            ? 'ascending'
+                            : 'none'
+                      }
+                    >
+                      <button
+                        className="inline-flex items-center gap-2 py-3"
+                        onClick={header.column.getToggleSortingHandler()}
+                      >
+                        <table.FlexRender header={header} />
+                        <span aria-hidden="true" className="text-subtle">
+                          {header.column.getIsSorted() === 'desc'
+                            ? '↓'
+                            : header.column.getIsSorted() === 'asc'
+                              ? '↑'
+                              : '↕'}
+                        </span>
+                      </button>
+                    </th>
+                  ))}
+                </tr>
+              ))}
+            </thead>
+            <tbody>
+              {top > 0 && (
+                <tr aria-hidden="true">
+                  <td colSpan={columns.length} style={{ height: top }} />
+                </tr>
+              )}
+              {visible.map(({ row, index }) => (
+                <tr
+                  key={row.id}
+                  aria-rowindex={index + 2}
+                  data-line-id={row.original.line_id}
+                  className="h-[52px] cursor-pointer border-b hover:bg-muted/70"
+                  onClick={() => setSelected(row.original)}
+                >
+                  {row.getAllCells().map((cell) => (
+                    <td
+                      key={cell.id}
+                      className="h-[52px] px-4 whitespace-nowrap"
+                    >
+                      <table.FlexRender cell={cell} />
+                    </td>
+                  ))}
+                </tr>
+              ))}
+              {bottom > 0 && (
+                <tr aria-hidden="true">
+                  <td colSpan={columns.length} style={{ height: bottom }} />
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+        {/* eslint-enable jsx-a11y/no-noninteractive-tabindex */}
+      </Card>
+      <LineDetails line={selected} onClose={() => setSelected(null)} />
+    </>
+  );
+}

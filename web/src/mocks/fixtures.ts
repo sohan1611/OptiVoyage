@@ -1,0 +1,412 @@
+import type { components } from '@/api/schema';
+import type {
+  Destination,
+  MetaResponse,
+  PlanInput,
+  PlanLine,
+  PlanRequest,
+  PlanResponse,
+  Product,
+} from '@/api/types';
+
+const places: [
+  string,
+  string,
+  string,
+  string,
+  string,
+  string,
+  number,
+  number,
+][] = [
+  ['goa', 'Goa', 'India', 'West India', 'beach', 'GOI', 15.2993, 74.124],
+  [
+    'jaipur',
+    'Jaipur',
+    'India',
+    'North India',
+    'heritage',
+    'JAI',
+    26.9124,
+    75.7873,
+  ],
+  [
+    'udaipur',
+    'Udaipur',
+    'India',
+    'North India',
+    'heritage',
+    'UDR',
+    24.5854,
+    73.7125,
+  ],
+  [
+    'manali',
+    'Manali',
+    'India',
+    'North India',
+    'mountain',
+    'KUU',
+    32.2432,
+    77.1892,
+  ],
+  ['kochi', 'Kochi', 'India', 'South India', 'coastal', 'COK', 9.9312, 76.2673],
+  [
+    'port_blair',
+    'Port Blair',
+    'India',
+    'Islands',
+    'island',
+    'IXZ',
+    11.6234,
+    92.7265,
+  ],
+  ['mumbai', 'Mumbai', 'India', 'West India', 'city', 'BOM', 19.076, 72.8777],
+  ['dubai', 'Dubai', 'UAE', 'Middle East', 'city', 'DXB', 25.2048, 55.2708],
+  [
+    'singapore',
+    'Singapore',
+    'Singapore',
+    'Southeast Asia',
+    'city',
+    'SIN',
+    1.3521,
+    103.8198,
+  ],
+  [
+    'bangkok',
+    'Bangkok',
+    'Thailand',
+    'Southeast Asia',
+    'city',
+    'BKK',
+    13.7563,
+    100.5018,
+  ],
+  [
+    'bali',
+    'Bali',
+    'Indonesia',
+    'Southeast Asia',
+    'island',
+    'DPS',
+    -8.4095,
+    115.1889,
+  ],
+  [
+    'maldives',
+    'Maldives',
+    'Maldives',
+    'Indian Ocean',
+    'island',
+    'MLE',
+    4.1755,
+    73.5093,
+  ],
+];
+export const destinations: Destination[] = places.map(
+  ([destination_id, name, country, region, dest_type, airport, lat, lon]) => ({
+    destination_id,
+    name,
+    country,
+    region,
+    dest_type,
+    airport,
+    lat,
+    lon,
+    is_international: country !== 'India',
+    product_count: 2,
+    open_offer_count: 4,
+  }),
+);
+export const meta: MetaResponse = {
+  dataset: {
+    preset: 'small',
+    config_hash: '948a1b8aa872',
+    seed: 42,
+    as_of: '2026-11-20',
+    history_start: '2023-11-20',
+    horizon_start: '2026-11-30',
+    horizon_end: '2027-03-29',
+    generated_at: '2026-11-20T06:00:00Z',
+  },
+  counts: {
+    destinations: 12,
+    suppliers: 24,
+    hotel_products: 12,
+    flight_products: 12,
+    open_offers: 48,
+  },
+  currency: 'INR',
+  engine_version: '0.1.0',
+  default_budget: 50_000_000,
+};
+
+function prng(seed: number) {
+  let state = seed >>> 0;
+  return () => {
+    state = (Math.imul(1664525, state) + 1013904223) >>> 0;
+    return state / 4294967296;
+  };
+}
+function hash(text: string) {
+  let value = 2166136261;
+  for (const character of text)
+    value = Math.imul(value ^ character.charCodeAt(0), 16777619);
+  return value >>> 0;
+}
+const random = prng(42);
+const costs = [2500, 5000, 8000, 10000, 20000, 40000];
+export const products: Product[] = destinations.flatMap((destination, index) =>
+  (['hotel_room', 'flight_block'] as const).map((kind, k) => ({
+    product_id: `${destination.destination_id}-${kind}`,
+    kind,
+    name:
+      kind === 'hotel_room'
+        ? `${destination.name} ${index % 2 ? 'Grand' : 'Coast'} · Deluxe`
+        : `Delhi → ${destination.airport} · Economy`,
+    destination_id: destination.destination_id,
+    supplier_id: `supplier-${index * 2 + k}`,
+    supplier_name:
+      kind === 'hotel_room'
+        ? `${destination.name} Hospitality`
+        : `${destination.name} Air Partners`,
+    star_band: kind === 'hotel_room' ? 4 : null,
+    room_type: kind === 'hotel_room' ? 'Deluxe' : null,
+    origin: kind === 'flight_block' ? 'DEL' : null,
+    capacity: 50_000,
+    base_rate: costs[Math.floor(random() * costs.length)]!,
+    lot_size: 1,
+    min_units: 1,
+  })),
+);
+const reasonPool: components['schemas']['ReasonCode'][] = [
+  { code: 'DEMAND_SURGE', label: 'Demand above the seasonal baseline' },
+  { code: 'SELLOUT_HISTORY', label: 'Sold out 3 of the last 4 years' },
+  { code: 'RATE_BELOW_CURVE', label: 'Buy rate below the forecast curve' },
+  { code: 'EVENT', label: 'Holiday and event demand' },
+  { code: 'SAFE_SALVAGE', label: 'Supplier buyback limits downside' },
+  { code: 'HIGH_MARGIN', label: 'Strong expected contribution margin' },
+];
+const candidates = products.flatMap((product, index) =>
+  [0, 1].map((slot) => {
+    const date = new Date('2026-11-30T00:00:00Z');
+    date.setUTCDate(date.getUTCDate() + ((index * 3 + slot * 7) % 18) * 7);
+    return {
+      product,
+      travel_week: date.toISOString().slice(0, 10),
+      margin: 0.15 + random() * 0.2,
+      probability: 0.55 + random() * 0.4,
+      sales: 0.87 + random() * 0.08,
+      salvage: 0.6 + random() * 0.2,
+      reason: reasonPool[(index + slot) % reasonPool.length]!,
+    };
+  }),
+);
+
+export function normalizeRequest(request: PlanInput): PlanRequest {
+  return {
+    budget: request.budget,
+    mode: request.mode ?? 'fast',
+    risk_aversion: request.risk_aversion ?? 0.5,
+    alpha: request.alpha ?? 0.95,
+    max_destination_share: request.max_destination_share ?? 0.25,
+    max_supplier_share: request.max_supplier_share ?? 0.2,
+    destination_ids: request.destination_ids
+      ? [...new Set(request.destination_ids)].sort()
+      : null,
+    kinds: request.kinds ? [...new Set(request.kinds)].sort() : null,
+    horizon_start: request.horizon_start ?? null,
+    horizon_end: request.horizon_end ?? null,
+  };
+}
+
+/** Creates a deterministic INR plan from a fixed 48-offer catalog; integer blocks keep concentration caps valid against actual spend. */
+export function mockPlan(input: PlanInput): PlanResponse {
+  const request = normalizeRequest(input);
+  const selected = candidates.filter(
+    ({ product, travel_week }) =>
+      (!request.destination_ids ||
+        request.destination_ids.includes(product.destination_id)) &&
+      (!request.kinds || request.kinds.includes(product.kind)) &&
+      travel_week >= (request.horizon_start ?? meta.dataset.horizon_start) &&
+      travel_week <= (request.horizon_end ?? meta.dataset.horizon_end),
+  );
+  const groups = destinations
+    .map((destination) => ({
+      destination,
+      offers: selected.filter(
+        ({ product }) => product.destination_id === destination.destination_id,
+      ),
+    }))
+    .filter(({ offers }) => offers.length);
+  const id = hash(JSON.stringify(request)).toString(16).padStart(8, '0');
+  const lines: PlanLine[] = [];
+  const feasible =
+    groups.length > 0 &&
+    1 / groups.length <= (request.max_destination_share ?? 0.25);
+  const blocksPerDestination = feasible
+    ? Math.floor((request.budget * 0.94) / groups.length / 40000)
+    : 0;
+  // Begin with equal feasible blocks, then move blocks toward higher opportunity
+  // weights without changing the total spend or breaching a destination cap.
+  const totalBlocks = blocksPerDestination * groups.length;
+  const cap = Math.floor(
+    totalBlocks * (request.max_destination_share ?? 0.25) + 1e-9,
+  );
+  const weights = groups.map(
+    ({ destination }) => 0.8 + (hash(destination.destination_id) % 90) / 100,
+  );
+  const totalWeight = weights.reduce((sum, weight) => sum + weight, 0);
+  const targets = weights.map((weight) =>
+    Math.min(cap, Math.floor((totalBlocks * weight) / totalWeight)),
+  );
+  const quotas = groups.map(() => blocksPerDestination);
+  for (let recipient = 0; recipient < groups.length; recipient++) {
+    for (let donor = 0; donor < groups.length; donor++) {
+      const transfer = Math.max(
+        0,
+        Math.min(
+          targets[recipient]! - quotas[recipient]!,
+          quotas[donor]! - targets[donor]!,
+        ),
+      );
+      quotas[recipient]! += transfer;
+      quotas[donor]! -= transfer;
+    }
+  }
+  for (const [groupIndex, { destination, offers }] of groups.entries()) {
+    const destinationBlocks = quotas[groupIndex]!;
+    offers.forEach((offer, index) => {
+      const { product } = offer;
+      const blocks =
+        Math.floor(destinationBlocks / offers.length) +
+        (index < destinationBlocks % offers.length ? 1 : 0);
+      const spend = blocks * 40000;
+      if (spend === 0) return;
+      const quantity = spend / product.base_rate;
+      const selling_price = Math.round(product.base_rate / (1 - offer.margin));
+      const salvage_value = Math.round(product.base_rate * offer.salvage);
+      const expected_sales = quantity * offer.sales;
+      lines.push({
+        line_id: `${id}-${product.product_id}-${offer.travel_week}`,
+        product_id: product.product_id,
+        product_name: product.name,
+        kind: product.kind,
+        destination_id: destination.destination_id,
+        destination_name: destination.name,
+        supplier_id: product.supplier_id,
+        supplier_name: product.supplier_name,
+        travel_week: offer.travel_week,
+        offer_id: `offer-${product.product_id}-${offer.travel_week}`,
+        buy_by: '2026-11-25',
+        quantity,
+        lot_size: product.lot_size,
+        unit_cost: product.base_rate,
+        selling_price,
+        salvage_value,
+        spend,
+        demand_p10: Math.round(quantity * 0.72),
+        demand_p50: Math.round(quantity * 1.12),
+        demand_p90: Math.round(quantity * 1.65),
+        expected_sales,
+        expected_profit:
+          expected_sales * selling_price +
+          (quantity - expected_sales) * salvage_value -
+          spend,
+        sell_through_probability: offer.probability,
+        critical_ratio:
+          (selling_price - product.base_rate) / (selling_price - salvage_value),
+        reasons:
+          offer.reason.code === 'SAFE_SALVAGE'
+            ? [offer.reason]
+            : [offer.reason, reasonPool[4]!],
+      });
+    });
+  }
+  // A supplier cap can make a selected subset infeasible too. Return an honest empty plan.
+  const preliminarySpend = lines.reduce((sum, line) => sum + line.spend, 0);
+  const supplierSpend = new Map<string, number>();
+  for (const line of lines)
+    supplierSpend.set(
+      line.supplier_id,
+      (supplierSpend.get(line.supplier_id) ?? 0) + line.spend,
+    );
+  if (
+    [...supplierSpend.values()].some(
+      (spend) =>
+        spend > preliminarySpend * (request.max_supplier_share ?? 0.2) + 0.01,
+    )
+  )
+    lines.length = 0;
+  const sum = (value: (line: PlanLine) => number) =>
+    lines.reduce((total, line) => total + value(line), 0);
+  const spend = sum((line) => line.spend);
+  const units = sum((line) => line.quantity);
+  const sold = sum((line) => line.expected_sales);
+  const profit = sum((line) => line.expected_profit);
+  const allocate = (
+    key: (line: PlanLine) => string,
+    label: (line: PlanLine) => string,
+  ) => {
+    const slices = new Map<string, components['schemas']['AllocationSlice']>();
+    for (const line of lines) {
+      const slice = slices.get(key(line)) ?? {
+        key: key(line),
+        label: label(line),
+        spend: 0,
+        units: 0,
+        expected_profit: 0,
+      };
+      slice.spend += line.spend;
+      slice.units += line.quantity;
+      slice.expected_profit += line.expected_profit;
+      slices.set(slice.key, slice);
+    }
+    return [...slices.values()].sort(
+      (a, b) => b.spend - a.spend || a.key.localeCompare(b.key),
+    );
+  };
+  return {
+    plan_id: `mock-${id}`,
+    created_at: '2026-11-20T06:00:00Z',
+    request,
+    metrics: {
+      budget: request.budget,
+      spend,
+      budget_utilization: spend / request.budget,
+      expected_revenue: spend + profit,
+      expected_profit: profit,
+      expected_roi: spend ? profit / spend : 0,
+      units_bought: units,
+      expected_units_sold: sold,
+      expected_sell_through: units ? sold / units : 0,
+      expected_unsold_units: units - sold,
+      expected_unsold_cost: sum(
+        (line) => (line.quantity - line.expected_sales) * line.unit_cost,
+      ),
+      expected_lost_sales_units: sum((line) =>
+        Math.max(0, line.demand_p50 - line.quantity),
+      ),
+      candidates_considered: selected.length,
+      lines: lines.length,
+      method: 'greedy_lagrangian',
+      solve_ms: 142,
+    },
+    allocation: {
+      by_destination: allocate(
+        (l) => l.destination_id,
+        (l) => l.destination_name,
+      ),
+      by_kind: allocate(
+        (l) => l.kind,
+        (l) => (l.kind === 'hotel_room' ? 'Hotel rooms' : 'Flight blocks'),
+      ),
+      by_week: allocate(
+        (l) => l.travel_week,
+        (l) => l.travel_week,
+      ),
+    },
+    lines,
+  };
+}

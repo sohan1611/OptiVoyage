@@ -1,5 +1,8 @@
+import { server } from '@/mocks/node';
+import { resetPlans } from '@/mocks/handlers';
+import { usePlanningStore } from '@/api/planning-store';
 import '@testing-library/jest-dom/vitest';
-import { afterEach, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, vi } from 'vitest';
 import { cleanup } from '@testing-library/react';
 afterEach(() => {
   cleanup();
@@ -27,3 +30,11 @@ vi.stubGlobal('ResizeObserver', ResizeObserverMock);
 window.scrollTo = vi.fn();
 Element.prototype.scrollTo = vi.fn();
 Element.prototype.scrollIntoView = vi.fn();
+
+beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
+beforeEach(() => usePlanningStore.setState({ budget: null }));
+afterEach(() => {
+  server.resetHandlers();
+  resetPlans();
+});
+afterAll(() => server.close());

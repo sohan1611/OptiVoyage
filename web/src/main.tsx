@@ -7,10 +7,21 @@ import '@fontsource-variable/archivo/wdth.css';
 import '@fontsource-variable/inter';
 import '@fontsource-variable/jetbrains-mono';
 import '@/styles/globals.css';
-ReactDOM.createRoot(document.getElementById('root')!).render(
-  <React.StrictMode>
-    <Providers>
-      <RouterProvider router={router} />
-    </Providers>
-  </React.StrictMode>,
-);
+async function start() {
+  if (import.meta.env.DEV && import.meta.env.VITE_API_MOCKS !== 'false') {
+    const { worker } = await import('@/mocks/browser');
+    await worker.start({ onUnhandledFrame: 'bypass' });
+  }
+  ReactDOM.createRoot(document.getElementById('root')!).render(
+    <React.StrictMode>
+      <Providers>
+        <RouterProvider router={router} />
+      </Providers>
+    </React.StrictMode>,
+  );
+}
+void start().catch((error: unknown) => {
+  console.error('Application startup failed', error);
+  document.getElementById('root')!.textContent =
+    'Unable to start the console. Reload to retry.';
+});

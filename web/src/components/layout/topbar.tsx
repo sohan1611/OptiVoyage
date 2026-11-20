@@ -1,3 +1,6 @@
+import { format, parseISO } from 'date-fns';
+import { useMeta } from '@/api/hooks';
+import { usePlanningStore } from '@/api/planning-store';
 import { useRouterState } from '@tanstack/react-router';
 import { Menu, Sparkles } from 'lucide-react';
 import { allNavItems } from './navigation';
@@ -11,6 +14,9 @@ import {
 import { SheetTrigger } from '@/components/ui/sheet';
 import { formatINR } from '@/lib/format';
 export function Topbar() {
+  const { data: meta } = useMeta();
+  const budget =
+    usePlanningStore((state) => state.budget) ?? meta?.default_budget;
   const pathname = useRouterState({
     select: (state) => state.location.pathname,
   });
@@ -38,10 +44,14 @@ export function Topbar() {
       </div>
       <div className="flex max-w-full flex-wrap items-center gap-2">
         <span className="hidden rounded-full border bg-card px-3 py-2 text-xs text-subtle md:inline-flex">
-          As of 20 Nov 2026
+          As of{' '}
+          {meta ? format(parseISO(meta.dataset.as_of), 'dd MMM yyyy') : '…'}
         </span>
         <span className="rounded-full border bg-card px-3 py-2 text-xs font-medium tabular-nums">
-          Budget <span className="ml-1">{formatINR(50_000_000)}</span>
+          Budget{' '}
+          <span className="ml-1">
+            {budget === undefined ? '…' : formatINR(budget)}
+          </span>
         </span>
         <ThemeToggle />
         <Tooltip>

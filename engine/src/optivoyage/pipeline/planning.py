@@ -2,7 +2,7 @@
 
 import json
 import logging
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from datetime import date
 from time import perf_counter
 from typing import Any, Literal, Self, cast
@@ -23,6 +23,9 @@ from optivoyage.optimize.economics import build_economics
 from optivoyage.optimize.greedy import allocate_greedy
 from optivoyage.optimize.newsvendor import critical_ratio, expected_profit
 from optivoyage.optimize.reasons import ReasonCode, reason_codes
+from optivoyage.pricing.curve import PricingInputs, pricing_curve
+from optivoyage.pricing.response import PriceResponse, fit_price_responses
+from optivoyage.pricing.timing import LeadTimeCurve, fit_timing_curves, timing_analysis
 
 logger = logging.getLogger(__name__)
 
@@ -415,6 +418,92 @@ class PlanningContext:
         }
         self._read_cache[cache_key] = result
         return result
+
+    def _pricing_inputs(self, product_id: str, travel_week: date) -> tuple[PricingInputs, date]:
+        if not bool((self.products["product_id"] == product_id).any()):
+            raise KeyError(product_id)
+        week = pd.Timestamp(travel_week)
+        if week != week_start(week):
+            raise ValueError("travel_week must be a Monday in the forecast horizon")
+        forecast = self.forecast_frame.loc[
+            (self.forecast_frame["product_id"] == product_id)
+            & (self.forecast_frame["stay_week"] == week)
+        ]
+        if forecast.empty:
+            raise ValueError("travel_week must be a Monday in the forecast horizon")
+        candidates = self.items.loc[
+            (self.items["product_id"] == product_id) & (self.items["travel_week"] == week)
+        ]
+        if candidates.empty:
+            raise ValueError(
+                "No observed supplier offer is available for this product and travel_week"
+            )
+        row = candidates.iloc[0]
+        if "pricing:responses" not in self._read_cache:
+            self._read_cache["pricing:responses"] = {"models": fit_price_responses(self.store)}
+        responses = cast(
+            dict[tuple[str, str], PriceResponse], self._read_cache["pricing:responses"]["models"]
+        )
+        response = replace(
+            responses[(str(row["destination_id"]), str(row["kind"]))],
+            market_rate=float(row["market_rate"]),
+        )
+        return (
+            PricingInputs(
+                product_id,
+                week.date(),
+                float(row["market_rate"]),
+                float(row["selling_price"]),
+                float(row["unit_cost"]),
+                float(row["salvage_value"]),
+                tuple(float(forecast.iloc[0][column]) for column in QUANTILE_COLUMNS),
+                response,
+                lot_size=int(row["lot_size"]),
+                min_units=int(row["min_units"]),
+                available_units=int(row["available_units"]),
+            ),
+            pd.Timestamp(row["buy_by"]).date(),
+        )
+
+    def pricing_curve(self, product_id: str, travel_week: date) -> dict[str, object]:
+        """Return cached contract price points in INR for one Monday in the forecast horizon.
+
+        With no attached plan line, capacity is the lot-feasible newsvendor quantity.
+        Unknown products raise KeyError; invalid weeks or missing observed supplier
+        offers raise ValueError rather than inventing a purchase cost.
+        """
+        cache_key = f"pricing:curve:{product_id}:{travel_week}"
+        if cache_key not in self._read_cache:
+            inputs, _ = self._pricing_inputs(product_id, travel_week)
+            self._read_cache[cache_key] = pricing_curve(inputs).to_dict()
+        return self._read_cache[cache_key]
+
+    def timing_analysis(self, product_id: str, travel_week: date) -> dict[str, object]:
+        """Return cached weekly supplier-buying values through the latest observed purchase lead.
+
+        The decision clock uses the same as-of Monday as candidate economics and
+        forecasts. Unknown products raise KeyError; invalid horizon weeks or missing
+        observed offers raise ValueError. No future or hidden facts are read.
+        """
+        cache_key = f"pricing:timing:{product_id}:{travel_week}"
+        if cache_key not in self._read_cache:
+            inputs, expiry = self._pricing_inputs(product_id, travel_week)
+            if "pricing:timing_models" not in self._read_cache:
+                self._read_cache["pricing:timing_models"] = {
+                    "models": fit_timing_curves(self.store)
+                }
+            curves = cast(
+                dict[tuple[str, str], LeadTimeCurve],
+                self._read_cache["pricing:timing_models"]["models"],
+            )
+            product = self.products.loc[self.products["product_id"] == product_id].iloc[0]
+            self._read_cache[cache_key] = timing_analysis(
+                inputs,
+                curves[(str(product["destination_id"]), str(product["kind"]))],
+                as_of=week_start(self.store.config.as_of).date(),
+                current_offer_expiry=expiry,
+            ).to_dict()
+        return self._read_cache[cache_key]
 
     def model_metrics(self) -> dict[str, object]:
         """Read persisted training-time evaluation without accessing hidden dataset tables.

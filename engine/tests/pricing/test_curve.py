@@ -1,0 +1,70 @@
+"""Full-distribution economics, price optimality and conditional liquidation prices."""
+
+from dataclasses import FrozenInstanceError, replace
+
+import numpy as np
+import pytest
+
+from optivoyage.optimize.distributions import WEIGHTS
+from optivoyage.pricing.curve import PricingInputs, pricing_curve
+
+
+def test_curve_grid_and_refined_optimal_profit(inputs: PricingInputs) -> None:
+    curve = pricing_curve(inputs)
+    assert len(curve.points) == 41
+    assert [point.price for point in curve.points] == pytest.approx(np.linspace(700, 1_400, 41))
+    assert all(
+        left.conversion > right.conversion
+        for left, right in zip(curve.points, curve.points[1:], strict=False)
+    )
+    optimum = inputs.evaluate(curve.optimal_price, inputs.capacity())
+    assert optimum.expected_profit >= max(point.expected_profit for point in curve.points)
+    for point in curve.points:
+        scale = inputs.response.conversion(point.price) / inputs.response.conversion(
+            inputs.current_price
+        )
+        sales = float(np.minimum(inputs.distribution.grid[0] * scale, inputs.capacity()) @ WEIGHTS)
+        assert point.expected_demand == pytest.approx(inputs.distribution.mean()[0] * scale)
+        assert point.expected_revenue == pytest.approx(point.price * sales)
+        assert point.expected_profit == pytest.approx(
+            point.expected_revenue
+            + inputs.salvage_value * (inputs.capacity() - sales)
+            - inputs.unit_cost * inputs.capacity()
+        )
+
+
+def test_binding_capacity_raises_optimal_price(inputs: PricingInputs) -> None:
+    unconstrained = pricing_curve(replace(inputs, planned_quantity=1_000))
+    binding = pricing_curve(replace(inputs, planned_quantity=5))
+    assert binding.optimal_price >= unconstrained.optimal_price
+
+
+def test_markdowns_nonincreasing_and_above_salvage(inputs: PricingInputs) -> None:
+    ladder = pricing_curve(inputs).markdown_ladder
+    assert [step.days_before for step in ladder] == [60, 30, 14, 7, 3]
+    assert [step.price for step in ladder] == sorted([step.price for step in ladder], reverse=True)
+    assert all(
+        step.price >= inputs.salvage_value and "Pickup below" in step.trigger for step in ladder
+    )
+    assert ladder[-1].price == inputs.salvage_value
+
+
+def test_not_only_median_and_feasible_lots(inputs: PricingInputs) -> None:
+    narrow = replace(inputs, quantiles=(45.0,) * 7, planned_quantity=50)
+    wide = replace(inputs, planned_quantity=50)
+    assert (
+        narrow.evaluate(inputs.current_price, 50).expected_profit
+        != wide.evaluate(inputs.current_price, 50).expected_profit
+    )
+    for candidate in (inputs, replace(inputs, min_units=17), replace(inputs, available_units=3)):
+        quantity = candidate.capacity()
+        assert quantity % candidate.lot_size == 0
+        assert quantity <= candidate.available_units
+        assert quantity == 0 or quantity >= candidate.min_units
+
+
+def test_zero_capacity_and_immutable_records(inputs: PricingInputs) -> None:
+    curve = pricing_curve(replace(inputs, planned_quantity=0))
+    assert all(point.expected_profit == point.expected_revenue == 0 for point in curve.points)
+    with pytest.raises(FrozenInstanceError):
+        curve.optimal_price = 1  # type: ignore[misc]

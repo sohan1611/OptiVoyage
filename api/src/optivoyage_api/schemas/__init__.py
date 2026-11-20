@@ -1,0 +1,1 @@
+"""Typed inventory planning payloads."""

@@ -17,6 +17,7 @@ class Settings(BaseSettings):
     artifacts_dir: Path = Path("artifacts")
     cors_origins: list[str] = ["http://localhost:5173", "http://127.0.0.1:5173"]
     seed: int = 7
+    preset: str = "small"
 
 
 @lru_cache

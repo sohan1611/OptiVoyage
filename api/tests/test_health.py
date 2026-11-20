@@ -7,8 +7,8 @@ from optivoyage_api.main import create_app
 from optivoyage_api.settings import Settings
 
 
-def test_health() -> None:
-    with TestClient(create_app(Settings(environment="test", _env_file=None))) as client:
+def test_health(api_settings: Settings) -> None:
+    with TestClient(create_app(api_settings)) as client:
         response = client.get("/api/v1/health")
     assert response.status_code == 200
     assert response.json() == {
@@ -19,8 +19,8 @@ def test_health() -> None:
     }
 
 
-def test_unknown_route() -> None:
-    with TestClient(create_app(Settings(_env_file=None))) as client:
+def test_unknown_route(api_settings: Settings) -> None:
+    with TestClient(create_app(api_settings)) as client:
         response = client.get("/api/v1/missing")
     assert response.status_code == 404
     assert response.headers["content-type"] == "application/problem+json"
@@ -33,8 +33,8 @@ def test_unknown_route() -> None:
     }
 
 
-def test_validation_problem() -> None:
-    application = create_app(Settings(_env_file=None))
+def test_validation_problem(api_settings: Settings) -> None:
+    application = create_app(api_settings)
 
     @application.get("/api/v1/test-validation")
     def validate(count: int) -> dict[str, int]:
@@ -51,8 +51,8 @@ def test_validation_problem() -> None:
     assert body["errors"][0]["loc"] == ["query", "count"]
 
 
-def test_explicit_problem() -> None:
-    application = create_app(Settings(_env_file=None))
+def test_explicit_problem(api_settings: Settings) -> None:
+    application = create_app(api_settings)
 
     @application.get("/api/v1/test-problem")
     def fail() -> None:

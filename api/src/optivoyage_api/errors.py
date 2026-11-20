@@ -8,6 +8,19 @@ from fastapi.exceptions import RequestValidationError
 from starlette.exceptions import HTTPException
 from starlette.responses import JSONResponse
 
+from optivoyage_api.schemas.models import Problem
+
+
+def problem_responses(*statuses: int) -> dict[int | str, dict[str, object]]:
+    """Describe RFC 9457 errors using their actual problem+json media type."""
+    return {
+        status: {
+            "description": HTTPStatus(status).phrase,
+            "content": {"application/problem+json": {"schema": Problem.model_json_schema()}},
+        }
+        for status in statuses
+    }
+
 
 class ProblemError(Exception):
     """An explicit application problem with an HTTP status and actionable detail."""

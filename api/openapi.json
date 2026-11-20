@@ -1,0 +1,1454 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "OptiVoyage API",
+    "version": "0.1.0"
+  },
+  "paths": {
+    "/api/v1/health": {
+      "get": {
+        "summary": "Health",
+        "operationId": "getHealth",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/meta": {
+      "get": {
+        "summary": "Meta",
+        "description": "Report dataset provenance and the active candidate universe.",
+        "operationId": "getMeta",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MetaResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "title": "Type"
+                    },
+                    "title": {
+                      "type": "string",
+                      "title": "Title"
+                    },
+                    "status": {
+                      "type": "integer",
+                      "title": "Status"
+                    },
+                    "detail": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "title": "Detail"
+                    },
+                    "instance": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "title": "Instance"
+                    },
+                    "errors": {
+                      "anyOf": [
+                        {
+                          "items": {
+                            "additionalProperties": true,
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "title": "Errors"
+                    }
+                  },
+                  "type": "object",
+                  "required": [
+                    "type",
+                    "title",
+                    "status"
+                  ],
+                  "title": "Problem",
+                  "description": "Problem payload with INR monetary values and ISO dates."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/catalog/destinations": {
+      "get": {
+        "summary": "Destinations",
+        "description": "List destinations and counts of products and current candidate offers.",
+        "operationId": "listDestinations",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DestinationList"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/catalog/products": {
+      "get": {
+        "summary": "Products",
+        "description": "Page products with optional destination and product-kind filters.",
+        "operationId": "listProducts",
+        "parameters": [
+          {
+            "name": "destination_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Destination Id"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/ProductKind"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Kind"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 500,
+              "minimum": 1,
+              "default": 100,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductPage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "description": "Problem payload with INR monetary values and ISO dates.",
+                  "properties": {
+                    "type": {
+                      "title": "Type",
+                      "type": "string"
+                    },
+                    "title": {
+                      "title": "Title",
+                      "type": "string"
+                    },
+                    "status": {
+                      "title": "Status",
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "title": "Detail"
+                    },
+                    "instance": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "title": "Instance"
+                    },
+                    "errors": {
+                      "anyOf": [
+                        {
+                          "items": {
+                            "additionalProperties": true,
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "title": "Errors"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status"
+                  ],
+                  "title": "Problem",
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/plans": {
+      "post": {
+        "summary": "Create Plan",
+        "description": "Build and retain a fast plan; exact risk optimization is reserved for a later release.",
+        "operationId": "createPlan",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlanRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "title": "Type"
+                    },
+                    "title": {
+                      "type": "string",
+                      "title": "Title"
+                    },
+                    "status": {
+                      "type": "integer",
+                      "title": "Status"
+                    },
+                    "detail": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "title": "Detail"
+                    },
+                    "instance": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "title": "Instance"
+                    },
+                    "errors": {
+                      "anyOf": [
+                        {
+                          "items": {
+                            "additionalProperties": true,
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "title": "Errors"
+                    }
+                  },
+                  "type": "object",
+                  "required": [
+                    "type",
+                    "title",
+                    "status"
+                  ],
+                  "title": "Problem",
+                  "description": "Problem payload with INR monetary values and ISO dates."
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Not Implemented",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "title": "Type"
+                    },
+                    "title": {
+                      "type": "string",
+                      "title": "Title"
+                    },
+                    "status": {
+                      "type": "integer",
+                      "title": "Status"
+                    },
+                    "detail": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "title": "Detail"
+                    },
+                    "instance": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "title": "Instance"
+                    },
+                    "errors": {
+                      "anyOf": [
+                        {
+                          "items": {
+                            "additionalProperties": true,
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "title": "Errors"
+                    }
+                  },
+                  "type": "object",
+                  "required": [
+                    "type",
+                    "title",
+                    "status"
+                  ],
+                  "title": "Problem",
+                  "description": "Problem payload with INR monetary values and ISO dates."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/plans/{plan_id}": {
+      "get": {
+        "summary": "Get Plan",
+        "description": "Return a retained plan and refresh its cache recency.",
+        "operationId": "getPlan",
+        "parameters": [
+          {
+            "name": "plan_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Plan Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "description": "Problem payload with INR monetary values and ISO dates.",
+                  "properties": {
+                    "type": {
+                      "title": "Type",
+                      "type": "string"
+                    },
+                    "title": {
+                      "title": "Title",
+                      "type": "string"
+                    },
+                    "status": {
+                      "title": "Status",
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "title": "Detail"
+                    },
+                    "instance": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "title": "Instance"
+                    },
+                    "errors": {
+                      "anyOf": [
+                        {
+                          "items": {
+                            "additionalProperties": true,
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "title": "Errors"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status"
+                  ],
+                  "title": "Problem",
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "AllocationSlice": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "spend": {
+            "type": "number",
+            "title": "Spend"
+          },
+          "units": {
+            "type": "integer",
+            "title": "Units"
+          },
+          "expected_profit": {
+            "type": "number",
+            "title": "Expected Profit"
+          }
+        },
+        "type": "object",
+        "required": [
+          "key",
+          "label",
+          "spend",
+          "units",
+          "expected_profit"
+        ],
+        "title": "AllocationSlice",
+        "description": "AllocationSlice payload with INR monetary values and ISO dates."
+      },
+      "CatalogCounts": {
+        "properties": {
+          "destinations": {
+            "type": "integer",
+            "title": "Destinations"
+          },
+          "suppliers": {
+            "type": "integer",
+            "title": "Suppliers"
+          },
+          "hotel_products": {
+            "type": "integer",
+            "title": "Hotel Products"
+          },
+          "flight_products": {
+            "type": "integer",
+            "title": "Flight Products"
+          },
+          "open_offers": {
+            "type": "integer",
+            "title": "Open Offers"
+          }
+        },
+        "type": "object",
+        "required": [
+          "destinations",
+          "suppliers",
+          "hotel_products",
+          "flight_products",
+          "open_offers"
+        ],
+        "title": "CatalogCounts",
+        "description": "CatalogCounts payload with INR monetary values and ISO dates."
+      },
+      "DatasetInfo": {
+        "properties": {
+          "preset": {
+            "type": "string",
+            "title": "Preset"
+          },
+          "config_hash": {
+            "type": "string",
+            "title": "Config Hash"
+          },
+          "seed": {
+            "type": "integer",
+            "title": "Seed"
+          },
+          "as_of": {
+            "type": "string",
+            "format": "date",
+            "title": "As Of"
+          },
+          "history_start": {
+            "type": "string",
+            "format": "date",
+            "title": "History Start"
+          },
+          "horizon_start": {
+            "type": "string",
+            "format": "date",
+            "title": "Horizon Start"
+          },
+          "horizon_end": {
+            "type": "string",
+            "format": "date",
+            "title": "Horizon End"
+          },
+          "generated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Generated At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "preset",
+          "config_hash",
+          "seed",
+          "as_of",
+          "history_start",
+          "horizon_start",
+          "horizon_end",
+          "generated_at"
+        ],
+        "title": "DatasetInfo",
+        "description": "DatasetInfo payload with INR monetary values and ISO dates."
+      },
+      "Destination": {
+        "properties": {
+          "destination_id": {
+            "type": "string",
+            "title": "Destination Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "country": {
+            "type": "string",
+            "title": "Country"
+          },
+          "region": {
+            "type": "string",
+            "title": "Region"
+          },
+          "dest_type": {
+            "type": "string",
+            "title": "Dest Type"
+          },
+          "airport": {
+            "type": "string",
+            "title": "Airport"
+          },
+          "lat": {
+            "type": "number",
+            "title": "Lat"
+          },
+          "lon": {
+            "type": "number",
+            "title": "Lon"
+          },
+          "is_international": {
+            "type": "boolean",
+            "title": "Is International"
+          },
+          "product_count": {
+            "type": "integer",
+            "title": "Product Count"
+          },
+          "open_offer_count": {
+            "type": "integer",
+            "title": "Open Offer Count"
+          }
+        },
+        "type": "object",
+        "required": [
+          "destination_id",
+          "name",
+          "country",
+          "region",
+          "dest_type",
+          "airport",
+          "lat",
+          "lon",
+          "is_international",
+          "product_count",
+          "open_offer_count"
+        ],
+        "title": "Destination",
+        "description": "Destination payload with INR monetary values and ISO dates."
+      },
+      "DestinationList": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Destination"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "DestinationList",
+        "description": "DestinationList payload with INR monetary values and ISO dates."
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "type": "array",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "title": "HTTPValidationError"
+      },
+      "HealthResponse": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "version": {
+            "type": "string",
+            "title": "Version"
+          },
+          "engine_version": {
+            "type": "string",
+            "title": "Engine Version"
+          },
+          "environment": {
+            "type": "string",
+            "title": "Environment"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "version",
+          "engine_version",
+          "environment"
+        ],
+        "title": "HealthResponse",
+        "description": "HealthResponse payload with INR monetary values and ISO dates."
+      },
+      "MetaResponse": {
+        "properties": {
+          "dataset": {
+            "$ref": "#/components/schemas/DatasetInfo"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/CatalogCounts"
+          },
+          "currency": {
+            "type": "string",
+            "const": "INR",
+            "title": "Currency"
+          },
+          "engine_version": {
+            "type": "string",
+            "title": "Engine Version"
+          },
+          "default_budget": {
+            "type": "number",
+            "title": "Default Budget"
+          }
+        },
+        "type": "object",
+        "required": [
+          "dataset",
+          "counts",
+          "currency",
+          "engine_version",
+          "default_budget"
+        ],
+        "title": "MetaResponse",
+        "description": "MetaResponse payload with INR monetary values and ISO dates."
+      },
+      "PlanAllocation": {
+        "properties": {
+          "by_destination": {
+            "items": {
+              "$ref": "#/components/schemas/AllocationSlice"
+            },
+            "type": "array",
+            "title": "By Destination"
+          },
+          "by_kind": {
+            "items": {
+              "$ref": "#/components/schemas/AllocationSlice"
+            },
+            "type": "array",
+            "title": "By Kind"
+          },
+          "by_week": {
+            "items": {
+              "$ref": "#/components/schemas/AllocationSlice"
+            },
+            "type": "array",
+            "title": "By Week"
+          }
+        },
+        "type": "object",
+        "required": [
+          "by_destination",
+          "by_kind",
+          "by_week"
+        ],
+        "title": "PlanAllocation",
+        "description": "PlanAllocation payload with INR monetary values and ISO dates."
+      },
+      "PlanLine": {
+        "properties": {
+          "line_id": {
+            "type": "string",
+            "title": "Line Id"
+          },
+          "product_id": {
+            "type": "string",
+            "title": "Product Id"
+          },
+          "product_name": {
+            "type": "string",
+            "title": "Product Name"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ProductKind"
+          },
+          "destination_id": {
+            "type": "string",
+            "title": "Destination Id"
+          },
+          "destination_name": {
+            "type": "string",
+            "title": "Destination Name"
+          },
+          "supplier_id": {
+            "type": "string",
+            "title": "Supplier Id"
+          },
+          "supplier_name": {
+            "type": "string",
+            "title": "Supplier Name"
+          },
+          "travel_week": {
+            "type": "string",
+            "format": "date",
+            "title": "Travel Week"
+          },
+          "offer_id": {
+            "type": "string",
+            "title": "Offer Id"
+          },
+          "buy_by": {
+            "type": "string",
+            "format": "date",
+            "title": "Buy By"
+          },
+          "quantity": {
+            "type": "integer",
+            "title": "Quantity"
+          },
+          "lot_size": {
+            "type": "integer",
+            "title": "Lot Size"
+          },
+          "unit_cost": {
+            "type": "number",
+            "title": "Unit Cost"
+          },
+          "selling_price": {
+            "type": "number",
+            "title": "Selling Price"
+          },
+          "salvage_value": {
+            "type": "number",
+            "title": "Salvage Value"
+          },
+          "spend": {
+            "type": "number",
+            "title": "Spend"
+          },
+          "demand_p10": {
+            "type": "number",
+            "title": "Demand P10"
+          },
+          "demand_p50": {
+            "type": "number",
+            "title": "Demand P50"
+          },
+          "demand_p90": {
+            "type": "number",
+            "title": "Demand P90"
+          },
+          "expected_sales": {
+            "type": "number",
+            "title": "Expected Sales"
+          },
+          "expected_profit": {
+            "type": "number",
+            "title": "Expected Profit"
+          },
+          "sell_through_probability": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Sell Through Probability"
+          },
+          "critical_ratio": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Critical Ratio"
+          },
+          "reasons": {
+            "items": {
+              "$ref": "#/components/schemas/ReasonCode"
+            },
+            "type": "array",
+            "title": "Reasons"
+          }
+        },
+        "type": "object",
+        "required": [
+          "line_id",
+          "product_id",
+          "product_name",
+          "kind",
+          "destination_id",
+          "destination_name",
+          "supplier_id",
+          "supplier_name",
+          "travel_week",
+          "offer_id",
+          "buy_by",
+          "quantity",
+          "lot_size",
+          "unit_cost",
+          "selling_price",
+          "salvage_value",
+          "spend",
+          "demand_p10",
+          "demand_p50",
+          "demand_p90",
+          "expected_sales",
+          "expected_profit",
+          "sell_through_probability",
+          "critical_ratio",
+          "reasons"
+        ],
+        "title": "PlanLine",
+        "description": "PlanLine payload with INR monetary values and ISO dates."
+      },
+      "PlanMetrics": {
+        "properties": {
+          "budget": {
+            "type": "number",
+            "title": "Budget"
+          },
+          "spend": {
+            "type": "number",
+            "title": "Spend"
+          },
+          "budget_utilization": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Budget Utilization"
+          },
+          "expected_revenue": {
+            "type": "number",
+            "title": "Expected Revenue"
+          },
+          "expected_profit": {
+            "type": "number",
+            "title": "Expected Profit"
+          },
+          "expected_roi": {
+            "type": "number",
+            "title": "Expected Roi"
+          },
+          "units_bought": {
+            "type": "integer",
+            "title": "Units Bought"
+          },
+          "expected_units_sold": {
+            "type": "number",
+            "title": "Expected Units Sold"
+          },
+          "expected_sell_through": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Expected Sell Through"
+          },
+          "expected_unsold_units": {
+            "type": "number",
+            "title": "Expected Unsold Units"
+          },
+          "expected_unsold_cost": {
+            "type": "number",
+            "title": "Expected Unsold Cost"
+          },
+          "expected_lost_sales_units": {
+            "type": "number",
+            "title": "Expected Lost Sales Units"
+          },
+          "candidates_considered": {
+            "type": "integer",
+            "title": "Candidates Considered"
+          },
+          "lines": {
+            "type": "integer",
+            "title": "Lines"
+          },
+          "method": {
+            "type": "string",
+            "enum": [
+              "greedy_lagrangian",
+              "milp_cvar"
+            ],
+            "title": "Method"
+          },
+          "solve_ms": {
+            "type": "number",
+            "title": "Solve Ms"
+          }
+        },
+        "type": "object",
+        "required": [
+          "budget",
+          "spend",
+          "budget_utilization",
+          "expected_revenue",
+          "expected_profit",
+          "expected_roi",
+          "units_bought",
+          "expected_units_sold",
+          "expected_sell_through",
+          "expected_unsold_units",
+          "expected_unsold_cost",
+          "expected_lost_sales_units",
+          "candidates_considered",
+          "lines",
+          "method",
+          "solve_ms"
+        ],
+        "title": "PlanMetrics",
+        "description": "PlanMetrics payload with INR monetary values and ISO dates."
+      },
+      "PlanMode": {
+        "type": "string",
+        "enum": [
+          "fast",
+          "exact"
+        ],
+        "title": "PlanMode",
+        "description": "Supported planmode values."
+      },
+      "PlanRequest": {
+        "properties": {
+          "budget": {
+            "type": "number",
+            "maximum": 10000000000.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Budget"
+          },
+          "mode": {
+            "$ref": "#/components/schemas/PlanMode",
+            "default": "fast"
+          },
+          "risk_aversion": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Risk Aversion",
+            "default": 0.5
+          },
+          "alpha": {
+            "type": "number",
+            "maximum": 0.995,
+            "minimum": 0.5,
+            "title": "Alpha",
+            "default": 0.95
+          },
+          "max_destination_share": {
+            "type": "number",
+            "maximum": 1.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Max Destination Share",
+            "default": 0.25
+          },
+          "max_supplier_share": {
+            "type": "number",
+            "maximum": 1.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Max Supplier Share",
+            "default": 0.2
+          },
+          "destination_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Destination Ids"
+          },
+          "kinds": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ProductKind"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kinds"
+          },
+          "horizon_start": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Horizon Start"
+          },
+          "horizon_end": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Horizon End"
+          }
+        },
+        "type": "object",
+        "required": [
+          "budget"
+        ],
+        "title": "PlanRequest",
+        "description": "PlanRequest payload with INR monetary values and ISO dates."
+      },
+      "PlanResponse": {
+        "properties": {
+          "plan_id": {
+            "type": "string",
+            "title": "Plan Id"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "request": {
+            "$ref": "#/components/schemas/PlanRequest"
+          },
+          "metrics": {
+            "$ref": "#/components/schemas/PlanMetrics"
+          },
+          "allocation": {
+            "$ref": "#/components/schemas/PlanAllocation"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/PlanLine"
+            },
+            "type": "array",
+            "title": "Lines"
+          }
+        },
+        "type": "object",
+        "required": [
+          "plan_id",
+          "created_at",
+          "request",
+          "metrics",
+          "allocation",
+          "lines"
+        ],
+        "title": "PlanResponse",
+        "description": "PlanResponse payload with INR monetary values and ISO dates."
+      },
+      "Product": {
+        "properties": {
+          "product_id": {
+            "type": "string",
+            "title": "Product Id"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ProductKind"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "destination_id": {
+            "type": "string",
+            "title": "Destination Id"
+          },
+          "supplier_id": {
+            "type": "string",
+            "title": "Supplier Id"
+          },
+          "supplier_name": {
+            "type": "string",
+            "title": "Supplier Name"
+          },
+          "star_band": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Star Band"
+          },
+          "room_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Room Type"
+          },
+          "origin": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Origin"
+          },
+          "capacity": {
+            "type": "integer",
+            "title": "Capacity"
+          },
+          "base_rate": {
+            "type": "number",
+            "title": "Base Rate"
+          },
+          "lot_size": {
+            "type": "integer",
+            "title": "Lot Size"
+          },
+          "min_units": {
+            "type": "integer",
+            "title": "Min Units"
+          }
+        },
+        "type": "object",
+        "required": [
+          "product_id",
+          "kind",
+          "name",
+          "destination_id",
+          "supplier_id",
+          "supplier_name",
+          "star_band",
+          "room_type",
+          "origin",
+          "capacity",
+          "base_rate",
+          "lot_size",
+          "min_units"
+        ],
+        "title": "Product",
+        "description": "Product payload with INR monetary values and ISO dates."
+      },
+      "ProductKind": {
+        "type": "string",
+        "enum": [
+          "hotel_room",
+          "flight_block"
+        ],
+        "title": "ProductKind",
+        "description": "Supported productkind values."
+      },
+      "ProductPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Product"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "limit": {
+            "type": "integer",
+            "title": "Limit"
+          },
+          "offset": {
+            "type": "integer",
+            "title": "Offset"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "total",
+          "limit",
+          "offset"
+        ],
+        "title": "ProductPage",
+        "description": "ProductPage payload with INR monetary values and ISO dates."
+      },
+      "ReasonCode": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "DEMAND_SURGE",
+              "SELLOUT_HISTORY",
+              "RATE_BELOW_CURVE",
+              "EVENT",
+              "SAFE_SALVAGE",
+              "HIGH_MARGIN"
+            ],
+            "title": "Code"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          }
+        },
+        "type": "object",
+        "required": [
+          "code",
+          "label"
+        ],
+        "title": "ReasonCode",
+        "description": "ReasonCode payload with INR monetary values and ISO dates."
+      },
+      "ValidationError": {
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Location"
+          },
+          "msg": {
+            "type": "string",
+            "title": "Message"
+          },
+          "type": {
+            "type": "string",
+            "title": "Error Type"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "ctx": {
+            "type": "object",
+            "title": "Context"
+          }
+        },
+        "type": "object",
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError"
+      }
+    }
+  }
+}

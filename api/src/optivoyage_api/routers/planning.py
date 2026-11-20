@@ -129,7 +129,7 @@ def products(
     responses={202: {"model": JobAccepted}, **problem_responses(422, 501)},
 )
 def create_plan(body: PlanRequest, context: Context, cache: Cache) -> PlanResponse:
-    """Build and retain a fast plan; exact risk optimization is reserved for a later release."""
+    """Build and persist a fast plan, its ordered lines and an audit entry."""
     if body.mode == "exact":
         raise ProblemError(501, "Not Implemented", "Exact mode arrives in M3")
     result = context.make_plan(
@@ -167,7 +167,7 @@ def create_plan(body: PlanRequest, context: Context, cache: Cache) -> PlanRespon
     responses=problem_responses(404),
 )
 def get_plan(plan_id: str, cache: Cache) -> PlanResponse:
-    """Return a retained plan and refresh its cache recency."""
+    """Read a durable plan through the bounded response cache."""
     response = cache.get(plan_id)
     if response is None:
         raise ProblemError(404, "Not Found", f"Unknown plan: {plan_id}")

@@ -11,7 +11,7 @@ from optivoyage_api.settings import Settings
 
 def later_milestone(value: dict) -> bool:
     marker = str(value.get("x-milestone", "M1"))
-    return marker.startswith("M") and int(marker[1:]) > 1
+    return marker.startswith("M") and int(marker[1:]) > 2
 
 
 def resolve_reference(document: dict, value: dict) -> dict:

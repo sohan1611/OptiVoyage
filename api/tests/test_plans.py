@@ -100,7 +100,8 @@ def test_lru_eviction(client: TestClient) -> None:
         assert client.post("/api/v1/plans", json={"budget": 1}).status_code == 201
     assert client.get(f"/api/v1/plans/{first}").status_code == 200
     assert client.post("/api/v1/plans", json={"budget": 1}).status_code == 201
-    assert client.get(f"/api/v1/plans/{second}").status_code == 404
+    assert second not in client.app.state.plan_cache._plans
+    assert client.get(f"/api/v1/plans/{second}").status_code == 200
     assert client.get(f"/api/v1/plans/{first}").status_code == 200
 
 
@@ -110,6 +111,7 @@ def test_small_warm_plan(tmp_path: Path) -> None:
         preset="small",
         environment="test",
         artifacts_dir=tmp_path,
+        database_url=f"sqlite:///{tmp_path / 'plans.db'}",
         forecaster="lightgbm",
         _env_file=None,
     )

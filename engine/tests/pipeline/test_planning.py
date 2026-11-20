@@ -1,12 +1,16 @@
 """Portfolio accounting, horizon coverage, budgets and filters on a tiny dataset."""
 
+from dataclasses import asdict, replace
 from datetime import date
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 import pytest
 
 from optivoyage.data.store import DatasetStore, write_dataset
+from optivoyage.demand.explain import explain_predictions
+from optivoyage.demand.lgbm import LightGBMQuantileForecaster
 from optivoyage.domain.time import week_start
 from optivoyage.pipeline.planning import PlanningContext, PlanParameters
 from optivoyage.twin.simulator import TwinOutput
@@ -114,3 +118,111 @@ def test_full_horizon_uses_as_of_features(context: PlanningContext) -> None:
     assert (candidates["decision_week"] == week_start(context.store.config.as_of)).all()
     assert candidates["stay_week"].max().date() == context.store.config.horizon_end
     assert context.items["travel_week"].max().date() == context.store.config.horizon_end
+
+
+def test_heatmap_sums_all_item_forecasts_and_unconstrained_yoy(context: PlanningContext) -> None:
+    heatmap = context.heatmap()
+    assert context.heatmap() is heatmap
+    forecast = context.forecast_frame.merge(
+        context.products[["product_id", "destination_id"]], on="product_id"
+    )
+    history = context.history_frame.merge(
+        context.products[["product_id", "destination_id"]], on="product_id"
+    )
+    assert sum(cell["p50"] for cell in heatmap["cells"]) == pytest.approx(forecast["q50"].sum())
+    for cell in heatmap["cells"]:
+        current = forecast.loc[
+            (forecast["destination_id"] == cell["destination_id"])
+            & (forecast["stay_week"] == pd.Timestamp(cell["week"]))
+        ]
+        assert cell["p50"] == pytest.approx(current["q50"].sum())
+        prior = history.loc[
+            (history["destination_id"] == cell["destination_id"])
+            & (history["stay_week"] == pd.Timestamp(cell["week"]) - pd.Timedelta(weeks=52))
+        ]
+        denominator = prior["target_unconstrained"].sum()
+        if prior.empty or denominator == 0:
+            assert cell["yoy_lift"] is None
+        else:
+            assert cell["yoy_lift"] == pytest.approx(cell["p50"] / denominator - 1)
+
+
+def test_item_drivers_match_requested_week_explanation(context: PlanningContext) -> None:
+    assert isinstance(context.forecaster, LightGBMQuantileForecaster)
+    product_id = str(context.products.iloc[0]["product_id"])
+    future = context.horizon_features.loc[
+        context.horizon_features["product_id"] == product_id
+    ].sort_values("stay_week")
+    for position in (0, 3):
+        selected = future.iloc[[position]]
+        week = selected.iloc[0]["stay_week"].date()
+        actual = context.item_forecast(product_id, week)
+        expected = explain_predictions(context.forecaster, selected).iloc[0]["drivers"]
+        assert actual["driver_week"] == week
+        assert actual["drivers"] == [asdict(driver) for driver in expected]
+    default = context.item_forecast(product_id)
+    assert default["driver_week"] == future.iloc[0]["stay_week"].date()
+    available = int((context.history_frame["product_id"] == product_id).sum())
+    assert len(default["history"]) == min(104, available)
+    with pytest.raises(KeyError):
+        context.item_forecast("unknown")
+    with pytest.raises(ValueError, match="driver_week"):
+        context.item_forecast(product_id, date(2000, 1, 3))
+
+
+def test_heatmap_calendar_scope_and_missing_year(context: PlanningContext) -> None:
+    week = context.horizon_features["stay_week"].min()
+    destination = context.destinations.iloc[0]["destination_id"]
+    calendar = pd.DataFrame(
+        [
+            {
+                "event_id": "global",
+                "name": "Global",
+                "scope": "all",
+                "scope_value": None,
+                "start_date": week - pd.Timedelta(days=2),
+                "end_date": week,
+                "intensity": 0.5,
+                "kind": "festival",
+            },
+            {
+                "event_id": "local",
+                "name": "Local",
+                "scope": "destination",
+                "scope_value": destination,
+                "start_date": week + pd.Timedelta(days=6),
+                "end_date": week + pd.Timedelta(days=8),
+                "intensity": 1.5,
+                "kind": "festival",
+            },
+            {
+                "event_id": "elsewhere",
+                "name": "Elsewhere",
+                "scope": "destination",
+                "scope_value": "unknown",
+                "start_date": week,
+                "end_date": week,
+                "intensity": 3.0,
+                "kind": "festival",
+            },
+        ]
+    )
+    changed = replace(
+        context, calendar=calendar, history_frame=context.history_frame.iloc[:0], _read_cache={}
+    )
+    cells = changed.heatmap()["cells"]
+    assert all(cell["yoy_lift"] is None for cell in cells)
+    assert (
+        next(
+            cell
+            for cell in cells
+            if cell["destination_id"] == destination and cell["week"] == week.date()
+        )["event"]
+        == "Local"
+    )
+    other = next(
+        cell
+        for cell in cells
+        if cell["destination_id"] != destination and cell["week"] == week.date()
+    )
+    assert other["event"] == "Global"

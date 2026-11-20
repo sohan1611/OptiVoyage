@@ -1,0 +1,83 @@
+"""Durable ordered plans, transactional audit records and portable migrations."""
+
+import os
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import inspect, select
+from sqlalchemy.orm import Session
+
+from optivoyage_api.db.models import AuditLog, Plan, PlanLine
+from optivoyage_api.db.session import open_database, upgrade_database
+from optivoyage_api.main import create_app
+from optivoyage_api.settings import Settings
+
+
+def test_plan_survives_restart_and_has_ordered_lines_and_audit(
+    api_settings: Settings, tmp_path: Path
+) -> None:
+    settings = api_settings.model_copy(
+        update={"database_url": f"sqlite:///{tmp_path / 'restart.db'}"}
+    )
+    application = create_app(settings)
+    with TestClient(application) as client:
+        response = client.post("/api/v1/plans", json={"budget": 50_000_000})
+        assert response.status_code == 201
+        plan = response.json()
+        with Session(application.state.database) as session:
+            header = session.get(Plan, plan["plan_id"])
+            assert header is not None
+            assert header.budget == 50_000_000
+            assert header.method == plan["metrics"]["method"]
+            assert header.spend == plan["metrics"]["spend"]
+            lines = session.scalars(
+                select(PlanLine)
+                .where(PlanLine.plan_id == plan["plan_id"])
+                .order_by(PlanLine.position)
+            ).all()
+            assert [line.position for line in lines] == list(range(len(plan["lines"])))
+            assert [line.line for line in lines] == plan["lines"]
+            audits = session.scalars(
+                select(AuditLog).where(AuditLog.entity_id == plan["plan_id"])
+            ).all()
+            assert len(audits) == 1
+            assert audits[0].action == "create"
+            assert audits[0].entity == "plan"
+            assert audits[0].payload["lines"] == len(lines)
+    restarted = create_app(settings)
+    with TestClient(restarted) as client:
+        assert not restarted.state.plan_cache._plans
+        response = client.get(f"/api/v1/plans/{plan['plan_id']}")
+        assert response.status_code == 200
+        assert response.json() == plan
+        assert plan["plan_id"] in restarted.state.plan_cache._plans
+
+
+def test_sqlite_migrations_are_repeatable(tmp_path: Path) -> None:
+    engine = open_database(f"sqlite:///{tmp_path / 'migrations.db'}")
+    try:
+        upgrade_database(engine)
+        inspector = inspect(engine)
+        assert {"plans", "plan_lines", "audit_log", "alembic_version"} <= set(
+            inspector.get_table_names()
+        )
+        assert "ix_plan_lines_plan_id" in {
+            index["name"] for index in inspector.get_indexes("plan_lines")
+        }
+        assert inspector.get_foreign_keys("plan_lines")[0]["referred_table"] == "plans"
+    finally:
+        engine.dispose()
+
+
+@pytest.mark.postgres
+@pytest.mark.skipif(
+    not os.environ.get("OPTIVOYAGE_TEST_POSTGRES_URL"), reason="PostgreSQL test URL is unset"
+)
+def test_postgres_migrations() -> None:
+    engine = open_database(os.environ["OPTIVOYAGE_TEST_POSTGRES_URL"])
+    try:
+        upgrade_database(engine)
+        assert {"plans", "plan_lines", "audit_log"} <= set(inspect(engine).get_table_names())
+    finally:
+        engine.dispose()

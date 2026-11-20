@@ -1,16 +1,19 @@
 """Cached observed-data planning context and transport-independent plan records."""
 
+import json
 import logging
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass, field
 from datetime import date
 from time import perf_counter
-from typing import Literal, Self
+from typing import Any, Literal, Self, cast
 
 import numpy as np
 import pandas as pd
 
 from optivoyage.data.store import DatasetStore
 from optivoyage.demand.baseline import QUANTILE_COLUMNS, Forecaster, SeasonalNaiveForecaster
+from optivoyage.demand.explain import explain_predictions, tree_explainer
+from optivoyage.demand.lgbm import LightGBMQuantileForecaster
 from optivoyage.demand.registry import load_latest, train_and_save
 from optivoyage.domain.time import week_start, weeks_between
 from optivoyage.features.modeling import FeatureTable, build_modeling_table
@@ -151,6 +154,12 @@ class PlanningContext:
     products: pd.DataFrame
     suppliers: pd.DataFrame
     reasons: tuple[tuple[ReasonCode, ...], ...]
+    forecast_frame: pd.DataFrame
+    horizon_features: pd.DataFrame
+    history_frame: pd.DataFrame
+    calendar: pd.DataFrame
+    _read_cache: dict[str, dict[str, object]] = field(default_factory=dict, compare=False)
+    _explainers: dict[str, Any] = field(default_factory=dict, compare=False)
 
     @classmethod
     def build(
@@ -235,7 +244,202 @@ class PlanningContext:
             store.table("products"),
             store.table("suppliers"),
             reasons,
+            forecast,
+            future,
+            frame.loc[frame["is_train"]].drop_duplicates(["product_id", "stay_week"]),
+            store.table("calendar_events"),
         )
+
+    def model_info(self) -> dict[str, str]:
+        """Return the active model identity, using dataset provenance for the explicit baseline."""
+        if isinstance(self.forecaster, LightGBMQuantileForecaster):
+            return {
+                "name": "lightgbm_quantile_cqr",
+                "version": self.forecaster.version,
+                "trained_at": self.forecaster.trained_at,
+            }
+        return {
+            "name": "seasonal_naive",
+            "version": f"baseline-{self.store.path.name}",
+            "trained_at": str(self.store.manifest["generated_at"]),
+        }
+
+    def _events(self, destination_id: str, start: pd.Timestamp, end: pd.Timestamp) -> pd.DataFrame:
+        region = self.destinations.set_index("destination_id").loc[destination_id, "region"]
+        events = self.calendar
+        return events.loc[
+            (
+                (events["scope"] == "all")
+                | ((events["scope"] == "region") & (events["scope_value"] == region))
+                | ((events["scope"] == "destination") & (events["scope_value"] == destination_id))
+            )
+            & (events["start_date"] <= end)
+            & (events["end_date"] >= start)
+        ].sort_values(["intensity", "event_id"], ascending=[False, True])
+
+    def heatmap(self) -> dict[str, object]:
+        """Sum all item demand by destination/week; summed P10/P90 approximate aggregate bounds.
+
+        Year-on-year ratios use 52-week-lagged unconstrained completed demand;
+        missing or zero denominators produce null. Event strength is absolute
+        calendar intensity, with event identifiers breaking ties deterministically.
+        """
+        cache_key = f"heatmap:{self.model_info()['version']}"
+        if cache_key in self._read_cache:
+            return self._read_cache[cache_key]
+        dimensions = self.products[["product_id", "destination_id"]]
+        forecast = self.forecast_frame.merge(dimensions, on="product_id", validate="many_to_one")
+        weeks = sorted(forecast["stay_week"].unique())
+        index = pd.MultiIndex.from_product(
+            [self.destinations["destination_id"], weeks], names=["destination_id", "stay_week"]
+        )
+        totals = (
+            forecast.groupby(["destination_id", "stay_week"])[["q10", "q50", "q90"]]
+            .sum()
+            .reindex(index, fill_value=0)
+        )
+        history = self.history_frame.merge(dimensions, on="product_id", validate="many_to_one")
+        history["stay_week"] += pd.Timedelta(weeks=52)
+        last_year = (
+            history.groupby(["destination_id", "stay_week"])["target_unconstrained"]
+            .sum()
+            .reindex(index)
+        )
+        totals["yoy_lift"] = totals["q50"] / last_year.where(last_year > 0) - 1
+        cells: list[dict[str, object]] = []
+        for destination in self.destinations["destination_id"]:
+            events = self._events(
+                str(destination),
+                pd.Timestamp(weeks[0]),
+                pd.Timestamp(weeks[-1]) + pd.Timedelta(days=6),
+            )
+            events = events.assign(strength=events["intensity"].abs()).sort_values(
+                ["strength", "event_id"], ascending=[False, True]
+            )
+            for week in weeks:
+                row = totals.loc[(destination, week)]
+                overlapping = events.loc[
+                    (events["start_date"] < week + pd.Timedelta(days=7))
+                    & (events["end_date"] >= week)
+                ]
+                cells.append(
+                    {
+                        "destination_id": str(destination),
+                        "week": pd.Timestamp(week).date(),
+                        "p10": float(row["q10"]),
+                        "p50": float(row["q50"]),
+                        "p90": float(row["q90"]),
+                        "yoy_lift": None if pd.isna(row["yoy_lift"]) else float(row["yoy_lift"]),
+                        "event": None if overlapping.empty else str(overlapping.iloc[0]["name"]),
+                    }
+                )
+        destinations = self.destinations.copy()
+        destinations["product_count"] = (
+            destinations["destination_id"]
+            .map(self.products.groupby("destination_id").size())
+            .fillna(0)
+        )
+        destinations["open_offer_count"] = (
+            destinations["destination_id"]
+            .map(self.items.groupby("destination_id").size())
+            .fillna(0)
+        )
+        result: dict[str, object] = {
+            "weeks": [pd.Timestamp(w).date() for w in weeks],
+            "destinations": destinations.to_dict("records"),
+            "cells": cells,
+        }
+        self._read_cache[cache_key] = result
+        return result
+
+    def item_forecast(self, product_id: str, driver_week: date | None = None) -> dict[str, object]:
+        """Return up to 104 completed weeks and horizon quantiles in units, with local tree drivers."""
+        products = self.products.loc[self.products["product_id"] == product_id]
+        if products.empty:
+            raise KeyError(product_id)
+        product = products.astype(object).where(pd.notna(products), None).iloc[0].to_dict()
+        supplier = self.suppliers.loc[self.suppliers["supplier_id"] == product["supplier_id"]].iloc[
+            0
+        ]
+        product["supplier_name"] = str(supplier["name"])
+        forecast = self.forecast_frame.loc[
+            self.forecast_frame["product_id"] == product_id
+        ].sort_values("stay_week")
+        if forecast.empty:
+            raise ValueError("No horizon forecast is available for this product")
+        selected_week = (
+            pd.Timestamp(driver_week) if driver_week is not None else forecast.iloc[0]["stay_week"]
+        )
+        selected = self.horizon_features.loc[
+            (self.horizon_features["product_id"] == product_id)
+            & (self.horizon_features["stay_week"] == selected_week)
+        ]
+        if selected.empty:
+            raise ValueError("driver_week must be a travel week in the forecast horizon")
+        cache_key = f"item:{product_id}:{selected_week.date()}"
+        if cache_key in self._read_cache:
+            return self._read_cache[cache_key]
+        history = (
+            self.history_frame.loc[self.history_frame["product_id"] == product_id]
+            .sort_values("stay_week")
+            .tail(104)
+        )
+        history = history[
+            ["stay_week", "final_bookings", "target_unconstrained", "sold_out"]
+        ].rename(columns={"final_bookings": "bookings", "target_unconstrained": "unconstrained"})
+        history["sold_out"] = history["sold_out"].astype(bool)
+        start = history["stay_week"].min() if not history.empty else forecast["stay_week"].min()
+        events = self._events(
+            str(product["destination_id"]),
+            start,
+            forecast["stay_week"].max() + pd.Timedelta(days=6),
+        )
+        drivers: list[dict[str, object]] = []
+        if isinstance(self.forecaster, LightGBMQuantileForecaster):
+            explainer = self._explainers.get("q50")
+            if explainer is None:
+                explainer = tree_explainer(self.forecaster)
+                self._explainers["q50"] = explainer
+            explanations = explain_predictions(self.forecaster, selected, explainer=explainer)
+            drivers = [asdict(driver) for driver in explanations.iloc[0]["drivers"]]
+        result: dict[str, object] = {
+            "product": product,
+            "history": history.to_dict("records"),
+            "forecast": forecast[["stay_week", *QUANTILE_COLUMNS]].to_dict("records"),
+            "events": events[["name", "kind", "start_date", "end_date", "intensity"]].to_dict(
+                "records"
+            ),
+            "driver_week": selected_week.date(),
+            "drivers": drivers,
+            "model": self.model_info(),
+        }
+        self._read_cache[cache_key] = result
+        return result
+
+    def model_metrics(self) -> dict[str, object]:
+        """Read persisted training-time evaluation without accessing hidden dataset tables.
+
+        Missing evaluation is an actionable error, never fabricated accuracy. Model
+        bundles must contain numeric unconstraining metrics from explicit evaluation.
+        """
+        version = self.model_info()["version"]
+        cache_key = f"metrics:{version}"
+        if cache_key in self._read_cache:
+            return self._read_cache[cache_key]
+        path = self.store.path / "models" / version / "backtest.json"
+        if not path.is_file():
+            raise ValueError(
+                "Train and evaluate a registered model before requesting model metrics"
+            )
+        report = cast(dict[str, object], json.loads(path.read_text(encoding="utf-8")))
+        required = ("unconstraining_recovery", "unconstraining_wape", "raw_bookings_wape")
+        if any(not isinstance(report.get(key), (int, float)) for key in required):
+            raise ValueError(
+                "Model bundle lacks unconstraining evaluation; evaluate and save it before serving metrics"
+            )
+        report["model"] = self.model_info()
+        self._read_cache[cache_key] = report
+        return report
 
     def opportunities(
         self,

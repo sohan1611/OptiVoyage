@@ -1,6 +1,7 @@
 """Human-readable first-order approximations to median demand tree contributions."""
 
 from dataclasses import dataclass
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -59,7 +60,16 @@ class DemandDriver:
     contribution: float
 
 
-def explain_predictions(model: LightGBMQuantileForecaster, frame: pd.DataFrame) -> pd.DataFrame:
+def tree_explainer(model: LightGBMQuantileForecaster) -> Any:
+    """Build the SHAP TreeExplainer for the q50 model; callers serving many requests cache it."""
+    if "q50" not in model.models:
+        raise ValueError("Fit the median quantile model before requesting explanations")
+    return shap.TreeExplainer(model.models["q50"])
+
+
+def explain_predictions(
+    model: LightGBMQuantileForecaster, frame: pd.DataFrame, *, explainer: Any | None = None
+) -> pd.DataFrame:
     """Return five drivers per row using TreeExplainer on the log1p q50 tree model.
 
     Each log-space SHAP value is multiplied by the predicted original-scale q50
@@ -74,8 +84,8 @@ def explain_predictions(model: LightGBMQuantileForecaster, frame: pd.DataFrame) 
     if frame.empty:
         result["drivers"] = pd.Series(dtype=object)
         return result
-    explainer = shap.TreeExplainer(model.models["q50"])
-    values = np.asarray(explainer.shap_values(matrix), dtype=np.float64)
+    tree = explainer if explainer is not None else tree_explainer(model)
+    values = np.asarray(tree.shap_values(matrix), dtype=np.float64)
     top = np.argsort(-np.abs(values), axis=1, kind="stable")[:, :5]
     median = predicted["q50"].to_numpy(float)
     result["drivers"] = [

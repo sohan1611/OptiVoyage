@@ -276,7 +276,7 @@
     "/api/v1/plans": {
       "post": {
         "summary": "Create Plan",
-        "description": "Build and retain a fast plan; exact risk optimization is reserved for a later release.",
+        "description": "Build and persist a fast plan, its ordered lines and an audit entry.",
         "operationId": "createPlan",
         "requestBody": {
           "content": {
@@ -451,7 +451,7 @@
     "/api/v1/plans/{plan_id}": {
       "get": {
         "summary": "Get Plan",
-        "description": "Return a retained plan and refresh its cache recency.",
+        "description": "Read a durable plan through the bounded response cache.",
         "operationId": "getPlan",
         "parameters": [
           {
@@ -555,6 +555,381 @@
           }
         }
       }
+    },
+    "/api/v1/forecasts/heatmap": {
+      "get": {
+        "summary": "Heatmap",
+        "description": "Return a cached destination-week grid with approximate summed tail bounds.",
+        "operationId": "getDemandHeatmap",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DemandHeatmap"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/forecasts/items/{product_id}": {
+      "get": {
+        "summary": "Item Forecast",
+        "description": "Return observed history and the selected horizon week's local model explanation.",
+        "operationId": "getItemForecast",
+        "parameters": [
+          {
+            "name": "product_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Product Id"
+            }
+          },
+          {
+            "name": "driver_week",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Driver Week"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ItemForecast"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "description": "Problem payload with INR monetary values and ISO dates.",
+                  "properties": {
+                    "type": {
+                      "title": "Type",
+                      "type": "string"
+                    },
+                    "title": {
+                      "title": "Title",
+                      "type": "string"
+                    },
+                    "status": {
+                      "title": "Status",
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "title": "Detail"
+                    },
+                    "instance": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "title": "Instance"
+                    },
+                    "errors": {
+                      "anyOf": [
+                        {
+                          "items": {
+                            "additionalProperties": true,
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "title": "Errors"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status"
+                  ],
+                  "title": "Problem",
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "description": "Problem payload with INR monetary values and ISO dates.",
+                  "properties": {
+                    "type": {
+                      "title": "Type",
+                      "type": "string"
+                    },
+                    "title": {
+                      "title": "Title",
+                      "type": "string"
+                    },
+                    "status": {
+                      "title": "Status",
+                      "type": "integer"
+                    },
+                    "detail": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "title": "Detail"
+                    },
+                    "instance": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "title": "Instance"
+                    },
+                    "errors": {
+                      "anyOf": [
+                        {
+                          "items": {
+                            "additionalProperties": true,
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "title": "Errors"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status"
+                  ],
+                  "title": "Problem",
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/opportunities": {
+      "get": {
+        "summary": "Opportunities",
+        "description": "Page ranked open offers using the engine's shared economics and reasons.",
+        "operationId": "listOpportunities",
+        "parameters": [
+          {
+            "name": "destination_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Destination Id"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/ProductKind"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Kind"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 500,
+              "minimum": 1,
+              "default": 100,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpportunityPage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/models/metrics": {
+      "get": {
+        "summary": "Model Metrics",
+        "description": "Serve evaluated bundle metrics without opening hidden data or recomputing backtests.",
+        "operationId": "getModelMetrics",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelMetrics"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "title": "Type"
+                    },
+                    "title": {
+                      "type": "string",
+                      "title": "Title"
+                    },
+                    "status": {
+                      "type": "integer",
+                      "title": "Status"
+                    },
+                    "detail": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "title": "Detail"
+                    },
+                    "instance": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "title": "Instance"
+                    },
+                    "errors": {
+                      "anyOf": [
+                        {
+                          "items": {
+                            "additionalProperties": true,
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "title": "Errors"
+                    }
+                  },
+                  "type": "object",
+                  "required": [
+                    "type",
+                    "title",
+                    "status"
+                  ],
+                  "title": "Problem",
+                  "description": "Problem payload with INR monetary values and ISO dates."
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -592,6 +967,61 @@
         ],
         "title": "AllocationSlice",
         "description": "AllocationSlice payload with INR monetary values and ISO dates."
+      },
+      "CalendarMarker": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "start_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Start Date"
+          },
+          "end_date": {
+            "type": "string",
+            "format": "date",
+            "title": "End Date"
+          },
+          "intensity": {
+            "type": "number",
+            "title": "Intensity"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "kind",
+          "start_date",
+          "end_date",
+          "intensity"
+        ],
+        "title": "CalendarMarker",
+        "description": "Applicable public calendar event with inclusive dates."
+      },
+      "CalibrationPoint": {
+        "properties": {
+          "nominal": {
+            "type": "number",
+            "title": "Nominal"
+          },
+          "empirical": {
+            "type": "number",
+            "title": "Empirical"
+          }
+        },
+        "type": "object",
+        "required": [
+          "nominal",
+          "empirical"
+        ],
+        "title": "CalibrationPoint",
+        "description": "Nominal quantile probability and observed cumulative frequency."
       },
       "CatalogCounts": {
         "properties": {
@@ -681,6 +1111,40 @@
         "title": "DatasetInfo",
         "description": "DatasetInfo payload with INR monetary values and ISO dates."
       },
+      "DemandHeatmap": {
+        "properties": {
+          "weeks": {
+            "items": {
+              "type": "string",
+              "format": "date"
+            },
+            "type": "array",
+            "title": "Weeks"
+          },
+          "destinations": {
+            "items": {
+              "$ref": "#/components/schemas/Destination"
+            },
+            "type": "array",
+            "title": "Destinations"
+          },
+          "cells": {
+            "items": {
+              "$ref": "#/components/schemas/HeatmapCell"
+            },
+            "type": "array",
+            "title": "Cells"
+          }
+        },
+        "type": "object",
+        "required": [
+          "weeks",
+          "destinations",
+          "cells"
+        ],
+        "title": "DemandHeatmap",
+        "description": "Complete destination by horizon-week demand grid."
+      },
       "Destination": {
         "properties": {
           "destination_id": {
@@ -762,6 +1226,80 @@
         "title": "DestinationList",
         "description": "DestinationList payload with INR monetary values and ISO dates."
       },
+      "Driver": {
+        "properties": {
+          "feature": {
+            "type": "string",
+            "title": "Feature"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "contribution": {
+            "type": "number",
+            "title": "Contribution"
+          }
+        },
+        "type": "object",
+        "required": [
+          "feature",
+          "label",
+          "contribution"
+        ],
+        "title": "Driver",
+        "description": "Local median tree contribution approximated in demand units."
+      },
+      "ForecastPoint": {
+        "properties": {
+          "stay_week": {
+            "type": "string",
+            "format": "date",
+            "title": "Stay Week"
+          },
+          "q05": {
+            "type": "number",
+            "title": "Q05"
+          },
+          "q10": {
+            "type": "number",
+            "title": "Q10"
+          },
+          "q25": {
+            "type": "number",
+            "title": "Q25"
+          },
+          "q50": {
+            "type": "number",
+            "title": "Q50"
+          },
+          "q75": {
+            "type": "number",
+            "title": "Q75"
+          },
+          "q90": {
+            "type": "number",
+            "title": "Q90"
+          },
+          "q95": {
+            "type": "number",
+            "title": "Q95"
+          }
+        },
+        "type": "object",
+        "required": [
+          "stay_week",
+          "q05",
+          "q10",
+          "q25",
+          "q50",
+          "q75",
+          "q90",
+          "q95"
+        ],
+        "title": "ForecastPoint",
+        "description": "Seven ordered demand quantiles for one future travel week."
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -803,6 +1341,150 @@
         ],
         "title": "HealthResponse",
         "description": "HealthResponse payload with INR monetary values and ISO dates."
+      },
+      "HeatmapCell": {
+        "properties": {
+          "destination_id": {
+            "type": "string",
+            "title": "Destination Id"
+          },
+          "week": {
+            "type": "string",
+            "format": "date",
+            "title": "Week"
+          },
+          "p10": {
+            "type": "number",
+            "title": "P10"
+          },
+          "p50": {
+            "type": "number",
+            "title": "P50"
+          },
+          "p90": {
+            "type": "number",
+            "title": "P90"
+          },
+          "yoy_lift": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Yoy Lift"
+          },
+          "event": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event"
+          }
+        },
+        "type": "object",
+        "required": [
+          "destination_id",
+          "week",
+          "p10",
+          "p50",
+          "p90",
+          "yoy_lift",
+          "event"
+        ],
+        "title": "HeatmapCell",
+        "description": "Destination-week demand units; tail sums approximate aggregate uncertainty."
+      },
+      "HistoryPoint": {
+        "properties": {
+          "stay_week": {
+            "type": "string",
+            "format": "date",
+            "title": "Stay Week"
+          },
+          "bookings": {
+            "type": "number",
+            "title": "Bookings"
+          },
+          "unconstrained": {
+            "type": "number",
+            "title": "Unconstrained"
+          },
+          "sold_out": {
+            "type": "boolean",
+            "title": "Sold Out"
+          }
+        },
+        "type": "object",
+        "required": [
+          "stay_week",
+          "bookings",
+          "unconstrained",
+          "sold_out"
+        ],
+        "title": "HistoryPoint",
+        "description": "Completed weekly observed and reconstructed demand in units."
+      },
+      "ItemForecast": {
+        "properties": {
+          "product": {
+            "$ref": "#/components/schemas/Product"
+          },
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/HistoryPoint"
+            },
+            "type": "array",
+            "title": "History"
+          },
+          "forecast": {
+            "items": {
+              "$ref": "#/components/schemas/ForecastPoint"
+            },
+            "type": "array",
+            "title": "Forecast"
+          },
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/CalendarMarker"
+            },
+            "type": "array",
+            "title": "Events"
+          },
+          "driver_week": {
+            "type": "string",
+            "format": "date",
+            "title": "Driver Week"
+          },
+          "drivers": {
+            "items": {
+              "$ref": "#/components/schemas/Driver"
+            },
+            "type": "array",
+            "title": "Drivers"
+          },
+          "model": {
+            "$ref": "#/components/schemas/ModelInfo"
+          }
+        },
+        "type": "object",
+        "required": [
+          "product",
+          "history",
+          "forecast",
+          "events",
+          "driver_week",
+          "drivers",
+          "model"
+        ],
+        "title": "ItemForecast",
+        "description": "Product history, future uncertainty and drivers for a selected travel week."
       },
       "JobAccepted": {
         "properties": {
@@ -862,6 +1544,239 @@
         ],
         "title": "MetaResponse",
         "description": "MetaResponse payload with INR monetary values and ISO dates."
+      },
+      "ModelInfo": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "version": {
+            "type": "string",
+            "title": "Version"
+          },
+          "trained_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Trained At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "version",
+          "trained_at"
+        ],
+        "title": "ModelInfo",
+        "description": "Identity and training timestamp of the active forecast model."
+      },
+      "ModelMetrics": {
+        "properties": {
+          "model": {
+            "$ref": "#/components/schemas/ModelInfo"
+          },
+          "wape": {
+            "type": "number",
+            "title": "Wape"
+          },
+          "pinball": {
+            "type": "number",
+            "title": "Pinball"
+          },
+          "coverage_p10_p90": {
+            "type": "number",
+            "title": "Coverage P10 P90"
+          },
+          "bias": {
+            "type": "number",
+            "title": "Bias"
+          },
+          "baseline_wape_seasonal_naive": {
+            "type": "number",
+            "title": "Baseline Wape Seasonal Naive"
+          },
+          "baseline_wape_moving_average": {
+            "type": "number",
+            "title": "Baseline Wape Moving Average"
+          },
+          "by_lead": {
+            "items": {
+              "$ref": "#/components/schemas/SegmentMetric"
+            },
+            "type": "array",
+            "title": "By Lead"
+          },
+          "by_dest_type": {
+            "items": {
+              "$ref": "#/components/schemas/SegmentMetric"
+            },
+            "type": "array",
+            "title": "By Dest Type"
+          },
+          "calibration": {
+            "items": {
+              "$ref": "#/components/schemas/CalibrationPoint"
+            },
+            "type": "array",
+            "title": "Calibration"
+          },
+          "unconstraining_recovery": {
+            "type": "number",
+            "title": "Unconstraining Recovery"
+          },
+          "unconstraining_wape": {
+            "type": "number",
+            "title": "Unconstraining Wape"
+          },
+          "raw_bookings_wape": {
+            "type": "number",
+            "title": "Raw Bookings Wape"
+          }
+        },
+        "type": "object",
+        "required": [
+          "model",
+          "wape",
+          "pinball",
+          "coverage_p10_p90",
+          "bias",
+          "baseline_wape_seasonal_naive",
+          "baseline_wape_moving_average",
+          "by_lead",
+          "by_dest_type",
+          "calibration",
+          "unconstraining_recovery",
+          "unconstraining_wape",
+          "raw_bookings_wape"
+        ],
+        "title": "ModelMetrics",
+        "description": "Persisted rolling-origin forecast accuracy and evaluated demand recovery ratios."
+      },
+      "Opportunity": {
+        "properties": {
+          "item_id": {
+            "type": "string",
+            "title": "Item Id"
+          },
+          "product_id": {
+            "type": "string",
+            "title": "Product Id"
+          },
+          "product_name": {
+            "type": "string",
+            "title": "Product Name"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ProductKind"
+          },
+          "destination_id": {
+            "type": "string",
+            "title": "Destination Id"
+          },
+          "destination_name": {
+            "type": "string",
+            "title": "Destination Name"
+          },
+          "travel_week": {
+            "type": "string",
+            "format": "date",
+            "title": "Travel Week"
+          },
+          "score": {
+            "type": "number",
+            "title": "Score"
+          },
+          "demand_p50": {
+            "type": "number",
+            "title": "Demand P50"
+          },
+          "demand_gap": {
+            "type": "number",
+            "title": "Demand Gap"
+          },
+          "unit_cost": {
+            "type": "number",
+            "title": "Unit Cost"
+          },
+          "market_rate": {
+            "type": "number",
+            "title": "Market Rate"
+          },
+          "rate_discount": {
+            "type": "number",
+            "title": "Rate Discount"
+          },
+          "margin": {
+            "type": "number",
+            "title": "Margin"
+          },
+          "sell_through_probability": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Sell Through Probability"
+          },
+          "reasons": {
+            "items": {
+              "$ref": "#/components/schemas/ReasonCode"
+            },
+            "type": "array",
+            "title": "Reasons"
+          }
+        },
+        "type": "object",
+        "required": [
+          "item_id",
+          "product_id",
+          "product_name",
+          "kind",
+          "destination_id",
+          "destination_name",
+          "travel_week",
+          "score",
+          "demand_p50",
+          "demand_gap",
+          "unit_cost",
+          "market_rate",
+          "rate_discount",
+          "margin",
+          "sell_through_probability",
+          "reasons"
+        ],
+        "title": "Opportunity",
+        "description": "Ranked open offer with INR economics, demand gap and deterministic reasons."
+      },
+      "OpportunityPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Opportunity"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "limit": {
+            "type": "integer",
+            "title": "Limit"
+          },
+          "offset": {
+            "type": "integer",
+            "title": "Offset"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "total",
+          "limit",
+          "offset"
+        ],
+        "title": "OpportunityPage",
+        "description": "Filtered opportunities with total count before pagination."
       },
       "PlanAllocation": {
         "properties": {
@@ -1477,6 +2392,35 @@
         ],
         "title": "ReasonCode",
         "description": "ReasonCode payload with INR monetary values and ISO dates."
+      },
+      "SegmentMetric": {
+        "properties": {
+          "segment": {
+            "type": "string",
+            "title": "Segment"
+          },
+          "wape": {
+            "type": "number",
+            "title": "Wape"
+          },
+          "coverage_p10_p90": {
+            "type": "number",
+            "title": "Coverage P10 P90"
+          },
+          "rows": {
+            "type": "integer",
+            "title": "Rows"
+          }
+        },
+        "type": "object",
+        "required": [
+          "segment",
+          "wape",
+          "coverage_p10_p90",
+          "rows"
+        ],
+        "title": "SegmentMetric",
+        "description": "Backtest error and interval coverage for one lead or destination type."
       },
       "ValidationError": {
         "properties": {

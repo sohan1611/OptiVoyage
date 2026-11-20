@@ -1,0 +1,9 @@
+name: full
+seed: 7
+history_start: 2023-01-02
+as_of: 2026-11-20
+horizon_end: 2027-03-29
+destinations: all
+hotels_per_destination: 6
+room_types: [standard, deluxe]
+max_routes_per_destination: 3

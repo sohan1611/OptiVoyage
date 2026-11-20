@@ -1,0 +1,9 @@
+name: tiny
+seed: 7
+history_start: 2025-01-06
+as_of: 2026-11-20
+horizon_end: 2027-03-29
+destinations: [goa, jaipur, manali, dubai, bangkok]
+hotels_per_destination: 2
+room_types: [standard]
+max_routes_per_destination: 1

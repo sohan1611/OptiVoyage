@@ -1,3 +1,1 @@
-"""Market Twin simulation of demand, supply, and inventory outcomes.
-
-This package owns this stage of the inventory decision workflow."""
+"""Market Twin dimensions: curated catalog, simulation calendar and seasonal profiles."""

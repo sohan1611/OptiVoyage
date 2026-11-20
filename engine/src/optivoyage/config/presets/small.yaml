@@ -1,0 +1,9 @@
+name: small
+seed: 7
+history_start: 2024-01-01
+as_of: 2026-11-20
+horizon_end: 2027-03-29
+destinations: [goa, jaipur, udaipur, manali, kochi, port_blair, mumbai, dubai, singapore, bangkok, bali, maldives]
+hotels_per_destination: 4
+room_types: [standard, deluxe]
+max_routes_per_destination: 2

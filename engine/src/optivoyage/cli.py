@@ -40,3 +40,23 @@ def doctor() -> None:
         else:
             table.add_row(name, "available")
     Console().print(table)
+
+
+@app.command()
+def catalog(
+    preset: str = typer.Option("tiny", help="Simulation preset: tiny, small or full."),
+) -> None:
+    """Print validated destination, supplier, product and event counts plus the config hash."""
+    from optivoyage.config import config_hash, load_preset
+    from optivoyage.twin.catalog import build_catalog
+
+    try:
+        config = load_preset(preset)
+    except ValueError as exc:
+        raise typer.BadParameter(str(exc), param_hint="--preset") from exc
+    inventory = build_catalog(config)
+    table = Table("Metric", "Value", title=f"OptiVoyage catalog — {config.name}")
+    for name, count in inventory.summary().items():
+        table.add_row(name.replace("_", " ").title(), str(count))
+    table.add_row("Config hash", config_hash(config))
+    Console().print(table)

@@ -1,3 +1,5 @@
-"""Candidate inventory opportunities and opportunity scoring.
+"""Candidate inventory opportunities and opportunity scoring."""
 
-This package owns this stage of the inventory decision workflow."""
+from optivoyage.opportunity.scorer import Opportunity, OpportunityPage, score_items, screen
+
+__all__ = ["Opportunity", "OpportunityPage", "score_items", "screen"]

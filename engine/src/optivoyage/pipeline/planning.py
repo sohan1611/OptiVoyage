@@ -14,6 +14,7 @@ from optivoyage.demand.baseline import QUANTILE_COLUMNS, Forecaster, SeasonalNai
 from optivoyage.demand.registry import load_latest, train_and_save
 from optivoyage.domain.time import week_start, weeks_between
 from optivoyage.features.modeling import FeatureTable, build_modeling_table
+from optivoyage.opportunity.scorer import OpportunityPage, score_items
 from optivoyage.optimize.distributions import QuantileDistributions
 from optivoyage.optimize.economics import build_economics
 from optivoyage.optimize.greedy import allocate_greedy
@@ -234,6 +235,30 @@ class PlanningContext:
             store.table("products"),
             store.table("suppliers"),
             reasons,
+        )
+
+    def opportunities(
+        self,
+        destination_id: str | None = None,
+        kind: str | None = None,
+        limit: int = 100,
+        offset: int = 0,
+    ) -> OpportunityPage:
+        """Rank cached planner candidates by score; filter before counting and pagination."""
+        if limit < 0 or offset < 0:
+            raise ValueError("limit and offset must be nonnegative")
+        records = score_items(self.items, distributions=self.distributions, reasons=self.reasons)
+        filtered = sorted(
+            (
+                item
+                for item in records
+                if (destination_id is None or item.destination_id == destination_id)
+                and (kind is None or item.kind == kind)
+            ),
+            key=lambda item: (-item.score, item.item_id),
+        )
+        return OpportunityPage(
+            tuple(filtered[offset : offset + limit]), len(filtered), limit, offset
         )
 
     def make_plan(self, request: PlanParameters) -> PlanResult:

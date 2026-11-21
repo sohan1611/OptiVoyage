@@ -27,12 +27,13 @@ class BookingStreams:
 
 @dataclass(frozen=True, slots=True)
 class BookingResult:
-    """Dense lead facts, sparse cancellations, unconstrained units and offer-lead quotes."""
+    """Lead facts, unconstrained units, and offer-lead quotes with opening booking pressure."""
 
     tables: dict[str, pd.DataFrame]
     true_demand: IntArray
     expected_demand: FloatArray
     offer_quotes: dict[int, FloatArray]
+    offer_pressure: dict[int, FloatArray]
 
 
 def booking_step(
@@ -92,13 +93,26 @@ def simulate_bookings(
     base_rates = products["base_rate"].to_numpy(dtype=np.float64)
     conv_ref = parameters["conv_ref"].to_numpy(dtype=np.float64)[:, None]
     offer_quotes: dict[int, FloatArray] = {}
+    offer_pressure: dict[int, FloatArray] = {}
+    booked_share = np.zeros(shape, dtype=np.float64)
     for lead in range(dynamics.max_lead_weeks, -1, -1):
+        # A full-occupancy prior prevents sparse early exposure from implying distress.
+        # Only opening on-books and the elapsed booking profile inform this lead.
+        expected_on_books = availability * booked_share + dynamics.booking_pressure_prior_units
+        pressure = np.divide(
+            net + dynamics.booking_pressure_prior_units,
+            expected_on_books,
+            out=np.ones(shape, dtype=np.float64),
+            where=expected_on_books > 0.01,
+        )
         fx = quote_fx[:, np.arange(len(weeks)) + dynamics.max_lead_weeks - lead]
-        rates = market_rates(base_rates, surface, lead, fx, dynamics, streams.rates)
+        rates = market_rates(base_rates, surface, lead, fx, dynamics, streams.rates, pressure)
         if lead in dynamics.offer_leads:
             offer_quotes[lead] = rates
+            offer_pressure[lead] = pressure
         prices, conversion = selling_prices(rates, parameters, streams.selling)
-        mass = surface.intensity * lead_probability(surface, lead, dynamics)
+        probability = lead_probability(surface, lead, dynamics)
+        mass = surface.intensity * probability
         searches = np.asarray(streams.searches.poisson(mass / conv_ref), dtype=np.int64)
         accepted, cancelled, sold_out, potential, net = booking_step(
             searches,
@@ -110,6 +124,8 @@ def simulate_bookings(
             streams.bookings,
             streams.cancellations,
         )
+        hazard = dynamics.cancel_weekly_hazard * (2 if lead <= 1 else 1)
+        booked_share = (booked_share + probability) * (1 - hazard)
         true_demand += potential
         # E[true_demand] given the simulated prices, before capacity limits.
         expected_demand += mass * conversion / conv_ref
@@ -162,4 +178,5 @@ def simulate_bookings(
         true_demand,
         expected_demand,
         offer_quotes,
+        offer_pressure,
     )

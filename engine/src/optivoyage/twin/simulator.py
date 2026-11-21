@@ -37,7 +37,7 @@ class TwinOutput:
     hidden: dict[str, pd.DataFrame]
 
     def summary(self) -> dict[str, float]:
-        """Return table row counts, observed funnel/cancellation fractions and matched rate premium."""
+        """Return row counts, observed funnel/rate diagnostics and hidden unit-capacity ratios."""
         counts = {name: float(len(frame)) for name, frame in (self.observed | self.hidden).items()}
         searches, bookings = self.observed["searches"], self.observed["bookings"]
         total_searches, total_bookings = (
@@ -53,6 +53,13 @@ class TwinOutput:
         late = rates.loc[lead <= 1].groupby(keys, sort=False)["market_rate"].mean()
         early = rates.loc[lead >= 12].groupby(keys, sort=False)["market_rate"].mean()
         premium = (late / early - 1).dropna()
+        final = rates.loc[lead == 0].set_index(keys)["market_rate"]
+        eight_week = rates.loc[lead == 8].set_index(keys)["market_rate"].reindex(final.index)
+        matched = eight_week.notna()
+        capacity = self.hidden["ground_truth_demand"].merge(
+            self.hidden["availability"], on=keys, validate="one_to_one"
+        )
+        demand_ratio = capacity["expected_demand"] / capacity["available_units"].replace(0, np.nan)
         return counts | {
             "look_to_book": total_bookings / total_searches if total_searches else 0.0,
             "sell_out_share": float((sold_out > 0).mean()) if len(sold_out) else 0.0,
@@ -62,6 +69,12 @@ class TwinOutput:
                 else 0.0
             ),
             "mean_last_minute_premium": float(premium.mean()) if len(premium) else 0.0,
+            "final_rate_below_8_week_share": (
+                float((final[matched] < eight_week[matched]).mean()) if matched.any() else 0.0
+            ),
+            "expected_demand_to_availability_median": float(demand_ratio.median()),
+            "expected_demand_to_availability_p10": float(demand_ratio.quantile(0.1)),
+            "expected_demand_to_availability_p90": float(demand_ratio.quantile(0.9)),
         }
 
 
@@ -133,7 +146,7 @@ def simulate(config: SimulationConfig, catalog: Catalog | None = None) -> TwinOu
     facts = activity.tables
     facts["fx_rates"] = fx
     facts["allotment_offers"] = allotment_offers(
-        inventory, weeks, surface, activity.offer_quotes, offer_rng
+        inventory, weeks, surface, activity.offer_quotes, offer_rng, activity.offer_pressure
     )
     facts["trend_index"] = trend_index(inventory, weeks, surface.expected, trend_rng)
     item_keys = {

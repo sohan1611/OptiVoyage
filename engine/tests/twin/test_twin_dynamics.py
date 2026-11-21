@@ -11,9 +11,10 @@ from pydantic import ValidationError
 from optivoyage.config import DynamicsConfig
 from optivoyage.contracts import validate
 from optivoyage.domain.time import weeks_between
-from optivoyage.twin.booking import booking_step
+from optivoyage.twin.booking import BookingStreams, booking_step, simulate_bookings
 from optivoyage.twin.catalog import Catalog
 from optivoyage.twin.demand import (
+    DemandSurface,
     build_demand,
     event_pressure,
     generate_shocks,
@@ -21,9 +22,9 @@ from optivoyage.twin.demand import (
     product_parameters,
 )
 from optivoyage.twin.fx import generate_fx
-from optivoyage.twin.rates import selling_prices
+from optivoyage.twin.rates import allotment_offers, market_rates, selling_prices
 from optivoyage.twin.signals import trend_index
-from optivoyage.utils.rng import make_rng
+from optivoyage.utils.rng import make_rng, spawn
 
 
 def test_lead_profile_parameters_and_gamma_mixture(tiny_catalog: Catalog) -> None:
@@ -209,11 +210,180 @@ def test_trend_leads_lambda_and_clamps_last_week(tiny_catalog: Catalog) -> None:
         {"offer_leads": (27,)},
         {"negative_shock_multiplier": (0.8, 0.4)},
         {"price_elasticity": 0},
+        {"distressed_discount": 1},
+        {"distressed_tau_weeks": 0},
+        {"booking_pressure_soft": 1.1},
+        {"booking_pressure_firm": 0},
+        {"booking_pressure_prior_units": -1},
+        {"late_offer_max_lead": -1},
+        {"late_offer_probability_soft": 0.05},
+        {"late_offer_probability_firm": 1.1},
+        {"late_offer_share": 0},
+        {"late_offer_discount_extra": 0.8},
+        {"offer_soft_discount_extra": -0.1},
+        {"allotment_discount_cap": 0},
+        {"allotment_discount_cap": 1.0},
+        {"allotment_discount_floor": 0},
+        {"allotment_discount_floor": 0.11},
     ],
 )
 def test_invalid_dynamics(change: dict[str, object]) -> None:
     with pytest.raises(ValidationError):
         DynamicsConfig.model_validate(change)
+
+
+def test_short_lead_quotes_follow_opening_booking_pressure() -> None:
+    dynamics = DynamicsConfig(rate_noise_sigma=0.0)
+    ones = np.ones((1, 3))
+    surface = DemandSurface(ones, ones, ones, ones, ones, ones)
+    pressure = np.array([[0.3, 0.85, 1.3]])
+    early = market_rates(np.array([10_000.0]), surface, 8, ones, dynamics, make_rng(7), pressure)
+    final = market_rates(np.array([10_000.0]), surface, 0, ones, dynamics, make_rng(7), pressure)
+    assert final[0, 0] == 8000
+    assert final[0, 2] == 12200
+    assert np.all(np.diff(final[0]) > 0)
+    assert final[0, 0] < early[0, 0]
+    assert final[0, 2] > early[0, 2]
+
+
+def test_quotes_and_offers_do_not_read_future_intensity(tiny_catalog: Catalog) -> None:
+    weeks = weeks_between("2025-01-06", "2025-01-27")
+    parameters = product_parameters(tiny_catalog, make_rng(1))
+    shocks = generate_shocks(tiny_catalog.config, tiny_catalog.destinations, weeks, make_rng(2))
+    surface = build_demand(tiny_catalog, weeks, parameters, shocks, make_rng(3))
+    changed = replace(surface, intensity=surface.intensity * 100, expected=surface.expected * 100)
+    availability = np.broadcast_to(
+        tiny_catalog.products["capacity"].to_numpy(dtype=np.int64)[:, None], surface.expected.shape
+    ).copy()
+    fx = np.ones((len(parameters), len(weeks) + tiny_catalog.config.dynamics.max_lead_weeks))
+
+    def run(demand: DemandSurface) -> pd.DataFrame:
+        activity = simulate_bookings(
+            tiny_catalog,
+            weeks,
+            demand,
+            parameters,
+            availability,
+            fx,
+            BookingStreams(*spawn(make_rng(4), 5)),
+        )
+        return activity.tables["rate_quotes"]
+
+    quotes = run(surface)
+    changed_quotes = run(changed)
+    # Before any bookings, both paths must quote identically.
+    first = weeks[0] - pd.Timedelta(weeks=tiny_catalog.config.dynamics.max_lead_weeks)
+    assert quotes.loc[quotes["quote_week"] == first].equals(
+        changed_quotes.loc[changed_quotes["quote_week"] == first]
+    )
+    assert not quotes.equals(changed_quotes)
+    # Direct offer generation must depend on the supplied opening pressure only.
+    shape = surface.expected.shape
+    pressure = {lead: np.ones(shape) for lead in tiny_catalog.config.dynamics.offer_leads}
+    rates = {lead: np.full(shape, 10_000.0) for lead in tiny_catalog.config.dynamics.offer_leads}
+    base = tiny_catalog.products["base_rate"].to_numpy(dtype=np.float64)
+    np.testing.assert_array_equal(
+        market_rates(
+            base,
+            surface,
+            0,
+            np.ones(shape),
+            tiny_catalog.config.dynamics,
+            make_rng(5),
+            np.ones(shape),
+        ),
+        market_rates(
+            base,
+            changed,
+            0,
+            np.ones(shape),
+            tiny_catalog.config.dynamics,
+            make_rng(5),
+            np.ones(shape),
+        ),
+    )
+    assert allotment_offers(tiny_catalog, weeks, surface, rates, make_rng(6), pressure).equals(
+        allotment_offers(tiny_catalog, weeks, changed, rates, make_rng(6), pressure)
+    )
+
+
+def test_late_offers_are_more_likely_and_deeper_when_soft(tiny_catalog: Catalog) -> None:
+    weeks = weeks_between("2025-01-06", "2026-12-28")
+    shape = (len(tiny_catalog.products), len(weeks))
+    ones = np.ones(shape)
+    surface = DemandSurface(ones, ones, ones, ones, ones, ones)
+    leads = tiny_catalog.config.dynamics.offer_leads
+    quotes = {lead: np.full(shape, 10_000.0) for lead in leads}
+    soft = allotment_offers(
+        tiny_catalog, weeks, surface, quotes, make_rng(7), dict.fromkeys(leads, ones * 0.3)
+    )
+    firm = allotment_offers(
+        tiny_catalog, weeks, surface, quotes, make_rng(7), dict.fromkeys(leads, ones * 1.3)
+    )
+    soft_leads = (soft["travel_week"] - soft["offer_week"]).dt.days // 7
+    firm_leads = (firm["travel_week"] - firm["offer_week"]).dt.days // 7
+    soft_late = soft.loc[soft_leads <= tiny_catalog.config.dynamics.late_offer_max_lead]
+    firm_late = firm.loc[firm_leads <= tiny_catalog.config.dynamics.late_offer_max_lead]
+    assert len(soft_late) > 3 * len(firm_late) > 0
+    matched = soft_late.merge(firm_late, on="offer_id", suffixes=("_soft", "_firm"))
+    assert len(matched) == len(firm_late)
+    assert (matched["unit_cost_soft"] < matched["unit_cost_firm"]).all()
+    terms = soft.merge(tiny_catalog.products, on="product_id")
+    assert (terms["available_units"] <= terms["capacity"]).all()
+    early = soft.loc[soft_leads > tiny_catalog.config.dynamics.late_offer_max_lead]
+    paired = soft_late.merge(
+        early.drop_duplicates(["product_id", "travel_week"]),
+        on=["product_id", "travel_week"],
+        suffixes=("_late", "_early"),
+    )
+    assert not paired.empty
+    assert (paired["available_units_late"] <= paired["available_units_early"]).all()
+
+
+def test_pressure_prior_stabilizes_sparse_exposure_then_yields_to_bookings(
+    tiny_catalog: Catalog,
+) -> None:
+    weeks = weeks_between("2025-01-06", "2025-01-06")
+    shape = (len(tiny_catalog.products), len(weeks))
+    ones = np.ones(shape)
+    zeros = np.zeros(shape)
+    surface = DemandSurface(ones, ones, zeros, zeros, ones, ones)
+    parameters = product_parameters(tiny_catalog, make_rng(1))
+    availability = tiny_catalog.products["capacity"].to_numpy(dtype=np.int64)[:, None]
+    fx = np.ones((len(parameters), 1 + tiny_catalog.config.dynamics.max_lead_weeks))
+
+    def quotes(prior: float) -> pd.DataFrame:
+        dynamics = tiny_catalog.config.dynamics.model_copy(
+            update={"booking_pressure_prior_units": prior, "rate_noise_sigma": 0.0}
+        )
+        catalog = replace(
+            tiny_catalog, config=tiny_catalog.config.model_copy(update={"dynamics": dynamics})
+        )
+        result = simulate_bookings(
+            catalog,
+            weeks,
+            surface,
+            parameters,
+            availability,
+            fx,
+            BookingStreams(*spawn(make_rng(2), 5)),
+        )
+        assert result.tables["bookings"]["units"].sum() == 0
+        return result.tables["rate_quotes"].assign(
+            lead=lambda rows: (rows["stay_week"] - rows["quote_week"]).dt.days // 7
+        )
+
+    regularized, raw = quotes(10.0), quotes(0.0)
+    # Sparse early zero counts need more evidence before quotes signal distress.
+    assert (
+        regularized.loc[regularized["lead"] == 8, "market_rate"]
+        > raw.loc[raw["lead"] == 8, "market_rate"]
+    ).all()
+    # By travel, persistent zero pickup overwhelms the prior and both mark down.
+    np.testing.assert_array_equal(
+        regularized.loc[regularized["lead"] == 0, "market_rate"],
+        raw.loc[raw["lead"] == 0, "market_rate"],
+    )
 
 
 @pytest.mark.parametrize(

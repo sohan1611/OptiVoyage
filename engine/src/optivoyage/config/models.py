@@ -12,10 +12,12 @@ class DynamicsConfig(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     cancellation_base_rate: float = Field(default=0.15, ge=0, le=1)
-    allotment_discount_range: tuple[float, float] = (0.10, 0.30)
+    allotment_discount_range: tuple[float, float] = (0.005, 0.02)
+    allotment_discount_floor: float = Field(default=0.005, gt=0, lt=1)
+    allotment_discount_cap: float = Field(default=0.08, gt=0, lt=1)
     shock_rate_per_year: float = Field(default=1.5, ge=0)
     max_lead_weeks: int = Field(default=26, ge=0)
-    utilization_mean: float = Field(default=0.62, gt=0, le=1)
+    utilization_mean: float = Field(default=0.70, gt=0, le=1)
     utilization_sd: float = Field(default=0.08, ge=0)
     overdispersion_k: float = Field(default=8.0, gt=0)
     lead_mean_weeks_international: float = Field(default=8.0, gt=0)
@@ -24,21 +26,32 @@ class DynamicsConfig(BaseModel):
     lead_shape: float = Field(default=2.0, gt=0)
     peak_lead_stretch: float = Field(default=1.4, gt=0)
     conv_ref_range: tuple[float, float] = (0.02, 0.06)
-    price_elasticity: float = Field(default=-4.0, lt=0)
+    price_elasticity: float = Field(default=-5.0, lt=0)
     markup_range: tuple[float, float] = (1.04, 1.15)
     cancel_weekly_hazard: float = Field(default=0.0105, ge=0, le=0.5)
     season_price_exponent: float = Field(default=0.45, ge=0)
     event_price_exponent: float = Field(default=0.5, ge=0)
-    last_minute_premium: float = Field(default=0.18, ge=0)
+    last_minute_premium: float = Field(default=0.22, ge=0)
     last_minute_tau_weeks: float = Field(default=4.0, gt=0)
-    early_bird_discount: float = Field(default=0.03, ge=0, lt=1)
+    distressed_discount: float = Field(default=0.20, ge=0, lt=1)
+    distressed_tau_weeks: float = Field(default=3.0, gt=0)
+    booking_pressure_soft: float = Field(default=0.50, ge=0)
+    booking_pressure_firm: float = Field(default=0.90, gt=0)
+    booking_pressure_prior_units: float = Field(default=10.0, ge=0)
+    early_bird_discount: float = Field(default=0.0, ge=0, lt=1)
     rate_noise_sigma: float = Field(default=0.04, ge=0)
-    offer_leads: tuple[int, ...] = (20, 16, 12, 8)
+    offer_leads: tuple[int, ...] = (20, 18, 16, 14, 12, 10, 8, 6, 4, 2)
     offer_probability_peak: float = Field(default=0.7, ge=0, le=1)
     offer_probability_offpeak: float = Field(default=0.45, ge=0, le=1)
-    peak_discount_cut: float = Field(default=0.05, ge=0)
-    first_offer_share_range: tuple[float, float] = (0.3, 0.6)
-    offer_share_decay: float = Field(default=0.8, gt=0, le=1)
+    peak_discount_cut: float = Field(default=0.005, ge=0)
+    first_offer_share_range: tuple[float, float] = (0.99, 0.999)
+    offer_share_decay: float = Field(default=1.0, gt=0, le=1)
+    late_offer_max_lead: int = Field(default=6, ge=0)
+    late_offer_probability_soft: float = Field(default=0.45, ge=0, le=1)
+    late_offer_probability_firm: float = Field(default=0.10, ge=0, le=1)
+    late_offer_share: float = Field(default=0.95, gt=0, le=1)
+    offer_soft_discount_extra: float = Field(default=0.30, ge=0, lt=1)
+    late_offer_discount_extra: float = Field(default=0.08, ge=0, lt=1)
     negative_shock_share: float = Field(default=0.7, ge=0, le=1)
     shock_duration_weeks: tuple[int, int] = (2, 8)
     negative_shock_multiplier: tuple[float, float] = (0.4, 0.8)
@@ -72,6 +85,19 @@ class DynamicsConfig(BaseModel):
             lead < 0 or lead > self.max_lead_weeks for lead in self.offer_leads
         ):
             raise ValueError("offer_leads must be distinct leads in 0..max_lead_weeks")
+        if self.booking_pressure_soft >= self.booking_pressure_firm:
+            raise ValueError("booking_pressure_soft must be below booking_pressure_firm")
+        if self.late_offer_probability_soft < self.late_offer_probability_firm:
+            raise ValueError("late_offer_probability_soft must be at least the firm probability")
+        if self.allotment_discount_floor > self.allotment_discount_cap:
+            raise ValueError("allotment_discount_floor must not exceed allotment_discount_cap")
+        if (
+            max(self.allotment_discount_floor, self.allotment_discount_range[1])
+            + self.offer_soft_discount_extra
+            + self.late_offer_discount_extra
+            >= 1
+        ):
+            raise ValueError("Maximum allotment and soft/late discounts must sum to less than 1")
         return self
 
 

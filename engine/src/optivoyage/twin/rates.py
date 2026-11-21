@@ -9,6 +9,19 @@ from optivoyage.twin.catalog import Catalog
 from optivoyage.twin.demand import DemandSurface, FloatArray
 
 
+def firm_inventory_weight(pressure: FloatArray, dynamics: DynamicsConfig) -> FloatArray:
+    """Map observed on-books/profile occupancy [product, week] to weights in [0, 1]."""
+    return np.asarray(
+        np.clip(
+            (pressure - dynamics.booking_pressure_soft)
+            / (dynamics.booking_pressure_firm - dynamics.booking_pressure_soft),
+            0.0,
+            1.0,
+        ),
+        dtype=np.float64,
+    )
+
+
 def market_rates(
     base_rates: FloatArray,
     surface: DemandSurface,
@@ -16,9 +29,15 @@ def market_rates(
     fx_ratio: FloatArray,
     dynamics: DynamicsConfig,
     rng: np.random.Generator,
+    booking_pressure: FloatArray,
 ) -> FloatArray:
-    """Return INR quotes rounded to one rupee, shaped [product, stay week], for one lead."""
-    premium = 1 + dynamics.last_minute_premium * np.exp(-lead / dynamics.last_minute_tau_weeks)
+    """Return INR quotes [product, week], using opening booking pressure, never future demand."""
+    firm = firm_inventory_weight(booking_pressure, dynamics)
+    premium = (
+        1
+        + firm * dynamics.last_minute_premium * np.exp(-lead / dynamics.last_minute_tau_weeks)
+        - (1 - firm) * dynamics.distressed_discount * np.exp(-lead / dynamics.distressed_tau_weeks)
+    )
     early = 1 - dynamics.early_bird_discount if lead > 12 else 1.0
     return np.asarray(
         np.maximum(
@@ -61,8 +80,13 @@ def allotment_offers(
     surface: DemandSurface,
     quotes: dict[int, FloatArray],
     rng: np.random.Generator,
+    booking_pressure: dict[int, FloatArray],
 ) -> pd.DataFrame:
-    """Emit one series decision per item, discounted INR costs and lot-rounded supplier units."""
+    """Emit alternative lot-rounded offer snapshots, with sparser, deeper soft late inventory.
+
+    Quotes and opening booking pressure share the same lead; future demand is
+    never read. Supplier limits are alternative allocations, not additive units.
+    """
     dynamics, products = catalog.config.dynamics, catalog.products
     leads = sorted(dynamics.offer_leads, reverse=True)
     peak = surface.seasonality * surface.events >= 1.2
@@ -72,22 +96,43 @@ def allotment_offers(
     discount = rng.uniform(*dynamics.allotment_discount_range, size=peak.shape)
     discount -= np.where(peak, dynamics.peak_discount_cut, 0.0)
     share = rng.uniform(*dynamics.first_offer_share_range, size=peak.shape)
-    p, w = np.nonzero(selected)
     terms = catalog.suppliers.set_index("supplier_id").loc[products["supplier_id"]]
     lots = products["lot_size"].to_numpy(dtype=np.int64)
     capacities = products["capacity"].to_numpy(dtype=np.int64)
     frames: list[pd.DataFrame] = []
     for number, lead in enumerate(leads):
-        effective = np.maximum(0.03, discount - 0.01 * (leads[0] - lead) / 4)
+        late = lead <= dynamics.late_offer_max_lead
+        soft = 1 - firm_inventory_weight(booking_pressure[lead], dynamics)
+        if late:
+            probability = dynamics.late_offer_probability_firm + soft * (
+                dynamics.late_offer_probability_soft - dynamics.late_offer_probability_firm
+            )
+            offered = rng.random(peak.shape) < probability
+        else:
+            offered = selected
+        p, w = np.nonzero(offered)
+        progress = (leads[0] - lead) / max(1, leads[0])
+        effective = (
+            np.maximum(dynamics.allotment_discount_floor, discount)
+            + dynamics.offer_soft_discount_extra * soft * progress
+        )
+        if late:
+            effective += dynamics.late_offer_discount_extra * soft
+        np.minimum(effective, dynamics.allotment_discount_cap, out=effective)
         units = (
             np.maximum(
                 1,
                 np.rint(
-                    capacities[:, None] * share * dynamics.offer_share_decay**number / lots[:, None]
+                    capacities[:, None]
+                    * share
+                    * dynamics.offer_share_decay**number
+                    * (dynamics.late_offer_share if late else 1.0)
+                    / lots[:, None]
                 ),
             ).astype(np.int64)
             * lots[:, None]
         )
+        units = np.minimum(units, (capacities // lots * lots)[:, None])
         ids = pd.Series(products["product_id"].to_numpy()[p], dtype="str")
         frames.append(
             pd.DataFrame(

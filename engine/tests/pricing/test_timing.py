@@ -69,7 +69,7 @@ def test_observed_curves_finite_deterministic_and_no_future_leak(
     for curve in expected.values():
         assert all(np.isfinite(value) for _, value in curve.log_cost_changes)
         assert all(0 <= value <= 1 for _, value in curve.offer_probabilities)
-        assert curve.minimum_purchase_lead == 8
+        assert curve.minimum_purchase_lead == 2
     tables = {
         name: pricing_store.table(name) for name in ("products", "rate_quotes", "allotment_offers")
     }

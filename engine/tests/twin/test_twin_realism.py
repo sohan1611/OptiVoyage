@@ -21,7 +21,26 @@ def test_small_funnel_and_last_minute_premium(small_twin: TwinOutput) -> None:
     assert (
         abs(summary["cancellation_rate"] - small_twin.config.dynamics.cancellation_base_rate) < 0.07
     )
-    assert 0.05 <= summary["mean_last_minute_premium"] <= 0.25
+    assert 0 <= summary["mean_last_minute_premium"] <= 0.10
+    assert 0.20 <= summary["final_rate_below_8_week_share"] <= 0.80
+
+
+def test_tiny_mean_last_minute_premium(tiny_twin: TwinOutput) -> None:
+    assert 0 <= tiny_twin.summary()["mean_last_minute_premium"] <= 0.10
+
+
+def test_small_soft_and_peak_weeks_have_opposite_rate_paths(small_twin: TwinOutput) -> None:
+    keys = ["product_id", "stay_week"]
+    rates = pd.concat([small_twin.observed["rate_quotes"], small_twin.hidden["future_rate_quotes"]])
+    leads = (rates["stay_week"] - rates["quote_week"]).dt.days // 7
+    early = rates.loc[leads == 8].set_index(keys)["market_rate"]
+    final = rates.loc[leads == 0].set_index(keys)["market_rate"]
+    changes = final / early - 1
+    demand = small_twin.hidden["ground_truth_demand"].set_index(keys)["expected_demand"]
+    low = demand.groupby(level="product_id").transform("quantile", q=0.25)
+    high = demand.groupby(level="product_id").transform("quantile", q=0.75)
+    assert changes.loc[demand < low].mean() < -0.10
+    assert changes.loc[demand > high].mean() > 0.05
 
 
 def test_small_expected_demand_calibration(small_twin: TwinOutput) -> None:
@@ -107,6 +126,8 @@ def test_small_offers_match_quotes_and_supplier_terms(small_twin: TwinOutput) ->
     )
     assert len(joined) == len(offers) > 0
     assert (joined["unit_cost"] < joined["market_rate"]).all()
+    discount = 1 - joined["unit_cost"] / joined["market_rate"]
+    assert (discount <= small_twin.config.dynamics.allotment_discount_cap + 1e-12).all()
     products = small_twin.catalog.products.merge(
         small_twin.catalog.suppliers, on="supplier_id", suffixes=("", "_supplier")
     )
@@ -119,7 +140,21 @@ def test_small_offers_match_quotes_and_supplier_terms(small_twin: TwinOutput) ->
     assert (terms["refund_share"] == terms["refund_share_product"]).all()
     leads = (offers["stay_week"] - offers["offer_week"]).dt.days // 7
     assert set(leads) == set(small_twin.config.dynamics.offer_leads)
-    assert offers.groupby(["product_id", "stay_week"]).size().eq(len(set(leads))).all()
+    early = offers.loc[leads > small_twin.config.dynamics.late_offer_max_lead]
+    early_leads = {
+        lead for lead in set(leads) if lead > small_twin.config.dynamics.late_offer_max_lead
+    }
+    assert early.groupby(["product_id", "stay_week"]).size().eq(len(early_leads)).all()
+    # Late inventory is offered independently, including newly distressed weeks.
+    counts = offers.groupby(["product_id", "stay_week"]).size()
+    assert counts.le(len(set(leads))).all()
+    assert counts.lt(len(set(leads))).any()
+    exposures = len(small_twin.hidden["availability"])
+    early_frequency = len(early) / (exposures * len(early_leads))
+    late_frequency = (leads <= small_twin.config.dynamics.late_offer_max_lead).sum() / (
+        exposures * (len(set(leads)) - len(early_leads))
+    )
+    assert 0 < late_frequency < early_frequency
     ordered = offers.sort_values("offer_week")
     delta = ordered.groupby(["product_id", "stay_week"])["available_units"].diff().dropna()
     assert (delta <= 0).all()
@@ -177,3 +212,4 @@ def test_twin_full_performance() -> None:
     assert len(output.catalog.products) > 500
     assert set(output.observed) == set(EVENT_WEEKS)
     assert output.hidden["future_searches"].shape[0] > 0
+    assert 0 <= output.summary()["mean_last_minute_premium"] <= 0.10

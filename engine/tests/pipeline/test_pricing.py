@@ -103,7 +103,7 @@ def test_pricing_timing_horizon_uses_observed_purchase_lead(
     result = pricing_context.timing_analysis(str(row["product_id"]), row["travel_week"].date())
     decision = pricing_context.horizon_features["decision_week"].max().date()
     deadline = row["travel_week"].date() - timedelta(weeks=curve.minimum_purchase_lead)
-    assert curve.minimum_purchase_lead == 8
+    assert curve.minimum_purchase_lead == 2
     assert len(result["points"]) == (deadline - decision).days // 7 + 1
     assert len(result["points"]) >= 4
     assert result["points"][-1]["weeks_from_now"] >= 3
@@ -112,7 +112,11 @@ def test_pricing_timing_horizon_uses_observed_purchase_lead(
 def test_pricing_timing_past_last_offer_lead_has_only_current_decision(
     pricing_context: PlanningContext,
 ) -> None:
-    # Last observed offers are eight weeks before travel, already past for this stay.
-    result = pricing_context.timing_analysis("manali-h02-std", date(2026, 12, 21))
+    # The first horizon stay is inside the final two-week offer lead.
+    row = pricing_context.items.sort_values("travel_week").iloc[0]
+    week = row["travel_week"].date()
+    decision = pricing_context.horizon_features["decision_week"].max().date()
+    assert (week - decision).days // 7 == 1
+    result = pricing_context.timing_analysis(str(row["product_id"]), week)
     assert len(result["points"]) == 1
     assert result["points"][0]["weeks_from_now"] == 0

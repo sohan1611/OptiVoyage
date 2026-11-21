@@ -1,0 +1,68 @@
+"""Transport adapters for engine computation and bounded model-version read caches."""
+
+from collections import OrderedDict
+from datetime import UTC, datetime
+from threading import Lock
+from uuid import uuid4
+
+from optivoyage.pipeline.planning import PlanParameters, PlanResult
+from optivoyage_api.schemas.models import (
+    PlanAllocation,
+    PlanLine,
+    PlanMetrics,
+    PlanRequest,
+    PlanResponse,
+)
+
+
+class ReadCache:
+    """Bounded thread-safe cache for immutable analytical payloads, keyed by model version."""
+
+    def __init__(self, capacity: int = 64) -> None:
+        self._values: OrderedDict[str, dict[str, object]] = OrderedDict()
+        self._lock = Lock()
+        self._capacity = capacity
+
+    def get(self, key: str) -> dict[str, object] | None:
+        """Return cached JSON-compatible data and refresh its recency."""
+        with self._lock:
+            result = self._values.get(key)
+            if result is not None:
+                self._values.move_to_end(key)
+            return result
+
+    def put(self, key: str, value: dict[str, object]) -> None:
+        """Retain one computed response within the bounded capacity."""
+        with self._lock:
+            self._values[key] = value
+            self._values.move_to_end(key)
+            while len(self._values) > self._capacity:
+                self._values.popitem(last=False)
+
+
+def parameters(body: PlanRequest) -> PlanParameters:
+    """Map validated transport filters to transport-independent INR planning inputs."""
+    return PlanParameters(
+        budget=body.budget,
+        mode=body.mode,
+        risk_aversion=body.risk_aversion,
+        alpha=body.alpha,
+        max_destination_share=body.max_destination_share,
+        max_supplier_share=body.max_supplier_share,
+        destination_ids=tuple(body.destination_ids) if body.destination_ids is not None else None,
+        kinds=tuple(body.kinds) if body.kinds is not None else None,
+        horizon_start=body.horizon_start,
+        horizon_end=body.horizon_end,
+    )
+
+
+def plan_response(body: PlanRequest, result: PlanResult) -> PlanResponse:
+    """Attach resource identity and UTC creation time to a completed engine plan."""
+    return PlanResponse(
+        plan_id=str(uuid4()),
+        created_at=datetime.now(UTC),
+        request=body,
+        metrics=PlanMetrics.model_validate(result.metrics),
+        allocation=PlanAllocation.model_validate(result.allocation),
+        lines=[PlanLine.model_validate(line) for line in result.lines],
+    )

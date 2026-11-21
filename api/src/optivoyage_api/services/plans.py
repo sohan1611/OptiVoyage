@@ -1,13 +1,15 @@
 """Thread-safe bounded storage for completed planning responses."""
 
 from collections import OrderedDict
-from datetime import UTC
+from datetime import UTC, datetime
 from threading import Lock
 
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
 from optivoyage_api.db.models import AuditLog, Plan, PlanLine
+from optivoyage_api.db.models import Frontier as FrontierRecord
+from optivoyage_api.schemas.analytics import Frontier
 from optivoyage_api.schemas.models import PlanResponse
 
 
@@ -24,38 +26,75 @@ class PlanCache:
         """Commit a header, ordered lines and audit entry atomically, then cache the response."""
         if self.engine is not None:
             with Session(self.engine) as session, session.begin():
-                session.add(
-                    Plan(
-                        plan_id=plan.plan_id,
-                        created_at=plan.created_at,
-                        method=plan.metrics.method,
-                        budget=plan.metrics.budget,
-                        spend=plan.metrics.spend,
-                        expected_profit=plan.metrics.expected_profit,
-                        request=plan.request.model_dump(mode="json"),
-                        metrics=plan.metrics.model_dump(mode="json"),
-                        allocation=plan.allocation.model_dump(mode="json"),
-                    )
-                )
-                session.flush()
-                session.add_all(
-                    [
-                        PlanLine(
-                            plan_id=plan.plan_id, position=i, line=line.model_dump(mode="json")
-                        )
-                        for i, line in enumerate(plan.lines)
-                    ]
-                )
-                session.add(
-                    AuditLog(
-                        at=plan.created_at,
-                        action="create",
-                        entity="plan",
-                        entity_id=plan.plan_id,
-                        payload={"method": plan.metrics.method, "lines": len(plan.lines)},
-                    )
-                )
+                self._persist(session, plan)
         self._retain(plan)
+
+    @staticmethod
+    def _persist(session: Session, plan: PlanResponse) -> None:
+        session.add(
+            Plan(
+                plan_id=plan.plan_id,
+                created_at=plan.created_at,
+                method=plan.metrics.method,
+                budget=plan.metrics.budget,
+                spend=plan.metrics.spend,
+                expected_profit=plan.metrics.expected_profit,
+                request=plan.request.model_dump(mode="json"),
+                metrics=plan.metrics.model_dump(mode="json"),
+                allocation=plan.allocation.model_dump(mode="json"),
+            )
+        )
+        session.flush()
+        session.add_all(
+            [
+                PlanLine(plan_id=plan.plan_id, position=i, line=line.model_dump(mode="json"))
+                for i, line in enumerate(plan.lines)
+            ]
+        )
+        session.add(
+            AuditLog(
+                at=plan.created_at,
+                action="create",
+                entity="plan",
+                entity_id=plan.plan_id,
+                payload={"method": plan.metrics.method, "lines": len(plan.lines)},
+            )
+        )
+
+    def put_frontier(self, frontier: Frontier, plans: list[PlanResponse]) -> None:
+        """Atomically persist every frontier plan, its audit entries and the frontier payload."""
+        if self.engine is None:
+            raise RuntimeError("Frontier persistence requires a database")
+        with Session(self.engine) as session, session.begin():
+            for plan in plans:
+                self._persist(session, plan)
+            now = datetime.now(UTC)
+            session.add(
+                FrontierRecord(
+                    frontier_id=frontier.frontier_id,
+                    created_at=now,
+                    payload=frontier.model_dump(mode="json"),
+                )
+            )
+            session.add(
+                AuditLog(
+                    at=now,
+                    action="create",
+                    entity="frontier",
+                    entity_id=frontier.frontier_id,
+                    payload={"points": len(plans)},
+                )
+            )
+        for plan in plans:
+            self._retain(plan)
+
+    def get_frontier(self, frontier_id: str) -> Frontier | None:
+        """Read a durable frontier independently of the process's job records."""
+        if self.engine is None:
+            return None
+        with Session(self.engine) as session:
+            record = session.get(FrontierRecord, frontier_id)
+            return Frontier.model_validate(record.payload) if record is not None else None
 
     def _retain(self, plan: PlanResponse) -> None:
         with self._lock:

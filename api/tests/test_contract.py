@@ -11,7 +11,7 @@ from optivoyage_api.settings import Settings
 
 def later_milestone(value: dict) -> bool:
     marker = str(value.get("x-milestone", "M1"))
-    return marker.startswith("M") and int(marker[1:]) > 2
+    return marker.startswith("M") and int(marker[1:]) > 3
 
 
 def resolve_reference(document: dict, value: dict) -> dict:
@@ -75,7 +75,7 @@ def test_contract(api_settings: Settings) -> None:
                     assert_schema_parity(expected_schema, actual_schema)
     for name, schema in contract["components"]["schemas"].items():
         schema = resolve_reference(contract, schema)
-        if name == "Problem" or later_milestone(schema):
+        if later_milestone(schema):
             continue
         assert name in live["components"]["schemas"]
         actual = resolve_reference(live, live["components"]["schemas"][name])

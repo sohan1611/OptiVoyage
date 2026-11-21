@@ -2,6 +2,7 @@
 
 import json
 import logging
+from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass, field, replace
 from datetime import date
 from time import perf_counter
@@ -9,6 +10,7 @@ from typing import Any, Literal, Self, cast
 
 import numpy as np
 import pandas as pd
+from numpy.typing import NDArray
 
 from optivoyage.data.store import DatasetStore
 from optivoyage.demand.baseline import QUANTILE_COLUMNS, Forecaster, SeasonalNaiveForecaster
@@ -17,17 +19,33 @@ from optivoyage.demand.lgbm import LightGBMQuantileForecaster
 from optivoyage.demand.registry import load_latest, train_and_save
 from optivoyage.domain.time import week_start, weeks_between
 from optivoyage.features.modeling import FeatureTable, build_modeling_table
-from optivoyage.opportunity.scorer import OpportunityPage, score_items
+from optivoyage.opportunity.scorer import OpportunityPage, score_items, screen
 from optivoyage.optimize.distributions import QuantileDistributions
 from optivoyage.optimize.economics import build_economics
+from optivoyage.optimize.evaluation import PortfolioEvaluation, evaluate_portfolio
+from optivoyage.optimize.frontier import efficient_frontier
 from optivoyage.optimize.greedy import allocate_greedy
+from optivoyage.optimize.milp import solve_portfolio
 from optivoyage.optimize.newsvendor import critical_ratio, expected_profit
 from optivoyage.optimize.reasons import ReasonCode, reason_codes
 from optivoyage.pricing.curve import PricingInputs, pricing_curve
 from optivoyage.pricing.response import PriceResponse, fit_price_responses
 from optivoyage.pricing.timing import LeadTimeCurve, fit_timing_curves, timing_analysis
+from optivoyage.risk.inputs import ScenarioInputs
+from optivoyage.risk.models import StressTest
+from optivoyage.risk.montecarlo import simulate_plan
+from optivoyage.scenarios import (
+    CancellationRates,
+    FactorLoadings,
+    QuantileMarginals,
+    estimate_cancellation_rates,
+)
 
 logger = logging.getLogger(__name__)
+
+
+def _no_progress(value: float, message: str) -> None:
+    pass
 
 
 @dataclass(frozen=True, slots=True)
@@ -97,6 +115,9 @@ class PlanMetrics:
     lines: int
     method: str
     solve_ms: float
+    var_95: float | None = None
+    cvar_95: float | None = None
+    prob_loss: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -565,6 +586,18 @@ class PlanningContext:
             and request.horizon_start > request.horizon_end
         ):
             raise ValueError("horizon_start must be on or before horizon_end")
+        items = self._filtered_items(request)
+        dist = QuantileDistributions(items[QUANTILE_COLUMNS].to_numpy(dtype=np.float64))
+        allocation = allocate_greedy(
+            items,
+            request.budget,
+            request.max_destination_share,
+            request.max_supplier_share,
+            distributions=dist,
+        )
+        return self._plan_result(request, items, allocation.quantities, started)
+
+    def _filtered_items(self, request: PlanParameters) -> pd.DataFrame:
         mask = pd.Series(True, index=self.items.index)
         if request.destination_ids is not None:
             mask &= self.items["destination_id"].isin(request.destination_ids)
@@ -575,19 +608,18 @@ class PlanningContext:
         if request.horizon_end is not None:
             mask &= self.items["travel_week"] <= pd.Timestamp(request.horizon_end)
         items = self.items.loc[mask]
-        dist = (
-            self.distributions
-            if bool(mask.all())
-            else QuantileDistributions(items[QUANTILE_COLUMNS].to_numpy(dtype=np.float64))
-        )
-        allocation = allocate_greedy(
-            items,
-            request.budget,
-            request.max_destination_share,
-            request.max_supplier_share,
-            distributions=dist,
-        )
-        q = allocation.quantities
+        return items
+
+    def _plan_result(
+        self,
+        request: PlanParameters,
+        items: pd.DataFrame,
+        q: NDArray[np.int64],
+        started: float,
+        evaluation: PortfolioEvaluation | None = None,
+        method: str = "greedy_lagrangian",
+    ) -> PlanResult:
+        dist = QuantileDistributions(items[QUANTILE_COLUMNS].to_numpy(dtype=np.float64))
         c, p, v = (
             items[column].to_numpy(dtype=np.float64)
             for column in ("unit_cost", "selling_price", "salvage_value")
@@ -595,6 +627,10 @@ class PlanningContext:
         sales = dist.expected_min(q)
         overage = np.maximum(0, q - sales)
         profit = expected_profit(dist, q, p, c, v)
+        if evaluation is not None:
+            sales = evaluation.per_item["expected_units_sold"].to_numpy(dtype=np.float64)
+            profit = evaluation.per_item["expected_profit"].to_numpy(dtype=np.float64)
+            overage = np.maximum(0, q - sales)
         ratio = critical_ratio(p, c, v)
         sellthrough = 1 - dist.cdf(np.nextafter(q.astype(float), -np.inf))
         lines = tuple(
@@ -648,8 +684,11 @@ class PlanningContext:
             float(dist.expected_shortfall(q).sum()),
             len(items),
             len(lines),
-            "greedy_lagrangian",
+            method,
             (perf_counter() - started) * 1000,
+            evaluation.var95 if evaluation is not None else None,
+            evaluation.cvar95 if evaluation is not None else None,
+            evaluation.probability_of_loss if evaluation is not None else None,
         )
         return PlanResult(
             metrics,
@@ -660,3 +699,211 @@ class PlanningContext:
             ),
             lines,
         )
+
+    def scenario_inputs(self, items: pd.DataFrame, *, plan_id: str = "") -> ScenarioInputs:
+        """Build observed-only joint simulation inputs for N item rows, with INR economics.
+
+        Empty portfolios use one unpurchased marginal solely to permit zero-profit
+        evaluation. Cancellation rates use completed observed bookings; dependency
+        factors use the documented prior when no paired PIT table is registered.
+        """
+        source = items if not items.empty else self.items.iloc[:1]
+        enriched = source.copy()
+        dimensions = self.destinations.set_index("destination_id")
+        for column in ("region", "dest_type", "is_international"):
+            if column not in enriched:
+                enriched[column] = enriched["destination_id"].map(dimensions[column])
+        suppliers = self.suppliers.set_index("supplier_id")
+        for column in ("currency", "payment_terms"):
+            if column not in enriched and column in suppliers:
+                enriched[column] = enriched["supplier_id"].map(suppliers[column])
+        enriched["decision_week"] = week_start(self.store.config.as_of)
+        rates_key = "scenarios:cancellations"
+        if rates_key not in self._read_cache:
+            catalog = self.products.merge(
+                self.destinations[["destination_id", "dest_type"]], on="destination_id"
+            )
+            self._read_cache[rates_key] = {
+                "rates": estimate_cancellation_rates(
+                    self.store.table("bookings"),
+                    self.store.table("cancellations"),
+                    catalog,
+                    as_of=pd.Timestamp(self.store.config.as_of),
+                )
+            }
+        rates = cast(CancellationRates, self._read_cache[rates_key]["rates"])
+        saved = "demand_p10" in enriched
+        columns = ["demand_p10", "demand_p50", "demand_p90"] if saved else QUANTILE_COLUMNS
+        levels = (0.1, 0.5, 0.9) if saved else (0.05, 0.1, 0.25, 0.5, 0.75, 0.9, 0.95)
+        return ScenarioInputs(
+            QuantileMarginals.from_quantiles(
+                tuple(enriched["item_id"].astype(str)),
+                levels=levels,
+                values=enriched[columns].to_numpy(dtype=np.float64),
+            ),
+            enriched,
+            FactorLoadings.default(),
+            cancellation_rates=rates,
+            fx=self.store.table("fx_rates"),
+            as_of=pd.Timestamp(self.store.config.as_of),
+            calendar_events=self.calendar,
+            plan_id=plan_id,
+        )
+
+    def _exact_items(self, request: PlanParameters) -> pd.DataFrame:
+        items = self._filtered_items(request)
+        if len(items) <= 300:
+            return items
+        # Preserve the feasible fast allocation within the screened universe.
+        baseline = self.make_plan(replace(request, mode="fast"))
+        retained = {line.line_id for line in baseline.lines}
+        ranked = screen(score_items(items), k=300, max_destination_share=1)
+        selected = retained | set(ranked[: max(0, 300 - len(retained))])
+        return items.loc[items["item_id"].isin(selected)]
+
+    def make_exact_plan(
+        self,
+        request: PlanParameters,
+        *,
+        seed: int = 7,
+        progress: Callable[[float, str], None] = _no_progress,
+        time_limit: float = 20,
+    ) -> PlanResult:
+        """Solve screened whole-lot purchases with 256 draws; report on 10,000 fresh draws.
+
+        Budget and caps are in INR/fractions. The explicit seed controls simulation;
+        progress reports phase boundaries and permits cooperative cancellation.
+        """
+        started = perf_counter()
+        progress(0.05, "Building inputs")
+        items = self._exact_items(request)
+        inputs = self.scenario_inputs(items)
+        progress(0.15, "Generating scenarios")
+        in_sample = inputs.draw(n_scenarios=256, seed=seed)
+        progress(0.3, "Solving")
+        solution = solve_portfolio(
+            items,
+            in_sample,
+            request.budget,
+            request.risk_aversion,
+            request.alpha,
+            request.max_destination_share,
+            request.max_supplier_share,
+            time_limit=time_limit,
+        )
+        if not solution.feasible:
+            raise ValueError(f"No feasible portfolio: {solution.message}")
+        if solution.fallback:
+            logger.warning("Exact planning used greedy fallback: %s", solution.message)
+        progress(0.75, "Evaluating")
+        evaluation = evaluate_portfolio(
+            items, solution.quantities, inputs.draw(n_scenarios=10_000, seed=seed + 1)
+        )
+        return self._plan_result(
+            request,
+            items,
+            solution.quantities,
+            started,
+            evaluation,
+            "greedy_lagrangian" if solution.fallback else "milp_cvar",
+        )
+
+    def frontier(
+        self,
+        request: PlanParameters,
+        *,
+        risk_aversions: tuple[float, ...] = (0, 0.1, 0.25, 0.5, 1, 2),
+        budget_multipliers: tuple[float, ...] = (1,),
+        seed: int = 7,
+        progress: Callable[[float, str], None] = _no_progress,
+        time_limit: float = 10,
+    ) -> tuple[tuple[tuple[PlanParameters, PlanResult], ...], int]:
+        """Return durable-plan-ready frontier points for each INR budget and risk weight.
+
+        All points share 256 optimization and 10,000 fresh reporting draws.
+        For several budgets the recommended knee belongs to the base-nearest
+        budget; each budget's knee is selected by the frontier solver.
+        """
+        progress(0.05, "Building inputs")
+        items = self._exact_items(request)
+        inputs = self.scenario_inputs(items)
+        progress(0.15, "Generating scenarios")
+        in_sample = inputs.draw(n_scenarios=256, seed=seed)
+        out_sample = inputs.draw(n_scenarios=10_000, seed=seed + 1)
+        results: list[tuple[PlanParameters, PlanResult]] = []
+        knee = 0
+        recommended = min(
+            range(len(budget_multipliers)), key=lambda i: abs(budget_multipliers[i] - 1)
+        )
+        for i, multiplier in enumerate(budget_multipliers):
+            progress(0.3 + 0.55 * i / len(budget_multipliers), "Solving frontier")
+            started = perf_counter()
+            frontier = efficient_frontier(
+                items,
+                in_sample,
+                out_sample,
+                request.budget * multiplier,
+                risk_aversions,
+                request.alpha,
+                request.max_destination_share,
+                request.max_supplier_share,
+                time_limit=time_limit,
+            )
+            progress(0.3 + 0.55 * (i + 1) / len(budget_multipliers), "Evaluating frontier")
+            if i == recommended:
+                knee = len(results) + frontier.knee_index
+            for point in frontier.points:
+                parameters = replace(
+                    request,
+                    budget=request.budget * multiplier,
+                    risk_aversion=point.risk_aversion,
+                    mode="exact",
+                )
+                evaluation = evaluate_portfolio(items, point.solution.quantities, out_sample)
+                results.append(
+                    (
+                        parameters,
+                        self._plan_result(
+                            parameters,
+                            items,
+                            point.solution.quantities,
+                            started,
+                            evaluation,
+                            "greedy_lagrangian" if point.solution.fallback else "milp_cvar",
+                        ),
+                    )
+                )
+        return tuple(results), knee
+
+    def simulate_risk(
+        self,
+        lines: Sequence[PlanLine],
+        *,
+        plan_id: str,
+        n_scenarios: int,
+        seed: int,
+        stresses: Sequence[StressTest] = (),
+    ) -> dict[str, object]:
+        """Evaluate persisted line economics/quantities on fresh S draws; amounts are INR.
+
+        Quantiles and economics come from the saved plan so reports remain usable
+        after dataset/model changes. Observed metadata supplies dependency inputs.
+        """
+        frame = pd.DataFrame([asdict(line) for line in lines])
+        if frame.empty:
+            frame = self.items.iloc[:0].copy()
+            frame["quantity"] = pd.Series(dtype="int64")
+        else:
+            frame["item_id"] = frame["line_id"]
+            frame["travel_week"] = pd.to_datetime(frame["travel_week"])
+            frame["available_units"] = frame["quantity"]
+            frame["min_units"] = 0
+        inputs = self.scenario_inputs(frame, plan_id=plan_id)
+        return simulate_plan(
+            frame,
+            frame["quantity"].to_numpy(dtype=np.int64),
+            inputs,
+            n_scenarios,
+            seed=seed,
+            stresses=stresses,
+        ).to_dict()

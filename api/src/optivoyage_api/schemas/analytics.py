@@ -1,0 +1,265 @@
+"""Job and analytical resource payloads; monetary values are INR."""
+
+from datetime import date, datetime
+from enum import StrEnum
+from typing import Annotated, Literal, Self
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from optivoyage_api.schemas.models import Problem, ProductKind
+
+
+class JobKind(StrEnum):
+    """Supported jobkind values."""
+
+    EXACT_PLAN = "exact_plan"
+    FRONTIER = "frontier"
+    RISK_SIMULATION = "risk_simulation"
+    BACKTEST = "backtest"
+
+
+class JobStatus(StrEnum):
+    """Supported jobstatus values."""
+
+    QUEUED = "queued"
+    RUNNING = "running"
+    SUCCEEDED = "succeeded"
+    FAILED = "failed"
+    CANCELLED = "cancelled"
+
+
+class Job(BaseModel):
+    """Job payload with explicit nullability and contract bounds."""
+
+    model_config = ConfigDict(allow_inf_nan=False)
+
+    job_id: str
+    kind: JobKind
+    status: JobStatus
+    progress: float = Field(ge=0, le=1)
+    message: str
+    created_at: datetime
+    started_at: datetime | None
+    finished_at: datetime | None
+    result_type: str | None
+    result_id: str | None
+    error: Problem | None
+
+
+class JobEvent(BaseModel):
+    """JobEvent payload with explicit nullability and contract bounds."""
+
+    model_config = ConfigDict(allow_inf_nan=False)
+
+    job_id: str
+    status: JobStatus
+    progress: float = Field(ge=0, le=1)
+    message: str
+    at: datetime
+
+
+class FrontierRequest(BaseModel):
+    """FrontierRequest payload with explicit nullability and contract bounds."""
+
+    model_config = ConfigDict(allow_inf_nan=False)
+
+    budget: float = Field(gt=0, le=10000000000)
+    risk_aversions: list[Annotated[float, Field(ge=0)]] = Field(
+        [0, 0.1, 0.25, 0.5, 1, 2], min_length=1
+    )
+    budget_multipliers: list[Annotated[float, Field(gt=0)]] | None = Field(None, min_length=1)
+    alpha: float = Field(0.95, ge=0.5, le=0.995)
+    max_destination_share: float = Field(0.25, gt=0, le=1)
+    max_supplier_share: float = Field(0.2, gt=0, le=1)
+    destination_ids: list[str] | None = Field(None)
+    kinds: list[ProductKind] | None = Field(None)
+    horizon_start: date | None = Field(None)
+    horizon_end: date | None = Field(None)
+
+    @model_validator(mode="after")
+    def ordered_horizon(self) -> Self:
+        """Reject reversed horizons before queueing computation."""
+        if self.horizon_start and self.horizon_end and self.horizon_start > self.horizon_end:
+            raise ValueError("horizon_start must be on or before horizon_end")
+        return self
+
+
+class FrontierPoint(BaseModel):
+    """FrontierPoint payload with explicit nullability and contract bounds."""
+
+    model_config = ConfigDict(allow_inf_nan=False)
+
+    risk_aversion: float = Field(ge=0)
+    budget: float = Field(gt=0)
+    spend: float = Field(ge=0)
+    expected_profit: float
+    var_95: float
+    cvar_95: float
+    prob_loss: float = Field(ge=0, le=1)
+    plan_id: str
+
+
+class Frontier(BaseModel):
+    """Frontier payload with explicit nullability and contract bounds."""
+
+    model_config = ConfigDict(allow_inf_nan=False)
+
+    frontier_id: str
+    points: list[FrontierPoint] = Field(min_length=1)
+    knee_index: int = Field(ge=0)
+
+
+class RiskRequest(BaseModel):
+    """RiskRequest payload with explicit nullability and contract bounds."""
+
+    model_config = ConfigDict(allow_inf_nan=False)
+
+    plan_id: str
+    n_scenarios: int = Field(10000, ge=1, le=50000)
+    stress_ids: list[str] | None = Field(None)
+    seed: int = Field(ge=0)
+
+
+class HistogramBin(BaseModel):
+    """HistogramBin payload with explicit nullability and contract bounds."""
+
+    model_config = ConfigDict(allow_inf_nan=False)
+
+    lo: float
+    hi: float
+    count: int = Field(ge=0)
+
+
+class RiskContribution(BaseModel):
+    """RiskContribution payload with explicit nullability and contract bounds."""
+
+    model_config = ConfigDict(allow_inf_nan=False)
+
+    line_id: str
+    destination_id: str
+    cvar_contribution: float
+    expected_profit: float
+
+
+class DestinationRisk(BaseModel):
+    """DestinationRisk payload with explicit nullability and contract bounds."""
+
+    model_config = ConfigDict(allow_inf_nan=False)
+
+    destination_id: str
+    spend: float = Field(ge=0)
+    expected_profit: float
+    cvar_contribution: float
+
+
+class StressResult(BaseModel):
+    """StressResult payload with explicit nullability and contract bounds."""
+
+    model_config = ConfigDict(allow_inf_nan=False)
+
+    stress_id: str
+    label: str
+    expected_profit: float
+    cvar_95: float
+    prob_loss: float = Field(ge=0, le=1)
+    delta_profit: float
+
+
+class RiskReport(BaseModel):
+    """RiskReport payload with explicit nullability and contract bounds."""
+
+    model_config = ConfigDict(allow_inf_nan=False)
+
+    plan_id: str
+    n_scenarios: int = Field(ge=1, le=50000)
+    expected_profit: float
+    std: float = Field(ge=0)
+    var_95: float
+    cvar_95: float
+    prob_loss: float = Field(ge=0, le=1)
+    expected_sell_through: float = Field(ge=0, le=1)
+    expected_unsold_units: float = Field(ge=0)
+    expected_unsold_cost: float = Field(ge=0)
+    expected_lost_sales_units: float = Field(ge=0)
+    histogram: list[HistogramBin]
+    contributions: list[RiskContribution]
+    by_destination: list[DestinationRisk]
+    stress_results: list[StressResult]
+
+
+class StressTest(BaseModel):
+    """StressTest payload with explicit nullability and contract bounds."""
+
+    model_config = ConfigDict(allow_inf_nan=False)
+
+    stress_id: str
+    label: str
+    description: str
+    kind: Literal[
+        "destination_shock", "cancellation_spike", "fx_move", "price_war", "event_cancelled"
+    ]
+    parameters: dict[str, object]
+
+
+class PricingPoint(BaseModel):
+    """PricingPoint payload with explicit nullability and contract bounds."""
+
+    model_config = ConfigDict(allow_inf_nan=False)
+
+    price: float = Field(ge=0)
+    conversion: float = Field(ge=0, le=1)
+    expected_demand: float = Field(ge=0)
+    expected_revenue: float = Field(ge=0)
+    expected_profit: float
+
+
+class MarkdownStep(BaseModel):
+    """MarkdownStep payload with explicit nullability and contract bounds."""
+
+    model_config = ConfigDict(allow_inf_nan=False)
+
+    days_before: int = Field(ge=0)
+    price: float = Field(ge=0)
+    trigger: str
+
+
+class PricingCurve(BaseModel):
+    """PricingCurve payload with explicit nullability and contract bounds."""
+
+    model_config = ConfigDict(allow_inf_nan=False)
+
+    product_id: str
+    travel_week: date
+    unit_cost: float = Field(ge=0)
+    market_rate: float = Field(ge=0)
+    current_price: float = Field(ge=0)
+    optimal_price: float = Field(ge=0)
+    elasticity: float
+    points: list[PricingPoint]
+    markdown_ladder: list[MarkdownStep]
+
+
+class TimingPoint(BaseModel):
+    """TimingPoint payload with explicit nullability and contract bounds."""
+
+    model_config = ConfigDict(allow_inf_nan=False)
+
+    weeks_from_now: int = Field(ge=0)
+    expected_unit_cost: float = Field(ge=0)
+    availability_probability: float = Field(ge=0, le=1)
+    expected_value: float
+
+
+class TimingAnalysis(BaseModel):
+    """TimingAnalysis payload with explicit nullability and contract bounds."""
+
+    model_config = ConfigDict(allow_inf_nan=False)
+
+    product_id: str
+    travel_week: date
+    recommendation: Literal["buy_now", "wait"]
+    buy_by: date
+    expected_rate_change: float
+    availability_probability: float = Field(ge=0, le=1)
+    rationale: str
+    points: list[TimingPoint]

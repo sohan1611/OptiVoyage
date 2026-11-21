@@ -1,17 +1,18 @@
 """Versioned metadata, catalog and purchasing endpoints."""
 
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import Annotated
-from uuid import uuid4
 
 import pandas as pd
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request
+from starlette.responses import JSONResponse
 
 from optivoyage import __version__ as engine_version
 from optivoyage.domain.time import week_start
-from optivoyage.pipeline.planning import PlanningContext, PlanParameters
-from optivoyage_api.dependencies import get_context, get_plan_cache
+from optivoyage.pipeline.planning import PlanningContext
+from optivoyage_api.dependencies import get_context, get_jobs, get_plan_cache
 from optivoyage_api.errors import ProblemError, problem_responses
+from optivoyage_api.schemas.analytics import JobKind
 from optivoyage_api.schemas.models import (
     CatalogCounts,
     DatasetInfo,
@@ -19,20 +20,20 @@ from optivoyage_api.schemas.models import (
     DestinationList,
     JobAccepted,
     MetaResponse,
-    PlanAllocation,
-    PlanLine,
-    PlanMetrics,
     PlanRequest,
     PlanResponse,
     Product,
     ProductKind,
     ProductPage,
 )
+from optivoyage_api.services.analytics import parameters, plan_response
+from optivoyage_api.services.jobs import Commit, JobManager, Progress
 from optivoyage_api.services.plans import PlanCache
 
 router = APIRouter()
 Context = Annotated[PlanningContext, Depends(get_context)]
 Cache = Annotated[PlanCache, Depends(get_plan_cache)]
+Jobs = Annotated[JobManager, Depends(get_jobs)]
 
 
 @router.get(
@@ -128,34 +129,27 @@ def products(
     operation_id="createPlan",
     responses={202: {"model": JobAccepted}, **problem_responses(422, 501)},
 )
-def create_plan(body: PlanRequest, context: Context, cache: Cache) -> PlanResponse:
-    """Build and persist a fast plan, its ordered lines and an audit entry."""
+def create_plan(
+    body: PlanRequest, context: Context, cache: Cache, jobs: Jobs, request: Request
+) -> PlanResponse | JSONResponse:
+    """Persist a fast plan synchronously or queue exact risk-aware computation."""
     if body.mode == "exact":
-        raise ProblemError(501, "Not Implemented", "Exact mode arrives in M3")
-    result = context.make_plan(
-        PlanParameters(
-            budget=body.budget,
-            mode=body.mode,
-            risk_aversion=body.risk_aversion,
-            alpha=body.alpha,
-            max_destination_share=body.max_destination_share,
-            max_supplier_share=body.max_supplier_share,
-            destination_ids=tuple(body.destination_ids)
-            if body.destination_ids is not None
-            else None,
-            kinds=tuple(body.kinds) if body.kinds is not None else None,
-            horizon_start=body.horizon_start,
-            horizon_end=body.horizon_end,
-        )
-    )
-    response = PlanResponse(
-        plan_id=str(uuid4()),
-        created_at=datetime.now(UTC),
-        request=body,
-        metrics=PlanMetrics.model_validate(result.metrics),
-        allocation=PlanAllocation.model_validate(result.allocation),
-        lines=[PlanLine.model_validate(line) for line in result.lines],
-    )
+        seed = request.app.state.settings.seed
+
+        def work(progress: Progress) -> Commit:
+            result = context.make_exact_plan(parameters(body), seed=seed, progress=progress)
+            response = plan_response(body, result)
+            progress(0.95, "Persisting")
+
+            def commit() -> tuple[str, str]:
+                cache.put(response)
+                return "plan", response.plan_id
+
+            return commit
+
+        accepted = jobs.submit(JobKind.EXACT_PLAN, work)
+        return JSONResponse(status_code=202, content=accepted.model_dump(mode="json"))
+    response = plan_response(body, context.make_plan(parameters(body)))
     cache.put(response)
     return response
 

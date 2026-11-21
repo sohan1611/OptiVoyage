@@ -6,6 +6,7 @@ from fastapi import Request
 
 from optivoyage.pipeline.planning import PlanningContext
 from optivoyage_api.errors import ProblemError
+from optivoyage_api.services.jobs import JobManager
 from optivoyage_api.services.plans import PlanCache
 
 
@@ -20,3 +21,8 @@ def get_context(request: Request) -> PlanningContext:
 def get_plan_cache(request: Request) -> PlanCache:
     """Return the lifespan's isolated, bounded response store."""
     return cast(PlanCache, request.app.state.plan_cache)
+
+
+def get_jobs(request: Request) -> JobManager:
+    """Return the bounded worker service for the current application lifespan."""
+    return cast(JobManager, request.app.state.jobs)

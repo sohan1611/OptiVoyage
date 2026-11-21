@@ -226,3 +226,76 @@ def test_heatmap_calendar_scope_and_missing_year(context: PlanningContext) -> No
         if cell["destination_id"] != destination and cell["week"] == week.date()
     )
     assert other["event"] == "Global"
+
+
+def test_exact_plan_respects_caps_reports_risk_and_is_deterministic(
+    context: PlanningContext,
+) -> None:
+    request = PlanParameters(5_000_000, mode="exact", max_destination_share=0.4)
+    phases: list[tuple[float, str]] = []
+    result = context.make_exact_plan(request, seed=3, progress=lambda v, m: phases.append((v, m)))
+    metrics = result.metrics
+    assert metrics.method in {"milp_cvar", "greedy_lagrangian"}
+    assert 0 < metrics.spend <= request.budget + 1e-6
+    assert metrics.var_95 is not None
+    assert metrics.cvar_95 is not None
+    assert metrics.cvar_95 >= metrics.var_95 - 1e-6
+    assert metrics.prob_loss is not None
+    assert 0 <= metrics.prob_loss <= 1
+    by_destination: dict[str, float] = {}
+    for line in result.lines:
+        by_destination[line.destination_id] = by_destination.get(line.destination_id, 0) + (
+            line.spend
+        )
+    assert max(by_destination.values()) <= 0.4 * request.budget + 1e-6
+    assert [value for value, _ in phases] == sorted(value for value, _ in phases)
+    assert [message for _, message in phases][:2] == ["Building inputs", "Generating scenarios"]
+    again = context.make_exact_plan(request, seed=3)
+    assert [(line.line_id, line.quantity) for line in again.lines] == [
+        (line.line_id, line.quantity) for line in result.lines
+    ]
+
+
+def test_exact_plan_cancellation_propagates_from_progress(context: PlanningContext) -> None:
+    class StopError(Exception):
+        pass
+
+    def progress(value: float, message: str) -> None:
+        if message == "Solving":
+            raise StopError
+
+    with pytest.raises(StopError):
+        context.make_exact_plan(PlanParameters(5_000_000, mode="exact"), progress=progress)
+
+
+def test_frontier_points_per_budget_and_knee(context: PlanningContext) -> None:
+    points, knee = context.frontier(
+        PlanParameters(5_000_000, mode="exact"),
+        risk_aversions=(0, 1),
+        budget_multipliers=(0.5, 1),
+        seed=3,
+    )
+    assert [(p.budget, p.risk_aversion) for p, _ in points] == [
+        (2_500_000, 0),
+        (2_500_000, 1),
+        (5_000_000, 0),
+        (5_000_000, 1),
+    ]
+    assert 2 <= knee < 4  # the knee belongs to the budget nearest the base budget
+    for parameters, result in points:
+        assert parameters.mode == "exact"
+        assert result.metrics.spend <= parameters.budget + 1e-6
+        assert result.metrics.cvar_95 is not None
+
+
+def test_simulate_risk_on_saved_lines(context: PlanningContext) -> None:
+    plan = context.make_plan(PlanParameters(5_000_000))
+    report = context.simulate_risk(plan.lines, plan_id="p1", n_scenarios=2_000, seed=9)
+    assert report["plan_id"] == "p1"
+    assert report["n_scenarios"] == 2_000
+    histogram = report["histogram"]
+    assert isinstance(histogram, list)
+    assert sum(bin_["count"] for bin_ in histogram) == 2_000
+    assert report == context.simulate_risk(plan.lines, plan_id="p1", n_scenarios=2_000, seed=9)
+    empty = context.simulate_risk((), plan_id="empty", n_scenarios=500, seed=9)
+    assert empty["expected_profit"] == 0

@@ -68,7 +68,6 @@ def test_create_and_get_plan(client: TestClient) -> None:
 @pytest.mark.parametrize(
     ("method", "path", "body", "status"),
     [
-        ("POST", "/plans", {"budget": 1, "mode": "exact"}, 501),
         ("GET", "/plans/unknown", None, 404),
         ("POST", "/plans", {"budget": 0}, 422),
         ("POST", "/plans", {"budget": 1, "max_destination_share": 0}, 422),
@@ -89,8 +88,6 @@ def test_problems(
     assert response.status_code == status
     assert response.headers["content-type"] == "application/problem+json"
     assert response.json()["status"] == status
-    if status == 501:
-        assert response.json()["detail"] == "Exact mode arrives in M3"
 
 
 def test_lru_eviction(client: TestClient) -> None:

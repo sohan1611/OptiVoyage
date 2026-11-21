@@ -28,9 +28,8 @@ def open_database(database_url: str) -> Engine:
 
 def upgrade_database(engine: Engine) -> None:
     """Apply migrations transactionally on the supplied engine, including in-memory SQLite."""
-    api_root = Path(__file__).resolve().parents[3]
-    config = Config(str(api_root / "alembic.ini"))
-    config.set_main_option("script_location", str(api_root / "alembic"))
+    config = Config()
+    config.set_main_option("script_location", "optivoyage_api:migrations")
     with engine.begin() as connection:
         config.attributes["connection"] = connection
         command.upgrade(config, "head")

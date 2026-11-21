@@ -1,0 +1,257 @@
+"""Seasonal strategy backtests: contract, determinism, feasibility, accounting, leakage."""
+
+import shutil
+from pathlib import Path
+from time import perf_counter
+
+import numpy as np
+import pandas as pd
+import pytest
+import yaml
+
+from optivoyage.backtest import (
+    BacktestReport,
+    BacktestRequest,
+    SeasonId,
+    StrategyId,
+    run_backtest,
+    supported_seasons,
+)
+from optivoyage.backtest.evaluate import (
+    Realized,
+    evaluation_store,
+    realized_outcomes,
+    realized_result,
+)
+from optivoyage.backtest.point_in_time import SeasonContext, build_point_in_time
+from optivoyage.backtest.runner import decide
+from optivoyage.backtest.seasons import resolve_seasons
+from optivoyage.data import ensure_dataset
+from optivoyage.data.store import DatasetStore, write_dataset
+from optivoyage.twin.simulator import EVENT_WEEKS, TwinOutput
+
+BUDGET = 50_000_000.0
+CONTRACT = Path(__file__).resolve().parents[3] / "docs" / "api" / "openapi-v1.yaml"
+DEST_SHARE, SUPPLIER_SHARE = 0.25, 0.2
+
+
+@pytest.fixture(scope="module")
+def root(tmp_path_factory: pytest.TempPathFactory, tiny_twin: TwinOutput) -> Path:
+    path: Path = tmp_path_factory.mktemp("backtest")
+    write_dataset(tiny_twin, path)
+    return path
+
+
+@pytest.fixture(scope="module")
+def store(root: Path) -> DatasetStore:
+    return DatasetStore.open(root, "tiny")
+
+
+@pytest.fixture(scope="module")
+def request_(store: DatasetStore) -> BacktestRequest:
+    return BacktestRequest(budget=BUDGET, seed=7, seasons=supported_seasons(store))
+
+
+@pytest.fixture(scope="module")
+def report(store: DatasetStore, request_: BacktestRequest) -> BacktestReport:
+    return run_backtest(store, request_)
+
+
+@pytest.fixture(scope="module")
+def context(store: DatasetStore) -> SeasonContext:
+    window = resolve_seasons(store, (SeasonId.SUMMER_2026,))[0]
+    return build_point_in_time(store, window, seed=7)
+
+
+def _decisions(context: SeasonContext, realized: Realized | None = None) -> dict[str, np.ndarray]:
+    request = BacktestRequest(budget=BUDGET, seed=7)
+    return {
+        strategy.value: decide(
+            strategy,
+            context,
+            request,
+            destination_share=DEST_SHARE,
+            supplier_share=SUPPLIER_SHARE,
+            realized=realized,
+        )
+        for strategy in StrategyId
+        if realized is not None or strategy is not StrategyId.ORACLE
+    }
+
+
+def test_supported_and_unavailable_seasons(store: DatasetStore) -> None:
+    # Tiny history starts 2025-01-06: only summer 2026 has a full prior year.
+    assert supported_seasons(store) == (SeasonId.SUMMER_2026,)
+    with pytest.raises(ValueError, match=r"diwali_2024.*christmas_2025"):
+        run_backtest(
+            store,
+            BacktestRequest(
+                budget=BUDGET, seed=7, seasons=(SeasonId.DIWALI_2024, SeasonId.CHRISTMAS_2025)
+            ),
+        )
+    window = resolve_seasons(store, (SeasonId.SUMMER_2026,))[0]
+    assert window.decision_date == window.weeks[0] - pd.Timedelta(weeks=8)
+    assert all(week.weekday() == 0 for week in window.weeks)
+
+
+def test_request_validation() -> None:
+    for kwargs in (
+        {"budget": 0, "seed": 1},
+        {"budget": 1, "seed": -1},
+        {"budget": 1, "seed": 1, "strategies": ()},
+        {"budget": 1, "seed": 1, "seasons": (SeasonId.SUMMER_2026, SeasonId.SUMMER_2026)},
+        {"budget": 1, "seed": 1, "risk_aversion": -1},
+    ):
+        with pytest.raises(ValueError, match="must"):
+            BacktestRequest(**kwargs)  # type: ignore[arg-type]
+
+
+def test_contract_mapping(report: BacktestReport) -> None:
+    schemas = yaml.safe_load(CONTRACT.read_text(encoding="utf-8"))["components"]["schemas"]
+    payload = report.to_dict()
+    assert set(payload) == set(schemas["BacktestReport"]["required"])
+    assert payload["simulated"] is True
+    assert set(payload["request"]) == set(schemas["BacktestRequest"]["properties"])
+    for row in payload["results"]:
+        assert set(row) == set(schemas["BacktestResult"]["required"])
+        assert row["strategy"] in schemas["StrategyId"]["enum"]
+        assert row["season"] in schemas["SeasonId"]["enum"]
+        assert isinstance(row["unsold_units"], int)
+        assert isinstance(row["lost_sales_units"], int)
+    for row in payload["summary"]:
+        assert set(row) == set(schemas["BacktestSummary"]["required"])
+    assert len(payload["results"]) == len(StrategyId) * len(report.request.seasons)
+
+
+def test_determinism(
+    store: DatasetStore, request_: BacktestRequest, report: BacktestReport
+) -> None:
+    assert run_backtest(store, request_).to_dict() == report.to_dict()
+
+
+def test_oracle_bounds_every_strategy_and_summary(report: BacktestReport) -> None:
+    by_season: dict[SeasonId, dict[StrategyId, float]] = {}
+    for row in report.results:
+        by_season.setdefault(row.season, {})[row.strategy] = row.realized_profit
+        assert row.spend <= BUDGET + 1e-6
+        assert 0 <= row.sell_through <= 1
+        assert (row.cvar_95 is None) == (row.strategy is StrategyId.ORACLE)
+    for profits in by_season.values():
+        oracle = profits[StrategyId.ORACLE]
+        assert all(value <= oracle + 1e-6 * max(1.0, abs(oracle)) for value in profits.values())
+    summary = {row.strategy: row for row in report.summary}
+    assert summary[StrategyId.ORACLE].share_of_oracle == pytest.approx(1.0)
+    for strategy, row in summary.items():
+        rows = [r for r in report.results if r.strategy is strategy]
+        assert row.total_realized_profit == pytest.approx(sum(r.realized_profit for r in rows))
+        assert row.worst_season_profit == min(r.realized_profit for r in rows)
+
+
+def test_every_strategy_is_feasible(context: SeasonContext, store: DatasetStore) -> None:
+    realized = realized_outcomes(evaluation_store(store), context.items)
+    items = context.items
+    cost = items["unit_cost"].to_numpy(float)
+    for name, q in _decisions(context, realized).items():
+        assert q.dtype == np.int64, name
+        assert (q >= 0).all(), name
+        assert (q <= items["available_units"].to_numpy()).all(), name
+        assert (q % items["lot_size"].to_numpy() == 0).all(), name
+        assert ((q == 0) | (q >= items["min_units"].to_numpy())).all(), name
+        spend = q * cost
+        assert spend.sum() <= BUDGET + 1e-6, name
+        for column, share in (("destination_id", DEST_SHARE), ("supplier_id", SUPPLIER_SHARE)):
+            groups = pd.Series(spend).groupby(items[column].to_numpy()).sum()
+            assert (groups <= share * BUDGET + 1e-6).all(), (name, column)
+
+
+def test_accounting_identities() -> None:
+    items = pd.DataFrame(
+        {
+            "unit_cost": [100.0, 50.0, 80.0],
+            "salvage_value": [20.0, 10.0, 90.0],
+        }
+    )
+    realized = Realized(demand=np.array([5.0, 0.0, 10.0]), price=np.array([150.0, 70.0, 85.0]))
+    result = realized_result(
+        StrategyId.ORACLE,
+        SeasonId.SUMMER_2026,
+        items,
+        np.array(
+            [
+                8,
+                4,
+                0,
+            ]
+        ),
+        realized,
+        None,
+    )
+    # Row 1 sells 5 of 8 at 150 and salvages 3 at 20; row 2 sells nothing, salvages 4 at 10.
+    assert result.spend == 8 * 100 + 4 * 50
+    assert result.realized_profit == 5 * 150 + 3 * 20 + 4 * 10 - result.spend
+    assert result.unsold_units == 7
+    assert result.unsold_cost == 3 * 100 + 4 * 50
+    assert result.sell_through == pytest.approx(5 / 12)
+    assert result.lost_sales_units == 0  # demand above purchases only counts on stocked rows
+    # Prices below salvage are withheld: row 3 salvages everything.
+    withheld = realized_result(
+        StrategyId.ORACLE, SeasonId.SUMMER_2026, items, np.array([0, 0, 10]), realized, None
+    )
+    assert withheld.realized_profit == 10 * 90 - 10 * 80
+    assert withheld.sell_through == 0
+
+
+def test_no_leakage_after_the_decision_date(
+    root: Path, store: DatasetStore, context: SeasonContext, tmp_path: Path
+) -> None:
+    window = context.window
+    copy = tmp_path / "datasets" / store.path.name
+    shutil.copytree(store.path, copy)
+    for table, week in EVENT_WEEKS.items():
+        path = copy / "observed" / f"{table}.parquet"
+        frame = pd.read_parquet(path)
+        late = frame[week] >= window.decision_date
+        for column in frame.columns:
+            if column in {"units", "searches", "sold_out_searches"}:
+                frame.loc[late, column] = frame.loc[late, column] * 3
+            elif column in {"avg_price", "rate", "market_rate", "unit_cost"}:
+                frame.loc[late, column] = frame.loc[late, column] * 1.7
+        if table == "allotment_offers":
+            frame = frame.loc[~late]
+        frame.to_parquet(path, index=False)
+    perturbed = DatasetStore.open(tmp_path, store.path.name)
+    other = build_point_in_time(perturbed, window, seed=7)
+    pd.testing.assert_frame_equal(other.items, context.items)
+    baseline = _decisions(context)
+    for name, q in _decisions(other).items():
+        np.testing.assert_array_equal(q, baseline[name], err_msg=name)
+
+
+@pytest.mark.slow
+def test_small_preset_backtest(tmp_path: Path) -> None:
+    store = ensure_dataset("small", tmp_path)
+    seasons = supported_seasons(store)
+    assert seasons == (
+        SeasonId.SUMMER_2025,
+        SeasonId.DIWALI_2025,
+        SeasonId.CHRISTMAS_2025,
+        SeasonId.SUMMER_2026,
+    )
+    started = perf_counter()
+    report = run_backtest(store, BacktestRequest(budget=BUDGET, seed=7, seasons=seasons))
+    seconds = perf_counter() - started
+    summary = {row.strategy: row for row in report.summary}
+    for row in report.summary:
+        print(
+            f"{row.strategy.value:18s} total {row.total_realized_profit:>14,.0f} "
+            f"ROI {row.mean_roi:6.1%} share {row.share_of_oracle:6.1%}"
+        )
+    print(f"{len(seasons)} seasons in {seconds:.1f} s")
+    model_based = (StrategyId.NEWSVENDOR_GREEDY, StrategyId.OPTIVOYAGE)
+    history = (StrategyId.NAIVE_LAST_YEAR, StrategyId.PROPORTIONAL)
+    for strategy in model_based:
+        for baseline in history:
+            assert (
+                summary[strategy].total_realized_profit > summary[baseline].total_realized_profit
+            ), (strategy, baseline)
+    assert seconds < 600

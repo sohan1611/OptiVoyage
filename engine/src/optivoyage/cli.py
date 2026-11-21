@@ -296,3 +296,58 @@ def features_build(
     }.items():
         table.add_row(key, str(value))
     Console().print(table)
+
+
+backtest_app = typer.Typer(help="Compare buying strategies on simulated past seasons.")
+app.add_typer(backtest_app, name="backtest")
+
+
+@backtest_app.command("strategies")
+def backtest_strategies(
+    preset: str = typer.Option("small"),
+    root: Annotated[Path, typer.Option()] = Path("artifacts"),
+    budget: float = typer.Option(50_000_000, help="Maximum spend per strategy and season, INR."),
+    risk_aversion: float = typer.Option(0.5),
+    seed: int = typer.Option(7),
+) -> None:
+    """Run every supported season with point-in-time refits and print realized results."""
+    from optivoyage.backtest import BacktestRequest, run_backtest, supported_seasons
+    from optivoyage.data import ensure_dataset
+
+    console = Console()
+    store = ensure_dataset(preset, root)
+    seasons = supported_seasons(store)
+    if not seasons:
+        raise typer.BadParameter(
+            "This preset has no season with a full prior year", param_hint="--preset"
+        )
+    started = perf_counter()
+    report = run_backtest(
+        store,
+        BacktestRequest(budget=budget, seed=seed, seasons=seasons, risk_aversion=risk_aversion),
+        progress=lambda value, message: console.print(f"[dim]{value:5.0%} {message}[/dim]"),
+    )
+    results = Table("Season", "Strategy", "Spend (INR)", "Profit (INR)", "ROI", "Sell-through")
+    for row in report.results:
+        results.add_row(
+            row.season.value,
+            row.strategy.value,
+            f"{row.spend:,.0f}",
+            f"{row.realized_profit:,.0f}",
+            f"{row.realized_roi:.1%}",
+            f"{row.sell_through:.1%}",
+        )
+    console.print(results)
+    summary = Table("Strategy", "Total profit (INR)", "Mean ROI", "Worst season", "Share of oracle")
+    for item in report.summary:
+        summary.add_row(
+            item.strategy.value,
+            f"{item.total_realized_profit:,.0f}",
+            f"{item.mean_roi:.1%}",
+            f"{item.worst_season_profit:,.0f}",
+            f"{item.share_of_oracle:.1%}",
+        )
+    console.print(summary)
+    console.print(
+        f"Seasons: {', '.join(s.value for s in seasons)}; {perf_counter() - started:.1f}s"
+    )

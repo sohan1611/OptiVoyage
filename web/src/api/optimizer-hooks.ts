@@ -84,7 +84,9 @@ export function useJob(accepted: JobAccepted | undefined) {
     queryFn: ({ signal }) => api.job(id, signal),
     refetchInterval: (query) =>
       id &&
-      (typeof EventSource === 'undefined' || pollingId === id) &&
+      (typeof EventSource === 'undefined' ||
+        pollingId === id ||
+        isJobFinished(liveEvent?.status)) &&
       !isJobFinished(query.state.data?.status)
         ? 1000
         : false,
@@ -99,14 +101,18 @@ export function useJob(accepted: JobAccepted | undefined) {
       (next) => {
         setEvent((previous) =>
           previous?.job_id === id &&
-          (isJobFinished(previous.status) || previous.progress > next.progress)
+          (isJobFinished(previous.status) ||
+            (!isJobFinished(next.status) && previous.progress > next.progress))
             ? previous
             : next,
         );
         if (isJobFinished(next.status))
           void cache.invalidateQueries({ queryKey: optimizerKeys.job(id) });
       },
-      () => setPollingId(id),
+      () => {
+        setPollingId(id);
+        void cache.invalidateQueries({ queryKey: optimizerKeys.job(id) });
+      },
     );
   }, [id, eventsUrl, terminal, cache]);
   const cancel = useMutation({
@@ -121,10 +127,16 @@ export function useJob(accepted: JobAccepted | undefined) {
       });
       await cache.invalidateQueries({ queryKey: optimizerKeys.job(id) });
     },
+    onError: () => {
+      // Completion can race with a cancellation request. Refresh its final state.
+      void cache.invalidateQueries({ queryKey: optimizerKeys.job(id) });
+    },
   });
   const progress = terminal
     ? query.data
-    : liveEvent && liveEvent.progress >= (query.data?.progress ?? 0)
+    : liveEvent &&
+        (isJobFinished(liveEvent.status) ||
+          liveEvent.progress >= (query.data?.progress ?? 0))
       ? liveEvent
       : query.data;
   return {

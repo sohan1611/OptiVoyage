@@ -71,6 +71,11 @@ export function OptimizerKpis({
               {value ?? <RiskUnavailable />}
             </div>
           )}
+          {index === 4 && (
+            <p className="mt-2 text-xs text-subtle">
+              Worst 5% average loss. Negative means tail profit.
+            </p>
+          )}
           {index === 0 && metrics && (
             <p className="mt-2 text-xs text-subtle">
               of {formatINR(metrics.budget)} ·{' '}

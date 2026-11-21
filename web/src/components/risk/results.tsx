@@ -53,8 +53,9 @@ export function RiskResults({
         <CardHeader>
           <CardTitle>P&L distribution</CardTitle>
           <p className="text-xs text-subtle">
-            {formatNumber(report.n_scenarios)} scenarios · VaR and CVaR are loss
-            amounts; their tail lies on the negative P&L axis.
+            {formatNumber(report.n_scenarios)} baseline scenarios · VaR is the
+            95% loss threshold; CVaR is the worst 5% average loss. Positive
+            values mean a loss; negative values mean a profit even in the tail.
           </p>
         </CardHeader>
         <CardContent>
@@ -93,7 +94,8 @@ export function RiskResults({
         <CardHeader>
           <CardTitle>Risk contributions</CardTitle>
           <p className="text-xs text-subtle">
-            Top 15 inventory lines by CVaR contribution
+            Top 15 inventory lines by loss contribution. Negative contributions
+            offset portfolio loss.
           </p>
         </CardHeader>
         <CardContent>

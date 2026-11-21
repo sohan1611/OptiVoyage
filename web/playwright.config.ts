@@ -1,17 +1,32 @@
+import { join, resolve } from 'node:path';
+import { tmpdir } from 'node:os';
 import { defineConfig, devices } from '@playwright/test';
+
+// Keep mock and live workers on separate server runs.
+// Workers do not see CLI arguments, so the main process exports the mode.
+if (process.argv.some((argument) => argument.includes('edge-live'))) {
+  process.env.OV_E2E_LIVE = '1';
+}
+const live = process.env.OV_E2E_LIVE === '1';
+const output = join(tmpdir(), 'ov-playwright', live ? 'live' : 'mock');
+const python = resolve(
+  '..',
+  '.venv',
+  process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python',
+);
 
 export default defineConfig({
   testDir: 'e2e',
-  outputDir: 'test-results',
-  fullyParallel: true,
+  outputDir: join(output, 'results'),
+  fullyParallel: !live,
   forbidOnly: Boolean(process.env.CI),
   retries: 0,
-  workers: 2,
-  timeout: 60_000,
-  expect: { timeout: 15_000 },
+  workers: live ? 1 : 2,
+  timeout: live ? 180_000 : 60_000,
+  expect: { timeout: live ? 60_000 : 15_000 },
   reporter: [
     ['list'],
-    ['html', { outputFolder: 'playwright-report', open: 'never' }],
+    ['html', { outputFolder: join(output, 'report'), open: 'never' }],
   ],
   use: {
     baseURL: 'http://127.0.0.1:4173',
@@ -20,12 +35,38 @@ export default defineConfig({
     screenshot: 'only-on-failure',
   },
   projects: [
-    { name: 'edge', use: { ...devices['Desktop Edge'], channel: 'msedge' } },
+    {
+      name: 'edge',
+      testIgnore: '**/live/**',
+      use: { ...devices['Desktop Edge'], channel: 'msedge' },
+    },
+    {
+      name: 'edge-live',
+      testMatch: '**/live/**/*.spec.ts',
+      use: {
+        ...devices['Desktop Edge'],
+        channel: 'msedge',
+        serviceWorkers: 'block',
+      },
+    },
   ],
-  webServer: {
-    command: 'pnpm dev --host 127.0.0.1 --port 4173 --strictPort',
-    url: 'http://127.0.0.1:4173',
-    env: { VITE_API_MOCKS: 'true', CI: 'true' },
-    reuseExistingServer: true,
-  },
+  webServer: [
+    ...(live
+      ? [
+          {
+            command: '"' + python + '" e2e/start-api.py',
+            url: 'http://127.0.0.1:8000/api/v1/health',
+            timeout: 180_000,
+            reuseExistingServer: false,
+          },
+        ]
+      : []),
+    {
+      command:
+        'node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 4173 --strictPort',
+      url: 'http://127.0.0.1:4173',
+      env: { VITE_API_MOCKS: live ? 'false' : 'true', CI: 'true' },
+      reuseExistingServer: false,
+    },
+  ],
 });

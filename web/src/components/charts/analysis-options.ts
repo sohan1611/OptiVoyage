@@ -17,7 +17,10 @@ export function buildRiskDistributionOption(
   report: RiskReport,
   colors: Colors,
 ): ChartOption {
-  const lower = Math.min(0, ...report.histogram.map((bin) => bin.lo));
+  const lower = Math.min(
+    -report.var_95,
+    ...report.histogram.map((bin) => bin.lo),
+  );
   return {
     grid: { left: 8, right: 24, top: 65, bottom: 48, containLabel: true },
     tooltip: {
@@ -76,7 +79,7 @@ export function buildRiskDistributionOption(
               xAxis: -report.var_95,
               lineStyle: { color: colors.red },
               label: {
-                formatter: `VaR₉₅ ${formatINR(report.var_95)}`,
+                formatter: `VaR₉₅ loss ${formatINR(report.var_95)}`,
                 position: 'insideEndTop',
               },
             },
@@ -94,7 +97,7 @@ export function buildRiskDistributionOption(
           data: [
             [
               {
-                name: `CVaR₉₅ tail · ${formatINR(report.cvar_95)}`,
+                name: `CVaR₉₅ · Worst 5% average loss ${formatINR(report.cvar_95)}`,
                 xAxis: lower,
               },
               { xAxis: -report.var_95 },

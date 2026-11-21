@@ -43,8 +43,8 @@ export function RiskSimulation({ plan }: { plan: PlanResponse }) {
         <CardHeader>
           <CardTitle>Stress tests</CardTitle>
           <p className="text-sm text-subtle">
-            Select shocks, then simulate to compare their individual effect and
-            the combined portfolio downside.
+            Select shocks, then simulate the baseline portfolio and compare each
+            shock's individual effect.
           </p>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -142,8 +142,9 @@ export function RiskSimulation({ plan }: { plan: PlanResponse }) {
             <CardHeader>
               <CardTitle>Stress results</CardTitle>
               <p className="text-xs text-subtle">
-                Each shock compared with the unstressed plan. The distribution
-                above includes all selected shocks together.
+                Each shock compared with the simulated baseline. The
+                distribution above shows the baseline. CVaR is the worst 5%
+                average loss; negative values mean tail profit.
               </p>
             </CardHeader>
             <CardContent>

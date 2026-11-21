@@ -227,7 +227,7 @@ export function buildFrontierOption(
         const value = point?.value;
         return Array.isArray(value)
           ? (point?.seriesName ?? '') +
-              '\nCVaR₉₅ ' +
+              '\nWorst 5% average loss ' +
               formatINR(Number(value[0])) +
               '\nExpected profit ' +
               formatINR(Number(value[1])) +
@@ -238,7 +238,7 @@ export function buildFrontierOption(
     },
     xAxis: {
       type: 'value',
-      name: 'CVaR₉₅ (₹)',
+      name: 'CVaR₉₅ loss (₹)',
       nameLocation: 'middle',
       nameGap: 35,
       scale: true,

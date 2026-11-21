@@ -6,7 +6,7 @@ const eventSchema = z.object({
   status: z.enum(['queued', 'running', 'succeeded', 'failed', 'cancelled']),
   progress: z.number().min(0).max(1),
   message: z.string(),
-  at: z.iso.datetime(),
+  at: z.iso.datetime({ offset: true }),
 });
 
 export function isJobFinished(status: JobEvent['status'] | undefined) {
@@ -22,13 +22,20 @@ export function subscribeJob(
   onFailure: () => void,
 ): () => void {
   let source: EventSource | undefined;
-  const fail = () => {
+  let closed = false;
+  const close = () => {
+    closed = true;
     source?.close();
+  };
+  const fail = () => {
+    if (closed) return;
+    close();
     onFailure();
   };
   try {
     source = new EventSource(accepted.events_url);
     const receive = (event: MessageEvent<string>) => {
+      if (closed) return;
       try {
         const parsed = eventSchema.safeParse(JSON.parse(event.data) as unknown);
         if (!parsed.success || parsed.data.job_id !== accepted.job_id) {
@@ -36,7 +43,7 @@ export function subscribeJob(
           return;
         }
         onEvent(parsed.data);
-        if (isJobFinished(parsed.data.status)) source?.close();
+        if (isJobFinished(parsed.data.status)) close();
       } catch {
         fail();
       }
@@ -47,5 +54,5 @@ export function subscribeJob(
   } catch {
     fail();
   }
-  return () => source?.close();
+  return close;
 }

@@ -117,10 +117,14 @@ describe('optimizer jobs', () => {
     expect(calls).toBe(1);
     act(() => TestEventSource.instances[0]!.onerror?.());
     expect(result.current.polling).toBe(true);
-    await waitFor(() => expect(calls).toBeGreaterThanOrEqual(2), {
-      timeout: 1800,
-    });
-    expect(result.current.progress?.status).toBe('running');
+    // The fallback refetches at once, then keeps polling every second.
+    await waitFor(
+      () => {
+        expect(calls).toBeGreaterThanOrEqual(2);
+        expect(result.current.progress?.status).toBe('running');
+      },
+      { timeout: 1800 },
+    );
     expect(TestEventSource.instances[0]!.close).toHaveBeenCalled();
   });
   it('falls back for malformed events and supports cancellation through DELETE', async () => {

@@ -243,7 +243,8 @@ export default function Optimizer() {
               <div>
                 <CardTitle>Efficient frontier</CardTitle>
                 <p className="mt-2 text-xs text-subtle">
-                  Expected profit against CVaR₉₅ across six risk appetites
+                  Expected profit against worst 5% average loss across six risk
+                  appetites. Negative loss means tail profit.
                 </p>
               </div>
               <Button

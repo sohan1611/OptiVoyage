@@ -6,7 +6,15 @@ import reactRefresh from 'eslint-plugin-react-refresh';
 import jsxA11y from 'eslint-plugin-jsx-a11y';
 import prettier from 'eslint-config-prettier';
 export default tseslint.config(
-  { ignores: ['dist', 'node_modules', '.pnpm-state'] },
+  {
+    ignores: [
+      'dist',
+      'node_modules',
+      '.pnpm-state',
+      'test-results',
+      'playwright-report',
+    ],
+  },
   js.configs.recommended,
   {
     files: ['**/*.{ts,tsx}'],

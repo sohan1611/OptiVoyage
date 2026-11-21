@@ -1,0 +1,55 @@
+import { expect, test } from '@playwright/test';
+import { expectNoHorizontalScroll, waitForPlan } from './helpers';
+
+test.use({ viewport: { width: 375, height: 812 } });
+
+test('landing fits mobile and its navigation opens the console', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+  await page.evaluate(() => document.fonts.ready.then(() => undefined));
+  await expectNoHorizontalScroll(page);
+  const navigation = page.getByRole('navigation', {
+    name: 'Landing navigation',
+  });
+  for (const name of ['How it works', 'Decisions', 'Proof', 'Team']) {
+    await expect(
+      navigation.getByRole('link', { name, exact: true }),
+    ).toBeInViewport();
+  }
+  await page
+    .getByRole('banner')
+    .getByRole('link', { name: 'Open the console' })
+    .click();
+  await waitForPlan(page);
+});
+
+test('Command Center fits mobile and primary navigation is reachable', async ({
+  page,
+}) => {
+  await page.goto('/app/command-center');
+  await waitForPlan(page);
+  await expectNoHorizontalScroll(page);
+  await page
+    .getByRole('button', { name: 'Open navigation', exact: true })
+    .click();
+  const drawer = page.getByRole('dialog', { name: 'Console navigation' });
+  const navigation = drawer.getByRole('navigation', {
+    name: 'Main navigation',
+  });
+  await expect(
+    navigation.getByRole('link', { name: 'Command Center', exact: true }),
+  ).toBeInViewport();
+  await navigation
+    .getByRole('link', { name: 'Demand Explorer', exact: true })
+    .click();
+  await expect(drawer).not.toBeVisible();
+  await expect(
+    page.getByRole('heading', {
+      name: 'Demand Explorer',
+      exact: true,
+      level: 1,
+    }),
+  ).toBeVisible();
+});

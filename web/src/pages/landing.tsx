@@ -95,7 +95,7 @@ export default function Landing() {
               />
               <div>
                 <h3 className="text-xl font-semibold">Buy too little</h3>
-                <p className="mt-2 leading-relaxed text-subtle">
+                <p className="mt-2 leading-relaxed text-secondary-foreground">
                   → lose bookings to sell-outs
                 </p>
               </div>
@@ -107,7 +107,7 @@ export default function Landing() {
               />
               <div>
                 <h3 className="text-xl font-semibold">Buy too much</h3>
-                <p className="mt-2 leading-relaxed text-subtle">
+                <p className="mt-2 leading-relaxed text-secondary-foreground">
                   → unsold stock burns margin
                 </p>
               </div>

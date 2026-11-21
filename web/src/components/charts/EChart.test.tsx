@@ -77,7 +77,10 @@ describe('EChart lifecycle', () => {
     expect(mocks.hideLoading).toHaveBeenCalled();
     expect(mocks.off).toHaveBeenCalledWith('click', click);
     expect(mocks.setOption).toHaveBeenLastCalledWith(
-      expect.objectContaining({ animation: false }),
+      expect.objectContaining({
+        animation: false,
+        aria: { enabled: true, label: { description: 'Demand preview' } },
+      }),
       { notMerge: true },
     );
     unmount();
@@ -124,7 +127,10 @@ describe('EChart lifecycle', () => {
       </ThemeProvider>,
     );
     expect(mocks.setOption).toHaveBeenLastCalledWith(
-      expect.objectContaining({ animation: false }),
+      expect.objectContaining({
+        animation: false,
+        aria: { enabled: true, label: { description: 'Reduced motion' } },
+      }),
       { notMerge: true },
     );
   });

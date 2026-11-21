@@ -1,0 +1,51 @@
+import { expect, type Page } from '@playwright/test';
+
+export const routes = [
+  ['/', /Right inventory\. Right time\. Right budget\./],
+  ['/app/command-center', 'Command Center'],
+  ['/app/opportunities', 'Opportunities'],
+  ['/app/optimizer', 'Optimizer Studio'],
+  ['/app/demand', 'Demand Explorer'],
+  ['/app/model-lab', 'Model Lab'],
+  ['/app/risk', 'Risk Lab'],
+  ['/app/pricing', 'Pricing & Timing'],
+  ['/app/live-ops', 'Live Ops'],
+  ['/app/proof', 'Proof'],
+  ['/app/settings', 'Settings'],
+] as const;
+
+export async function waitForPlan(page: Page) {
+  await expect(
+    page.getByRole('heading', { name: 'Command Center', exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'Optimize', exact: true }),
+  ).toBeEnabled();
+  await expect(
+    page.getByRole('table', { name: 'Buy plan', exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole('region', { name: 'Budget used', exact: true }),
+  ).toContainText('of');
+}
+
+export async function navigate(page: Page, name: string) {
+  await page
+    .getByRole('navigation', { name: 'Main navigation' })
+    .getByRole('link', { name, exact: true })
+    .click();
+  await expect(
+    page.getByRole('heading', { name, exact: true, level: 1 }),
+  ).toBeVisible();
+}
+
+export async function expectNoHorizontalScroll(page: Page) {
+  await expect
+    .poll(() =>
+      page.evaluate(() => ({
+        content: document.documentElement.scrollWidth,
+        viewport: document.documentElement.clientWidth,
+      })),
+    )
+    .toEqual({ content: 375, viewport: 375 });
+}

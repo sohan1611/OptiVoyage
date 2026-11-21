@@ -59,7 +59,7 @@ export function EChart({
       {
         ...current.option,
         animation: !current.reduce && Boolean(current.option.animation ?? true),
-        aria: { enabled: true, label: { description: current.summary } },
+        aria: { enabled: true, label: { description: current.ariaLabel } },
       },
       { notMerge: true },
     );
@@ -77,7 +77,7 @@ export function EChart({
       {
         ...option,
         animation: !reduce && Boolean(option.animation ?? true),
-        aria: { enabled: true, label: { description: summary } },
+        aria: { enabled: true, label: { description: ariaLabel } },
       },
       { notMerge: true },
     );

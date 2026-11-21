@@ -1,0 +1,158 @@
+import { readFile } from 'node:fs/promises';
+import { expect, test } from '@playwright/test';
+import { navigate, waitForPlan } from './helpers';
+
+test('builds and exports a plan, explores demand and operates the inventory', async ({
+  page,
+}) => {
+  await test.step('Open the console from the landing hero', async () => {
+    await page.goto('/');
+    const hero = page.getByRole('region', { name: /Right inventory/ });
+    await expect(hero.getByRole('heading', { level: 1 })).toBeVisible();
+    await hero.getByRole('link', { name: 'Open the console' }).click();
+    await waitForPlan(page);
+  });
+
+  await test.step('Build a fast plan for a new budget and download CSV', async () => {
+    await page
+      .getByRole('textbox', { name: 'Maximum buy budget' })
+      .fill('2.5 Cr');
+    await page.getByRole('button', { name: 'Optimize', exact: true }).click();
+    await waitForPlan(page);
+    await expect(
+      page.getByRole('region', { name: 'Budget used', exact: true }),
+    ).toContainText('₹2.50 Cr');
+    await expect(
+      page.getByText('Fast · Greedy Lagrangian', { exact: true }),
+    ).toBeVisible();
+    for (const name of [
+      'Expected profit',
+      'Expected ROI',
+      'Expected sell-through',
+      'Expected unsold cost',
+      'Lines',
+    ]) {
+      await expect(
+        page.getByRole('region', { name, exact: true }),
+      ).toContainText(/\d/);
+    }
+    const table = page.getByRole('table', { name: 'Buy plan', exact: true });
+    await expect(table.getByRole('row').nth(1)).toBeVisible();
+    const downloading = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Export CSV' }).click();
+    const download = await downloading;
+    expect(download.suggestedFilename()).toMatch(/^optivoyage-.+\.csv$/);
+    expect(await download.failure()).toBeNull();
+    const path = await download.path();
+    expect(path).not.toBeNull();
+    const csv = await readFile(path, 'utf8');
+    expect(csv).toContain('"Destination"');
+    expect(csv.trim().split(/\r?\n/).length).toBeGreaterThan(1);
+  });
+
+  await test.step('Render the demand heatmap and open an inventory item', async () => {
+    await navigate(page, 'Demand Explorer');
+    const heatmap = page.getByRole('img', {
+      name: 'Destination by travel week demand heatmap',
+      exact: true,
+    });
+    await expect(heatmap).toBeVisible();
+    await expect(heatmap.locator('svg')).toBeVisible();
+    await page
+      .getByRole('group', { name: 'Destinations', exact: true })
+      .getByRole('button', { name: 'Dubai', exact: true })
+      .click();
+    await page
+      .getByRole('group', { name: 'Products', exact: true })
+      .getByRole('button', {
+        name: 'Flight Delhi → DXB · Economy',
+        exact: true,
+      })
+      .click();
+    await expect(
+      page.getByRole('heading', { name: 'Delhi → DXB · Economy', exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole('img', {
+        name: 'Item bookings and demand forecast with uncertainty bands',
+        exact: true,
+      }),
+    ).toBeVisible();
+  });
+
+  await test.step('Filter the opportunity list by destination and inventory kind', async () => {
+    await navigate(page, 'Opportunities');
+    const table = page.getByRole('table', {
+      name: 'Opportunities',
+      exact: true,
+    });
+    await expect(table.getByRole('row').nth(1)).toBeVisible();
+    await page
+      .getByRole('combobox', { name: 'Destination', exact: true })
+      .selectOption({ label: 'Dubai' });
+    await page.getByRole('radio', { name: 'Hotels', exact: true }).click();
+    await expect(table.getByRole('row').nth(1)).toBeVisible();
+    await expect
+      .poll(async () => {
+        const rows = await table.getByRole('row').allTextContents();
+        return (
+          rows.length > 1 &&
+          rows
+            .slice(1)
+            .every(
+              (row) =>
+                row.includes('Dubai') &&
+                row.includes('Hotel') &&
+                !row.includes('Flight block'),
+            )
+        );
+      })
+      .toBe(true);
+    await page.getByRole('button', { name: 'Reset filters' }).click();
+    await expect(
+      page.getByRole('combobox', { name: 'Destination', exact: true }),
+    ).toHaveValue('');
+    await expect(
+      table
+        .getByRole('cell')
+        .filter({ hasText: /Flight/ })
+        .first(),
+    ).toBeVisible();
+  });
+
+  await test.step('Review proof and advance a live session', async () => {
+    await navigate(page, 'Proof');
+    await expect(
+      page.getByRole('table', { name: 'Strategy summary' }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole('heading', { name: 'How we test', exact: true }),
+    ).toBeVisible();
+    await navigate(page, 'Live Ops');
+    await page
+      .getByRole('button', { name: 'Start session', exact: true })
+      .click();
+    await expect(
+      page.getByRole('heading', { name: /Week 1 of / }),
+    ).toBeVisible();
+    const sold = page.getByRole('region', { name: 'Units sold', exact: true });
+    const before = await sold.innerText();
+    const events = page.getByRole('list', { name: 'Simulation events' });
+    await expect(
+      events.getByText('Opening bookings on hand settled.', { exact: true }),
+    ).toBeVisible();
+    const count = await events.getByRole('listitem').count();
+    await page.getByRole('button', { name: 'Step', exact: true }).click();
+    await expect(
+      page.getByRole('heading', { name: /Week 2 of / }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole('slider', { name: 'Simulation week' }),
+    ).toHaveValue('1');
+    await expect(sold).not.toHaveText(before);
+    await expect(events.getByRole('listitem')).toHaveCount(count + 1);
+    await expect(
+      events.getByText('Weekly bookings settled.', { exact: true }),
+    ).toBeVisible();
+  });
+});

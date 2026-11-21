@@ -1,4 +1,4 @@
-﻿import { Badge } from '@/components/ui/badge';
+import { Badge } from '@/components/ui/badge';
 import { Card } from '@/components/ui/card';
 import { formatINR, formatPct, formatUnits } from '@/lib/format';
 
@@ -56,7 +56,7 @@ export function Recommendation() {
             <p className="text-lg font-semibold">
               Buy {formatUnits(120, 'room-nights')}
             </p>
-            <p className="mt-1 text-sm text-subtle">by 27 Nov</p>
+            <p className="mt-1 text-sm text-secondary-foreground">by 27 Nov</p>
           </div>
           <dl className="mt-6 grid grid-cols-2 gap-x-4 gap-y-6">
             <div>

@@ -88,7 +88,7 @@ def test_serialized_resume_with_actions(
     store, plan = constructed
     session = OpsSession(store, plan, SimSessionRequest("plan", 42))
     session.advance()
-    alert = next(a for a in session.alerts if a.kind == "pickup_lag")
+    alert = next(a for a in session.alerts if a.product_id == plan[0].product_id)
     result = session.apply(
         SimActionRequest(alert.alert_id, SimActionKind.REPRICE, {"price_multiplier": 0.9})
     )
@@ -148,7 +148,7 @@ def test_repricing_changes_future_conversion(
     changed = OpsSession(store, plan[:1], SimSessionRequest("p", 7))
     base.advance()
     changed.advance()
-    alert = next(a for a in changed.alerts if a.kind == "pickup_lag")
+    alert = next(a for a in changed.alerts if a.product_id == plan[0].product_id)
     assert changed.apply(
         SimActionRequest(alert.alert_id, SimActionKind.REPRICE, {"price_multiplier": 0.5})
     ).applied

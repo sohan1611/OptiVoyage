@@ -6,6 +6,7 @@ import pytest
 
 from optivoyage.data.store import DatasetStore
 from optivoyage.ops import OpsSession, SimActionKind, SimActionRequest, SimSessionRequest
+from optivoyage.ops.market import RESALE_FILL_PROBABILITY
 from optivoyage.pipeline.planning import PlanLine
 
 
@@ -18,10 +19,12 @@ def make_session(constructed: tuple[DatasetStore, tuple[PlanLine, ...]]) -> OpsS
 
 def test_alert_thresholds(constructed: tuple[DatasetStore, tuple[PlanLine, ...]]) -> None:
     session = make_session(constructed)
-    assert {a.kind for a in session.alerts} == {"pickup_lag", "pickup_surge", "release_deadline"}
-    lag = next(a for a in session.alerts if a.kind == "pickup_lag")
+    assert {a.kind for a in session.alerts} == {"pickup_surge", "release_deadline"}
+    assert len(session.alerts) == 2
+    lag = next(a for a in session.alerts if a.kind == "release_deadline")
     surge = next(a for a in session.alerts if a.kind == "pickup_surge")
-    assert lag.recommended_action == SimActionKind.REPRICE
+    assert lag.expected_impact > 0
+    assert lag.recommended_action == SimActionKind.RELEASE
     assert surge.recommended_action == SimActionKind.TOP_UP
     point = session.line_states[0].points[-1]
     assert (point.expected_p25, point.expected_p50, point.expected_p75) == pytest.approx(
@@ -39,33 +42,47 @@ def test_alert_thresholds(constructed: tuple[DatasetStore, tuple[PlanLine, ...]]
 
 
 @pytest.mark.parametrize(
-    ("action", "parameters", "cash", "field"),
+    ("action", "parameters", "receipt", "field"),
     [
-        (SimActionKind.RELEASE, {"units": 10}, 250.0, "released"),
-        (SimActionKind.RESELL, {"units": 10, "discount": 0.2}, 800.0, "resold"),
+        (SimActionKind.RELEASE, {"units": 10}, 25.0, "released"),
+        (SimActionKind.RESELL, {"units": 2, "discount": 0.2}, 80.0, "resold"),
     ],
 )
 def test_release_resell_accounting(
     constructed: tuple[DatasetStore, tuple[PlanLine, ...]],
     action: SimActionKind,
     parameters: dict[str, object],
-    cash: float,
+    receipt: float,
     field: str,
 ) -> None:
     session = make_session(constructed)
-    alert = next(a for a in session.alerts if a.kind == "release_deadline")
+    if action == SimActionKind.RESELL:
+        session.advance()
+    alert = next(
+        a
+        for a in session.alerts
+        if a.status == "open" and a.product_id == session.line_states[0].plan.product_id
+    )
     before = session.kpis()
+    before_unsold = session.line_states[0].unsold
     result = session.apply(SimActionRequest(alert.alert_id, action, parameters))
     assert result.applied
+    filled = session.events[-1].units
+    assert filled is not None
+    assert 0 <= filled <= int(str(parameters["units"]))
+    cash = filled * receipt
     assert result.kpis.realized_revenue == before.realized_revenue + cash
     assert result.kpis.realized_profit == before.realized_profit + cash
     assert result.kpis.static_plan_profit == before.static_plan_profit
     lot = session.line_states[0].lots[0]
-    assert lot.unsold == 90
-    assert getattr(lot, field) == 10
+    assert lot.unsold == before_unsold - filled
+    assert getattr(lot, field) == filled
     assert lot.unsold + lot.sold + lot.released + lot.resold == lot.bought
     assert session.events[-1].amount == cash
-    assert result.expected_impact == pytest.approx(cash - 100)
+    expected_units = int(str(parameters["units"])) * (
+        RESALE_FILL_PROBABILITY if action == SimActionKind.RESELL else 1
+    )
+    assert result.expected_impact == pytest.approx(expected_units * (receipt - 10))
     assert not session.apply(SimActionRequest(alert.alert_id, action, parameters)).applied
 
 
@@ -131,11 +148,11 @@ def test_deadline_hold_and_stale_alert(
     constructed: tuple[DatasetStore, tuple[PlanLine, ...]],
 ) -> None:
     session = make_session(constructed)
-    lag = next(a for a in session.alerts if a.kind == "pickup_lag")
+    lag = next(a for a in session.alerts if a.kind == "release_deadline")
     held = session.apply(SimActionRequest(lag.alert_id, SimActionKind.HOLD))
     assert held.applied
     assert next(a for a in session.alerts if a.alert_id == lag.alert_id).status == "dismissed"
-    release = next(a for a in session.alerts if a.kind == "release_deadline")
+    release = lag
     session.advance()
     assert not session.apply(
         SimActionRequest(release.alert_id, SimActionKind.RELEASE, {"units": 1})
@@ -164,9 +181,10 @@ def test_end_salvage_and_resale_once(
     result = session.apply(
         SimActionRequest(alert.alert_id, SimActionKind.RESELL, {"units": 10, "discount": 0.2})
     )
-    assert result.applied
-    assert result.kpis.realized_profit == before + 700
-    assert result.expected_impact == 700
+    assert not result.applied
+    assert "before travel" in result.message
+    assert result.kpis.realized_profit == before
+    assert result.expected_impact == 0
     after = session.to_dict()
     session.advance()
     assert session.to_dict() == after
@@ -174,16 +192,15 @@ def test_end_salvage_and_resale_once(
 
 def test_purchase_specific_refunds(constructed: tuple[DatasetStore, tuple[PlanLine, ...]]) -> None:
     session = make_session(constructed)
-    lag = next(a for a in session.alerts if a.kind == "pickup_lag")
-    deadline = next(a for a in session.alerts if a.kind == "release_deadline")
+    lag = next(a for a in session.alerts if a.kind == "release_deadline")
     assert session.apply(
         SimActionRequest(lag.alert_id, SimActionKind.TOP_UP, {"units": 10})
     ).applied
-    result = session.apply(
-        SimActionRequest(deadline.alert_id, SimActionKind.RELEASE, {"units": 101})
+    state, _, units, cash = session._perform(
+        session.line_states[0], SimActionKind.RELEASE, {"units": 101}
     )
-    assert result.applied
-    state = session.line_states[0]
+    assert units == 101
+    assert cash == 100 * 50 * 0.5 + 1 * 60 * 0.75
     assert state.receipts == 100 * 50 * 0.5 + 1 * 60 * 0.75
     assert state.lots[0].released == 100
     assert state.lots[1].released == 1
@@ -210,9 +227,15 @@ def test_cumulative_price_bound(constructed: tuple[DatasetStore, tuple[PlanLine,
     assert session.apply(
         SimActionRequest(alerts[0].alert_id, SimActionKind.REPRICE, {"price_multiplier": 0.5})
     ).applied
+    session.advance()
+    current = next(
+        a
+        for a in session.alerts
+        if a.status == "open" and a.product_id == session.line_states[0].plan.product_id
+    )
     before = session.to_dict()
     result = session.apply(
-        SimActionRequest(alerts[1].alert_id, SimActionKind.REPRICE, {"price_multiplier": 0.5})
+        SimActionRequest(current.alert_id, SimActionKind.REPRICE, {"price_multiplier": 0.5})
     )
     assert not result.applied
     assert "cumulative" in result.message

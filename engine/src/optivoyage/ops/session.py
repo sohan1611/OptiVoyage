@@ -11,11 +11,19 @@ from typing import Any, Literal, Self
 
 import numpy as np
 import pandas as pd
+from numpy.typing import NDArray
+from scipy.optimize import minimize_scalar
+from scipy.stats import binom
 
 from optivoyage.data.store import DatasetStore
 from optivoyage.domain.time import week_start
-from optivoyage.ops.forecast import PickupProfile, fit_pickup_profiles, pickup_point
-from optivoyage.ops.market import MarketReveal
+from optivoyage.ops.forecast import (
+    PickupProfile,
+    fit_pickup_profiles,
+    fit_price_support,
+    pickup_point,
+)
+from optivoyage.ops.market import RESALE_DEPTH_SHARE, RESALE_FILL_PROBABILITY, MarketReveal
 from optivoyage.ops.models import (
     AdvanceRequest,
     PickupPoint,
@@ -32,6 +40,7 @@ from optivoyage.ops.models import (
     finite,
     monday,
 )
+from optivoyage.optimize.distributions import WEIGHTS, QuantileDistributions
 from optivoyage.pipeline.planning import PlanLine
 from optivoyage.pricing.response import PriceResponse, fit_price_responses
 
@@ -202,7 +211,12 @@ class OpsSession:
         }
         self._offer_index: dict[tuple[str, date], tuple[str, ...]] = {}
         self._index_offers()
-        public_bookings = _unit_map(store.table("bookings"))
+        booking_frame = store.table("bookings")
+        public_bookings = _unit_map(booking_frame)
+        public_prices = {
+            (str(row.product_id), pd.Timestamp(row.stay_week).date()): float(row.avg_price)
+            for row in booking_frame.sort_values("booking_week").itertuples(index=False)
+        }
         public_cancels = _unit_map(store.table("cancellations"))
         quotes = (
             store.table("rate_quotes")
@@ -256,8 +270,23 @@ class OpsSession:
             )
         self._lines = tuple(states)
         self._static = self._lines
+        self._market_prices = {
+            state.plan.line_id: public_prices.get(
+                (state.plan.product_id, state.plan.travel_week), state.plan.selling_price
+            )
+            for state in states
+        }
+        self._resale_depth: dict[str, int] = {}
+        self._resale_used: dict[str, int] = {}
         self._forecast_cache: dict[str, tuple[LineState, date, float]] = {}
+        self._demand_cache: dict[str, tuple[date, int, QuantileDistributions]] = {}
+        self._recommended_parameters: dict[str, dict[str, object]] = {}
+        self._action_history: dict[str, list[tuple[date, str, float]]] = {}
+        self._kpis_cache: (
+            tuple[tuple[LineState, ...], tuple[LineState, ...], date, SimKpis] | None
+        ) = None
         self._responses = fit_price_responses(store)
+        self._price_support = fit_price_support(store)
         self._alerts: tuple[SimAlert, ...] = ()
         self._events: tuple[SimEvent, ...] = ()
         identity = json.dumps(
@@ -295,6 +324,28 @@ class OpsSession:
             market_rate=state.market_rate,
         )
 
+    def _reference_price(self, state: LineState) -> float:
+        return self._market_prices.get(state.plan.line_id, state.plan.selling_price)
+
+    @staticmethod
+    def _resale_price(state: LineState, discount: float) -> float:
+        return min(state.price, state.market_rate) * (1 - discount)
+
+    def _resale_available(self, state: LineState) -> int:
+        if self._current >= state.plan.travel_week:
+            return 0
+        return max(
+            0,
+            self._resale_depth.get(state.plan.line_id, 0)
+            - self._resale_used.get(state.plan.line_id, 0),
+        )
+
+    def _supported_price(self, state: LineState) -> bool:
+        lower, upper = self._price_support.get(
+            (state.plan.destination_id, state.plan.kind), (0.0, 0.0)
+        )
+        return lower <= state.price / state.market_rate <= upper
+
     def _remaining(self, state: LineState, price: float | None = None) -> float:
         if state.settled:
             return 0.0
@@ -306,17 +357,50 @@ class OpsSession:
             and cached[1] == self._current
         ):
             return cached[2]
-        reference_week = self._current if self._has_advanced else self._revealed
-        lead = max(0, (state.plan.travel_week - reference_week).days // 7)
-        profile = self._profile(state)
         response = self._response(state)
         ratio = response.conversion(price or state.price) / max(
-            response.conversion(state.plan.selling_price), 1e-12
+            response.conversion(self._reference_price(state)), 1e-12
         )
-        remaining = profile.remaining(lead, state.forecast_total, state.market_on_books) * ratio
+        remaining = float(self._distribution(state).quantiles[0, 3]) * ratio
         if price is None:
             self._forecast_cache[state.plan.line_id] = (state, self._current, remaining)
         return remaining
+
+    def _distribution(self, state: LineState) -> QuantileDistributions:
+        reference = self._current if self._has_advanced else self._revealed
+        cached = self._demand_cache.get(state.plan.line_id)
+        if cached is not None and cached[:2] == (reference, state.market_on_books):
+            return cached[2]
+        lead = max(0, (state.plan.travel_week - reference).days // 7)
+        quantiles = self._profile(state).quantiles(
+            lead, state.forecast_total, state.market_on_books
+        )
+        distribution = QuantileDistributions(quantiles)
+        self._demand_cache[state.plan.line_id] = (
+            reference,
+            state.market_on_books,
+            distribution,
+        )
+        return distribution
+
+    def _profit_grid(self, state: LineState) -> NDArray[np.float64]:
+        if state.settled:
+            return np.full(401, state.profit)
+        response = self._response(state)
+        scale = response.conversion(state.price) / max(
+            response.conversion(self._reference_price(state)), 1e-12
+        )
+        remaining = self._distribution(state).grid[0] * scale
+        # Both demand and retained capacity are net of customer cancellations.
+        # Refunds on bookings already held are common to the compared actions.
+        value = np.full(401, state.profit)
+        retention = self._retention(state)
+        for lot in state.lots:
+            sales = np.minimum(lot.unsold * retention, remaining)
+            value += sales * state.price + (lot.unsold - sales) * lot.salvage_value
+            value -= lot.booked_revenue * (1 - retention)
+            remaining = np.maximum(0, remaining - sales)
+        return value
 
     def _surplus(self, state: LineState) -> float:
         return max(0.0, state.unsold - self._inventory_needed(state))
@@ -330,9 +414,17 @@ class OpsSession:
 
     def kpis(self) -> SimKpis:
         """Return cash profit after all purchase costs, projected unsold units and net sales."""
+        cached = self._kpis_cache
+        if (
+            cached is not None
+            and cached[0] is self._lines
+            and cached[1] is self._static
+            and cached[2] == self._current
+        ):
+            return cached[3]
         sold = sum(state.sold for state in self._lines)
         bought = sum(lot.bought for state in self._lines for lot in state.lots)
-        return SimKpis(
+        result = SimKpis(
             sum(state.receipts for state in self._lines),
             sum(state.profit for state in self._lines),
             sum(state.profit for state in self._static),
@@ -340,6 +432,8 @@ class OpsSession:
             sum(self._surplus(state) for state in self._lines),
             sold / bought if bought else 0.0,
         )
+        self._kpis_cache = (self._lines, self._static, self._current, result)
+        return result
 
     def summary(self) -> SimSession:
         """Return only the frozen session transport fields, without persistence internals."""
@@ -426,15 +520,15 @@ class OpsSession:
         )
         if not trade:
             return state
-        response = self._response(state)
-        adjusted = (
-            units
-            * response.conversion(state.price)
-            / max(response.conversion(state.plan.selling_price), 1e-12)
-        )
         digest = hashlib.sha256(f"{state.plan.line_id}:{self._current}".encode()).digest()
         rng = np.random.default_rng([self._request.seed, int.from_bytes(digest[:8], "little")])
-        demand = max(0, floor(adjusted + float(rng.random())))
+        demand = self._market.booking_units(
+            self._current,
+            state.plan.product_id,
+            state.plan.travel_week,
+            state.price,
+            float(rng.random()),
+        )
         state, accepted, cash = self._trade(state, min(demand, state.unsold), cancel=False)
         if audit and accepted:
             self._emit(
@@ -486,6 +580,22 @@ class OpsSession:
         )
         self._index_offers()
         bookings = _unit_map(frames["bookings"])
+        prices = {
+            (str(row.product_id), pd.Timestamp(row.stay_week).date()): float(row.avg_price)
+            for row in frames["bookings"].itertuples(index=False)
+        }
+        self._resale_used = {}
+        self._resale_depth = {
+            state.plan.line_id: floor(
+                bookings.get((state.plan.product_id, state.plan.travel_week), 0)
+                * RESALE_DEPTH_SHARE
+            )
+            for state in self._lines
+        }
+        for state in self._lines:
+            key = (state.plan.product_id, state.plan.travel_week)
+            if key in prices:
+                self._market_prices[state.plan.line_id] = prices[key]
         cancels = _unit_map(frames["cancellations"])
         rates = {
             (str(row.product_id), pd.Timestamp(row.stay_week).date()): float(row.market_rate)
@@ -544,19 +654,15 @@ class OpsSession:
         return max(candidates, key=lambda o: (o.offer_week, o.offer_id), default=None)
 
     def _expected(self, state: LineState) -> float:
-        remaining = self._remaining(state)
-        retention = self._retention(state)
-        value = state.profit
-        for lot in state.lots:
-            sales = min(lot.unsold * retention, remaining)
-            value += sales * state.price + (lot.unsold - sales) * lot.salvage_value
-            remaining -= sales
-            if state.settled:
-                value -= lot.unsold * lot.salvage_value
-        return value
+        return float(self._profit_grid(state) @ WEIGHTS)
 
     def _perform(
-        self, state: LineState, action: SimActionKind, params: Mapping[str, object]
+        self,
+        state: LineState,
+        action: SimActionKind,
+        params: Mapping[str, object],
+        *,
+        fills: int | None = None,
     ) -> tuple[LineState, VisibleOffer | None, int, float]:
         allowed = {
             SimActionKind.REPRICE: {"price_multiplier"},
@@ -619,12 +725,21 @@ class OpsSession:
             raise ValueError("Action exceeds current unsold inventory")
         discount = self._number(params, "discount", 0.2)
         finite(discount, "discount", 0, 1)
+        if action == SimActionKind.RESELL:
+            if self._current >= state.plan.travel_week:
+                raise ValueError("Resale is only available before travel")
+            if units > self._resale_available(state):
+                raise ValueError("Resale order exceeds remaining line-week market depth")
+            if fills is not None:
+                if not 0 <= fills <= units:
+                    raise ValueError("Resale fills must lie within the requested units")
+                units = fills
         lots, remaining, cash = [], units, 0.0
         for lot in state.lots:
             eligible = action == SimActionKind.RESELL or self._current < lot.release_deadline
             count = min(remaining, lot.unsold) if eligible else 0
             amount = count * (
-                state.price * (1 - discount)
+                self._resale_price(state, discount)
                 if action == SimActionKind.RESELL
                 else lot.unit_cost * lot.refund_share
             )
@@ -659,11 +774,273 @@ class OpsSession:
         return value
 
     def _parameters(self, alert: SimAlert) -> dict[str, object]:
-        return (
-            {"price_multiplier": 1.05 if alert.kind == "pickup_surge" else 0.95}
-            if alert.recommended_action == SimActionKind.REPRICE
-            else {}
+        return dict(self._recommended_parameters.get(alert.alert_id, {}))
+
+    def _safe_surplus(self, state: LineState) -> int:
+        if state.settled:
+            return state.unsold
+        response = self._response(state)
+        scale = response.conversion(state.price) / max(
+            response.conversion(self._reference_price(state)), 1e-12
         )
+        # Do not dispose of stock based on extrapolated price suppression.
+        demand = float(self._distribution(state).ppf(0.9)[0]) * max(1.0, scale)
+        retention = self._retention(state)
+        if retention <= 0:
+            return 0
+        needed = demand / retention
+        return max(0, floor(state.unsold - needed))
+
+    def _price_values(self, state: LineState, prices: NDArray[np.float64]) -> NDArray[np.float64]:
+        response = self._response(state)
+        scales = np.array([response.conversion(float(price)) for price in prices]) / max(
+            response.conversion(self._reference_price(state)), 1e-12
+        )
+        remaining = scales[:, None] * self._distribution(state).grid[0]
+        value = np.full_like(remaining, state.profit)
+        retention = self._retention(state)
+        for lot in state.lots:
+            sales = np.minimum(lot.unsold * retention, remaining)
+            value += sales * prices[:, None] + (lot.unsold - sales) * lot.salvage_value
+            value -= lot.booked_revenue * (1 - retention)
+            remaining = np.maximum(0, remaining - sales)
+        return np.asarray(value @ WEIGHTS, dtype=np.float64)
+
+    def _optimal_price(self, state: LineState, lower: float, upper: float) -> float:
+        response = self._response(state)
+        demand = self._distribution(state).grid[0] / max(
+            response.conversion(self._reference_price(state)), 1e-12
+        )
+        retention = self._retention(state)
+        constant = state.profit - sum(lot.booked_revenue for lot in state.lots) * (1 - retention)
+
+        def value(price: float) -> float:
+            remaining = demand * response.conversion(price)
+            profit = constant
+            for lot in state.lots:
+                sales = np.minimum(lot.unsold * retention, remaining)
+                mean = float(sales @ WEIGHTS)
+                profit += mean * price + (lot.unsold - mean) * lot.salvage_value
+                remaining = np.maximum(0, remaining - sales)
+            return profit
+
+        prices = np.linspace(lower, upper, 31)
+        values = self._price_values(state, prices)
+        best = int(np.argmax(values))
+        price = float(prices[best])
+        tolerance = state.price * 1e-6
+        # At a binding bound, check the inward slope before refining. This
+        # avoids searching an interval whose maximum is already its endpoint.
+        inward = lower + tolerance if best == 0 else upper - tolerance
+        bound_optimum = best in (0, 30) and value(inward) <= values[best]
+        if not bound_optimum:
+            refined = minimize_scalar(
+                lambda candidate: -value(float(candidate)),
+                bounds=(float(prices[max(0, best - 1)]), float(prices[min(30, best + 1)])),
+                method="bounded",
+                options={"xatol": tolerance},
+            )
+            if refined.success and -refined.fun > values[best]:
+                price = float(refined.x)
+            elif not refined.success:
+                logger.warning(
+                    "Price refinement failed for %s; using grid optimum", state.plan.line_id
+                )
+        return min(max(price, lower * (1 + 1e-12)), upper * (1 - 1e-12))
+
+    def _disposal_size(self, state: LineState, action: SimActionKind, limit: int) -> int:
+        # FIFO cash and retained sales are piecewise linear in units removed.
+        # Integer optima occur beside demand/capacity or lot-boundary knots.
+        retention = self._retention(state)
+        response = self._response(state)
+        demand = (
+            self._distribution(state).grid[0]
+            * response.conversion(state.price)
+            / max(response.conversion(self._reference_price(state)), 1e-12)
+        )
+        knots = [np.array([0.0, float(limit)])]
+        prefix, eligible = 0, 0
+        for lot in state.lots:
+            prefix += lot.unsold
+            if action == SimActionKind.RESELL or self._current < lot.release_deadline:
+                eligible += lot.unsold
+            knots.append(np.array([float(eligible)]))
+            if retention > 0 and not state.settled:
+                knots.append(np.clip(prefix - demand / retention, 0, eligible))
+        raw = np.concatenate(knots)
+        sizes = np.unique(np.clip(np.concatenate((np.floor(raw), np.ceil(raw))), 0, limit))
+        grids = self._disposal_grids(state, action, sizes)
+        if action == SimActionKind.RESELL:
+            # Orders are sized before stochastic fills are known.
+            sizes = np.arange(limit + 1, dtype=np.float64)
+            grids = self._disposal_grids(state, action, sizes)
+            probabilities = binom.pmf(sizes[None, :], sizes[:, None], RESALE_FILL_PROBABILITY)
+            values = probabilities @ (grids @ WEIGHTS)
+        else:
+            values = grids @ WEIGHTS
+        return int(sizes[int(np.argmax(values))])
+
+    def _disposal_grids(
+        self,
+        state: LineState,
+        action: SimActionKind,
+        sizes: NDArray[np.float64],
+        discount: float = 0.2,
+    ) -> NDArray[np.float64]:
+        retention = self._retention(state)
+        response = self._response(state)
+        demand = (
+            self._distribution(state).grid[0]
+            * response.conversion(state.price)
+            / max(response.conversion(self._reference_price(state)), 1e-12)
+        )
+        cash = np.zeros(len(sizes))
+        remaining = np.broadcast_to(demand, (len(sizes), len(demand))).copy()
+        value = np.full_like(remaining, state.profit)
+        removed = np.zeros(len(sizes))
+        for lot in state.lots:
+            eligible_lot = action == SimActionKind.RESELL or self._current < lot.release_deadline
+            take = np.minimum(sizes - removed, lot.unsold) if eligible_lot else np.zeros(len(sizes))
+            removed += take
+            receipt = (
+                self._resale_price(state, discount)
+                if action == SimActionKind.RESELL
+                else lot.unit_cost * lot.refund_share
+            )
+            cash += take * (receipt - (lot.salvage_value if state.settled else 0))
+            if not state.settled:
+                stock = (lot.unsold - take)[:, None]
+                sales = np.minimum(stock * retention, remaining)
+                value += sales * state.price + (stock - sales) * lot.salvage_value
+                value -= lot.booked_revenue * (1 - retention)
+                remaining = np.maximum(0, remaining - sales)
+        return np.asarray(value + cash[:, None], dtype=np.float64)
+
+    def _action_grid(
+        self, state: LineState, action: SimActionKind, params: Mapping[str, object]
+    ) -> NDArray[np.float64]:
+        if action == SimActionKind.RESELL:
+            # Validate the requested order without observing its eventual fill.
+            self._perform(state, action, params)
+            units = self._units(params, max(0, floor(self._surplus(state))))
+            discount = self._number(params, "discount", 0.2)
+            fills = np.arange(units + 1, dtype=np.float64)
+            probabilities = binom.pmf(fills, units, RESALE_FILL_PROBABILITY)
+            return np.asarray(
+                probabilities @ self._disposal_grids(state, action, fills, discount),
+                dtype=np.float64,
+            )
+        updated, _, _, _ = self._perform(state, action, params)
+        return self._profit_grid(updated)
+
+    def _choose_action(self, state: LineState) -> tuple[SimActionKind, dict[str, object], float]:
+        """Compare incremental INR profit on the same observed demand scenarios.
+
+        A 90% service reserve protects future sales. Positive mean improvement
+        must cover the mean loss in the worst demand decile, plus one rupee.
+        These risk tolerances are fixed before evaluating forward replays.
+        """
+        hold: tuple[SimActionKind, dict[str, object], float] = (SimActionKind.HOLD, {}, 0.0)
+        history = self._action_history.get(state.plan.line_id, [])
+        if not state.settled and history and self._current - history[-1][0] < 2 * WEEK:
+            return hold
+        baseline = self._profit_grid(state)
+        candidates: list[tuple[SimActionKind, dict[str, object]]] = []
+        surplus = self._safe_surplus(state)
+        topped_up = any(action == SimActionKind.TOP_UP for _, action, _ in history)
+        if surplus and (state.settled or not topped_up):
+            eligible = sum(lot.unsold for lot in state.lots if self._current < lot.release_deadline)
+            imminent = any(
+                lot.unsold and self._current < lot.release_deadline <= self._current + WEEK
+                for lot in state.lots
+            )
+            if imminent and eligible:
+                units = self._disposal_size(state, SimActionKind.RELEASE, min(surplus, eligible))
+                if units:
+                    candidates.append((SimActionKind.RELEASE, {"units": units}))
+            if 0 < (state.plan.travel_week - self._current).days <= 7 and self._resale_available(
+                state
+            ):
+                units = self._disposal_size(
+                    state, SimActionKind.RESELL, min(surplus, self._resale_available(state))
+                )
+                if units:
+                    candidates.append((SimActionKind.RESELL, {"units": units, "discount": 0.2}))
+        if not state.settled and state.unsold and self._supported_price(state):
+            support_low, support_high = self._price_support[
+                (state.plan.destination_id, state.plan.kind)
+            ]
+            lower = max(
+                state.market_rate * support_low,
+                MIN_PRICE_MULTIPLIER * state.plan.selling_price,
+                MIN_PRICE_MULTIPLIER * state.price,
+            )
+            upper = min(
+                state.market_rate * support_high,
+                MAX_PRICE_MULTIPLIER * state.plan.selling_price,
+                MAX_PRICE_MULTIPLIER * state.price,
+            )
+            # A price decision lasts through travel; subsequent changes can only
+            # continue its direction, even after the two-week observation pause.
+            for _, action, direction in history:
+                if action == SimActionKind.REPRICE:
+                    if direction > 0:
+                        lower = max(lower, state.price)
+                    elif direction < 0:
+                        upper = min(upper, state.price)
+            if upper - lower > state.price * 1e-6:
+                price = self._optimal_price(state, lower, upper)
+                candidates.append(
+                    (SimActionKind.REPRICE, {"price_multiplier": price / state.price})
+                )
+        # A disposal protects a surplus, so buying back that inventory before
+        # travel would contradict the decision's service horizon.
+        disposed = any(
+            action in (SimActionKind.RELEASE, SimActionKind.RESELL) for _, action, _ in history
+        )
+        offer = self._current_offer(state)
+        if (
+            offer is not None
+            and not state.settled
+            and not disposed
+            and self._supported_price(state)
+        ):
+            first = max(1, ceil(offer.min_units / offer.lot_size))
+            last = offer.remaining // offer.lot_size
+            response = self._response(state)
+            scale = response.conversion(state.price) / max(
+                response.conversion(self._reference_price(state)), 1e-12
+            )
+            retention = self._retention(state)
+            residual = np.maximum(
+                0, self._distribution(state).grid[0] * scale - state.unsold * retention
+            )
+            salvage = min(state.plan.salvage_value, 0.95 * offer.unit_cost)
+
+            def gain(lots: int) -> float:
+                units = lots * offer.lot_size
+                sales = float(np.minimum(residual, units * retention) @ WEIGHTS)
+                return sales * (state.price - salvage) + units * (salvage - offer.unit_cost)
+
+            # Expected retained sales are concave in stock. Binary search the
+            # last profitable marginal lot instead of buying to a demand median.
+            lo, hi = first, last
+            while lo < hi:
+                middle = (lo + hi) // 2
+                if gain(middle + 1) > gain(middle):
+                    lo = middle + 1
+                else:
+                    hi = middle
+            if first <= lo <= last and gain(lo) > 0:
+                candidates.append((SimActionKind.TOP_UP, {"units": lo * offer.lot_size}))
+        best_action, best_params, best_impact = hold
+        for action, params in candidates:
+            delta = self._action_grid(state, action, params) - baseline
+            impact = float(delta @ WEIGHTS)
+            downside = max(0.0, -float(np.mean(np.sort(delta)[:41])))
+            if impact > downside + 1.0 and impact > best_impact:
+                best_action, best_params, best_impact = action, params, impact
+        return best_action, best_params, best_impact
 
     def _alert_state(self, alert: SimAlert) -> LineState:
         return next(
@@ -686,60 +1063,46 @@ class OpsSession:
             if state.plan.travel_week < self._current or not state.points:
                 continue
             point = state.points[-1]
-            signals: list[
-                tuple[
-                    Literal["pickup_lag", "pickup_surge", "release_deadline", "unsold_stock"],
-                    Literal["info", "warning", "critical"],
-                    SimActionKind,
-                ]
-            ] = []
-            if point.lead >= 2 and point.bookings_on_hand < point.expected_p25:
-                signals.append(("pickup_lag", "warning", SimActionKind.REPRICE))
-            if point.bookings_on_hand > point.expected_p75:
-                topup = (
-                    self._current_offer(state) is not None
-                    and self._inventory_needed(state) > state.unsold
-                )
-                action = SimActionKind.TOP_UP if topup else SimActionKind.REPRICE
-                signals.append(
-                    ("pickup_surge", "info", action if not state.settled else SimActionKind.HOLD)
-                )
-            if self._surplus(state) > 0:
-                if any(
-                    lot.unsold and self._current < lot.release_deadline <= self._current + WEEK
-                    for lot in state.lots
-                ):
-                    signals.append(("release_deadline", "warning", SimActionKind.RELEASE))
-                if point.lead <= 1:
-                    signals.append(("unsold_stock", "critical", SimActionKind.RESELL))
-            for kind, severity, action in signals:
-                identity = f"{self._id}:{self._current}:{state.plan.line_id}:{kind}"
-                alert = SimAlert(
-                    "alert-" + hashlib.sha256(identity.encode()).hexdigest()[:24],
-                    self._current,
-                    kind,
-                    state.plan.product_id,
-                    state.plan.product_name,
-                    state.plan.travel_week,
-                    severity,
-                    f"{kind.replace('_', ' ')}: market on books {point.bookings_on_hand}; projected unsold {self._surplus(state):.1f} units",
-                    action,
-                    0.0,
-                )
-                try:
-                    candidate, _, _, _ = self._perform(state, action, self._parameters(alert))
-                    impact = self._expected(candidate) - self._expected(state)
-                except ValueError as exc:
-                    logger.warning("Recommendation unavailable for %s: %s", state.plan.line_id, exc)
-                    alert = replace(
-                        alert,
-                        recommended_action=SimActionKind.HOLD,
-                        message=f"{alert.message}; hold: {exc}",
-                    )
-                    impact = 0.0
-                alert = replace(alert, expected_impact=impact)
-                self._alerts += (alert,)
-                self._emit(state, "alert", None, impact, alert.message)
+            kind: Literal["pickup_lag", "pickup_surge", "release_deadline", "unsold_stock"]
+            severity: Literal["info", "warning", "critical"] = "info"
+            deadline = any(
+                lot.unsold and self._current < lot.release_deadline <= self._current + WEEK
+                for lot in state.lots
+            )
+            action, params, impact = self._choose_action(state)
+            # Combine concurrent signals into one actionable line/week decision.
+            if deadline and self._surplus(state) > 0:
+                kind, severity = "release_deadline", "warning"
+            elif point.lead <= 1 and state.unsold:
+                kind, severity = "unsold_stock", "critical"
+            elif point.bookings_on_hand > point.expected_p75:
+                kind = "pickup_surge"
+            elif point.lead >= 2 and point.bookings_on_hand < point.expected_p25:
+                kind, severity = "pickup_lag", "warning"
+            elif action != SimActionKind.HOLD:
+                kind = "pickup_surge" if action == SimActionKind.TOP_UP else "pickup_lag"
+            else:
+                continue
+            identity = f"{self._id}:{self._current}:{state.plan.line_id}"
+            alert = SimAlert(
+                "alert-" + hashlib.sha256(identity.encode()).hexdigest()[:24],
+                self._current,
+                kind,
+                state.plan.product_id,
+                state.plan.product_name,
+                state.plan.travel_week,
+                severity,
+                f"{kind.replace('_', ' ')}: market on books {point.bookings_on_hand}; "
+                f"projected unsold {self._surplus(state):.1f} units; "
+                f"{action} expected profit improvement INR {impact:.2f}",
+                action,
+                impact,
+            )
+            if any(a.alert_id == alert.alert_id for a in self._alerts):
+                continue
+            self._recommended_parameters[alert.alert_id] = params
+            self._alerts += (alert,)
+            self._emit(state, "alert", None, impact, alert.message)
 
     def apply(self, request: SimActionRequest) -> SimActionResult:
         """Apply an open current-week alert action atomically; invalid actions leave state intact.
@@ -761,16 +1124,41 @@ class OpsSession:
                         else {}
                     )
                     params.update(request.parameters or {})
-                    updated, offer, units, cash = self._perform(state, request.action, params)
-                    impact = self._expected(updated) - self._expected(state)
+                    estimate = self._action_grid(state, request.action, params)
+                    impact = float((estimate - self._profit_grid(state)) @ WEIGHTS)
+                    requested_resale = 0
+                    fills = None
+                    if request.action == SimActionKind.RESELL:
+                        requested_resale = self._units(params, max(0, floor(self._surplus(state))))
+                        fills = self._market.resale_fill(
+                            self._current,
+                            state.plan.product_id,
+                            state.plan.travel_week,
+                            requested_resale,
+                            self._request.seed,
+                            self._resale_used.get(state.plan.line_id, 0),
+                        )
+                    updated, offer, units, cash = self._perform(
+                        state, request.action, params, fills=fills
+                    )
                 except ValueError as exc:
                     message = str(exc)
                 else:
-                    self._lines = tuple(
-                        updated if s.plan.line_id == state.plan.line_id else s for s in self._lines
-                    )
+                    if updated is not state:
+                        self._lines = tuple(
+                            updated if s.plan.line_id == state.plan.line_id else s
+                            for s in self._lines
+                        )
                     if offer is not None:
                         self._offers[offer.offer_id] = offer
+                    if requested_resale:
+                        self._resale_used[state.plan.line_id] = (
+                            self._resale_used.get(state.plan.line_id, 0) + requested_resale
+                        )
+                    if request.action != SimActionKind.HOLD:
+                        self._action_history.setdefault(state.plan.line_id, []).append(
+                            (self._current, request.action.value, updated.price - state.price)
+                        )
                     status: Literal["accepted", "dismissed"] = (
                         "dismissed" if request.action == SimActionKind.HOLD else "accepted"
                     )
@@ -823,8 +1211,22 @@ class OpsSession:
                 }
                 for k, v in self._responses.items()
             ],
+            "price_support": [
+                {"destination": key[0], "kind": key[1], "lower": bounds[0], "upper": bounds[1]}
+                for key, bounds in self._price_support.items()
+            ],
             "alerts": [a.to_dict() for a in self._alerts],
             "events": [e.to_dict() for e in self._events],
+            "recommended_parameters": {
+                key: dict(params) for key, params in self._recommended_parameters.items()
+            },
+            "market_prices": dict(self._market_prices),
+            "resale_depth": dict(self._resale_depth),
+            "resale_used": dict(self._resale_used),
+            "action_history": {
+                key: [[week.isoformat(), action, direction] for week, action, direction in rows]
+                for key, rows in self._action_history.items()
+            },
         }
 
     @classmethod
@@ -842,7 +1244,22 @@ class OpsSession:
         self._has_advanced = value["has_advanced"]
         self._lines = tuple(LineState.from_dict(s) for s in value["lines"])
         self._static = tuple(LineState.from_dict(s) for s in value["static"])
+        self._market_prices = dict(value.get("market_prices", {}))
+        self._resale_depth = dict(value.get("resale_depth", {}))
+        self._resale_used = dict(value.get("resale_used", {}))
         self._forecast_cache = {}
+        self._kpis_cache = None
+        self._demand_cache = {}
+        self._recommended_parameters = {
+            key: dict(params) for key, params in value.get("recommended_parameters", {}).items()
+        }
+        self._action_history = {
+            key: [
+                (date.fromisoformat(week), action, float(direction))
+                for week, action, direction in rows
+            ]
+            for key, rows in value.get("action_history", {}).items()
+        }
         self._offers = {o.offer_id: o for o in (VisibleOffer.from_dict(o) for o in value["offers"])}
         self._keys = {(s.plan.product_id, s.plan.travel_week) for s in self._lines}
         self._index_offers()
@@ -852,7 +1269,12 @@ class OpsSession:
         self._responses = {
             (p["destination"], p["kind"]): PriceResponse(**p["value"]) for p in value["responses"]
         }
+        self._price_support = {
+            (row["destination"], row["kind"]): (float(row["lower"]), float(row["upper"]))
+            for row in value.get("price_support", [])
+        }
         self._alerts = tuple(SimAlert.from_dict(a) for a in value["alerts"])
         self._events = tuple(SimEvent.from_dict(e) for e in value["events"])
         self._market = MarketReveal(store)
+        self._market.reveal(self._revealed)
         return self

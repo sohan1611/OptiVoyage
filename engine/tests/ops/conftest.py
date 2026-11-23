@@ -36,6 +36,10 @@ def constructed(
     products = tiny_twin.catalog.products.iloc[:2]
     observed = {name: frame.iloc[:0].copy() for name, frame in tiny_twin.observed.items()}
     hidden = {name: frame.copy() for name, frame in tiny_twin.hidden.items()}
+    hidden["product_params"].loc[
+        hidden["product_params"]["product_id"].isin(products["product_id"]),
+        ["conv_ref", "price_elasticity"],
+    ] = [0.05, -4.0]
     for name in ("bookings", "cancellations", "rate_quotes", "allotment_offers"):
         hidden[f"future_{name}"] = hidden[f"future_{name}"].iloc[:0].copy()
     history, searches, quotes, offers, bookings, cancels, future_quotes, future_offers = (

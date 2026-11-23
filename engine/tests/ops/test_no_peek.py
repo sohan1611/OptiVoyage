@@ -50,6 +50,13 @@ def test_unrevealed_rows_do_not_affect_current_state(
     assert original.alerts == changed.alerts
     for line in plan:
         assert original.pickup(line.line_id) == changed.pickup(line.line_id)
+    for alert in original.alerts:
+        if alert.status == "open":
+            left = original.recommendation(alert.alert_id)
+            right = changed.recommendation(alert.alert_id)
+            assert left == right
+            assert original.apply(left) == changed.apply(right)
+    assert original.to_dict() == changed.to_dict()
     original.advance()
     changed.advance()
     assert original.to_dict() != changed.to_dict()
@@ -65,14 +72,14 @@ def test_hidden_access_is_confined_to_reveal(
 
     def read_hidden(self: DatasetStore, name: str) -> pd.DataFrame:
         assert self.allow_hidden
-        assert name in {f"future_{name}" for name in EVENTS}
+        assert name in {"product_params"} | {f"future_{name}" for name in EVENTS}
         accesses.append(name)
         return original(self, name)
 
     monkeypatch.setattr(DatasetStore, "hidden", read_hidden)
     session = OpsSession(store, plan, SimSessionRequest("p", 0))
     initial = list(accesses)
-    assert len(initial) == 4
+    assert len(initial) == 5
     session.advance()
     _ = session.alerts, session.kpis(), session.pickup(plan[0].line_id), session.to_dict()
     assert accesses == initial

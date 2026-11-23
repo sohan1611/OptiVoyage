@@ -8,6 +8,10 @@ if (process.argv.some((argument) => argument.includes('edge-live'))) {
   process.env.OV_E2E_LIVE = '1';
 }
 const live = process.env.OV_E2E_LIVE === '1';
+// GitHub runners use bundled Chromium; local runs (which also set CI for pnpm) use Edge.
+const browser = process.env.GITHUB_ACTIONS
+  ? devices['Desktop Chrome']
+  : { ...devices['Desktop Edge'], channel: 'msedge' };
 const output = join(tmpdir(), 'ov-playwright', live ? 'live' : 'mock');
 const python = resolve(
   '..',
@@ -38,14 +42,13 @@ export default defineConfig({
     {
       name: 'edge',
       testIgnore: '**/live/**',
-      use: { ...devices['Desktop Edge'], channel: 'msedge' },
+      use: { ...browser },
     },
     {
       name: 'edge-live',
       testMatch: '**/live/**/*.spec.ts',
       use: {
-        ...devices['Desktop Edge'],
-        channel: 'msedge',
+        ...browser,
         serviceWorkers: 'block',
       },
     },

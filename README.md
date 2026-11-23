@@ -59,6 +59,20 @@ pwsh scripts/verify.ps1                                  # lint, types, tests an
 
 Set `VITE_API_MOCKS=false` to point the console at the real API on port 8000.
 
+## Run with Docker
+
+With Docker Engine and the Compose plugin installed, run from the repository root:
+
+```sh
+docker compose up --build --wait --wait-timeout 600
+```
+
+Open http://localhost:8080 for the console (mocks disabled) or http://localhost:8000/api/docs for API documentation. The first startup generates the small dataset and prepares the planning context, which can take several minutes. Services start after their dependencies pass health checks.
+
+PostgreSQL data and API artifacts persist in the named `postgres_data` and `api_data` volumes. The API image also supports standalone use with SQLite at `/data/optivoyage.db`; Compose selects PostgreSQL instead. Mount a volume at `/data` when running the API image directly.
+
+Run `docker compose down` to stop the stack while keeping data. The included database credentials are for local development.
+
 ## Technology
 
 Python 3.14 · pandas · NumPy · DuckDB · pandera · LightGBM · Prophet · SciPy/HiGHS · OR-Tools · FastAPI · SQLAlchemy · PostgreSQL · React 19 · TypeScript · Vite · Tailwind CSS · TanStack · ECharts · Docker.

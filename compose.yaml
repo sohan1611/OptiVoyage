@@ -24,7 +24,7 @@ services:
       db:
         condition: service_healthy
     volumes:
-      - ./artifacts:/app/artifacts
+      - api_data:/data
   web:
     build:
       context: .
@@ -32,7 +32,9 @@ services:
     ports:
       - "8080:80"
     depends_on:
-      - api
+      api:
+        condition: service_healthy
 
 volumes:
   postgres_data:
+  api_data:

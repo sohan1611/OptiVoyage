@@ -1,13 +1,13 @@
 """Lot-hinge integer purchasing with exact scenario recourse and a loss-CVaR penalty."""
 
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from time import perf_counter
 
 import numpy as np
 import pandas as pd
 from scipy.optimize import Bounds, LinearConstraint
-from scipy.sparse import coo_matrix, csc_matrix
+from scipy.sparse import coo_matrix, csc_matrix, hstack, vstack
 
 from optivoyage.demand.baseline import QUANTILE_COLUMNS, QUANTILES
 from optivoyage.optimize._portfolio import (
@@ -15,8 +15,10 @@ from optivoyage.optimize._portfolio import (
     IntArray,
     PortfolioData,
     feasible_quantities,
+    loss_tail,
     prepare_data,
     risk_objective,
+    scenario_profits,
     validate_options,
 )
 from optivoyage.optimize.distributions import QuantileDistributions
@@ -70,6 +72,109 @@ class _Model:
     matrix: csc_matrix
     constraint_upper: FloatArray
     size: ModelSize
+    hinge_items: IntArray
+    hinge_knots: IntArray
+    scale: float
+
+
+def _reallocation_loss(data: PortfolioData, quantities: IntArray, incumbent: IntArray) -> float:
+    increase = np.maximum(data.cost - data.salvage, 0)
+    decrease = np.maximum(np.maximum(data.price, data.salvage) - data.cost, 0)
+    return float(
+        increase @ np.maximum(quantities - incumbent, 0)
+        + decrease @ np.maximum(incumbent - quantities, 0)
+    )
+
+
+def _limit_reallocation_loss(
+    model: _Model, data: PortfolioData, incumbent: IntArray, limit: float
+) -> _Model:
+    """Bound INR downside of quantity changes for any demand at unchanged prices."""
+    n, offset = len(incumbent), model.size.variables
+    item = np.arange(n)
+    increase = np.maximum(data.cost - data.salvage, 0) / model.scale
+    decrease = np.maximum(np.maximum(data.price, data.salvage) - data.cost, 0) / model.scale
+    extra = coo_matrix(
+        (
+            np.r_[
+                increase * data.lots, -np.ones(n), -decrease * data.lots, -np.ones(n), np.ones(n)
+            ],
+            (
+                np.r_[item, item, n + item, n + item, np.full(n, 2 * n)],
+                np.r_[item, offset + item, item, offset + item, offset + item],
+            ),
+        ),
+        shape=(2 * n + 1, offset + n),
+    )
+    matrix = vstack(
+        [hstack([model.matrix, csc_matrix((model.size.constraints, n))]), extra], format="csc"
+    )
+    return replace(
+        model,
+        objective=np.r_[model.objective, np.zeros(n)],
+        integrality=np.r_[model.integrality, np.zeros(n, dtype=np.int64)],
+        lower=np.r_[model.lower, np.zeros(n)],
+        upper=np.r_[model.upper, np.full(n, np.inf)],
+        matrix=matrix,
+        constraint_upper=np.r_[
+            model.constraint_upper, increase * incumbent, -decrease * incumbent, limit / model.scale
+        ],
+        size=replace(
+            model.size, variables=offset + n, constraints=matrix.shape[0], nonzeros=int(matrix.nnz)
+        ),
+    )
+
+
+def _reference_cut(
+    model: _Model,
+    data: PortfolioData,
+    quantities: IntArray,
+    risk_aversion: float,
+    alpha: float,
+    floor: float,
+) -> _Model:
+    """Add the exact expected-loss curve plus one valid weighted CVaR tail."""
+    item_profits = scenario_profits(data, quantities)[1]
+    profits = item_profits.sum(axis=1)
+    weights = np.full(len(profits), 1 / len(profits))
+    if risk_aversion:
+        weights += risk_aversion * loss_tail(-profits, alpha)[2]
+    weighted_purchase = weights @ data.purchase
+    coefficients = np.zeros(model.size.variables)
+    n = len(quantities)
+    for i in range(n):
+        if model.lower[i] == model.upper[i]:
+            if quantities[i] > 0:
+                item_loss = -item_profits[:, i]
+                coefficients[i] = float(weights @ item_loss) / (quantities[i] / data.lots[i])
+            continue
+        maximum = int(data.available[i] // data.lots[i])
+        if not maximum:
+            continue
+        sales_lot = data.lots[i] * data.retention[:, i]
+        bounded = np.minimum(data.demand[:, i], maximum * sales_lot)
+        knots = np.floor(
+            np.divide(bounded, sales_lot, out=np.zeros_like(bounded), where=sales_lot > 0)
+        ).astype(np.int64)
+        remainder = bounded - knots * sales_lot
+        margin = np.maximum(data.margin[:, i], 0)
+        below, above = margin * (sales_lot - remainder), margin * remainder
+        coefficients[i] = weighted_purchase[i] * data.lots[i] + float(
+            weights @ (-margin * sales_lot + np.where(knots == 0, below, 0))
+        )
+        bends = np.bincount(knots, weights=weights * below, minlength=maximum + 2) + np.bincount(
+            knots + 1, weights=weights * above, minlength=maximum + 2
+        )
+        hinges = np.flatnonzero(model.hinge_items == i)
+        coefficients[2 * n + hinges] = bends[model.hinge_knots[hinges]]
+    row = csc_matrix((coefficients / model.scale)[None, :])
+    matrix = vstack([model.matrix, row], format="csc")
+    return replace(
+        model,
+        matrix=matrix,
+        constraint_upper=np.r_[model.constraint_upper, -floor / model.scale],
+        size=replace(model.size, constraints=model.size.constraints + 1, nonzeros=int(matrix.nnz)),
+    )
 
 
 def _build_model(
@@ -80,6 +185,9 @@ def _build_model(
     destination_share: float,
     supplier_share: float,
     min_items: int | None,
+    objective_floor: float | None = None,
+    fixed_quantities: IntArray | None = None,
+    complete_hinges: bool = False,
 ) -> _Model:
     n, scenarios = len(data.item_ids), len(data.demand)
     item = np.arange(n, dtype=np.int64)
@@ -110,6 +218,20 @@ def _build_model(
     pairs, inverse = np.unique(
         np.column_stack([owners[active], thresholds[active]]), axis=0, return_inverse=True
     )
+    if complete_hinges:
+        counts = np.maximum(0, maximum - 1)
+        starts = np.r_[0, np.cumsum(counts)]
+        pairs = (
+            np.column_stack(
+                [
+                    np.repeat(item, counts),
+                    np.concatenate([np.arange(1, max(1, int(limit))) for limit in maximum]),
+                ]
+            )
+            if n
+            else np.empty((0, 2), dtype=np.int64)
+        )
+        inverse = starts[owners[active]] + thresholds[active] - 1
     hinge_items, hinge_knots = pairs[:, 0], pairs[:, 1]
     hinges = len(pairs)
     hinge = 2 * n + np.arange(hinges, dtype=np.int64)
@@ -130,6 +252,14 @@ def _build_model(
     upper = np.full(variables, np.inf)
     upper[:n], upper[n : 2 * n] = maximum, 1
     upper[hinge] = maximum[hinge_items] - hinge_knots
+    if fixed_quantities is not None:
+        fixed = fixed_quantities >= 0
+        fixed_lots = fixed_quantities / data.lots
+        lower[:n][fixed] = upper[:n][fixed] = fixed_lots[fixed]
+        lower[n : 2 * n][fixed] = upper[n : 2 * n][fixed] = fixed_quantities[fixed] > 0
+        fixed_hinges = fixed[hinge_items]
+        hinge_values = np.maximum(0, fixed_lots[hinge_items] - hinge_knots)
+        lower[hinge[fixed_hinges]] = upper[hinge[fixed_hinges]] = hinge_values[fixed_hinges]
     integrality = np.zeros(variables, dtype=np.int64)
     integrality[: 2 * n] = 1
     destination_start = 1
@@ -139,7 +269,8 @@ def _build_model(
     hinge_start = maximum_start + n
     tail_start = hinge_start + hinges
     diversity_row = tail_start + scenarios
-    constraints = diversity_row + int(min_items is not None)
+    floor_row = diversity_row + int(min_items is not None)
+    constraints = floor_row + int(objective_floor is not None)
     spend = data.cost * lots / scale
     rows = [
         np.zeros(n, dtype=np.int64),
@@ -196,13 +327,30 @@ def _build_model(
         columns.append(n + item)
         values.append(-np.ones(n))
         constraint_upper[diversity_row] = -min_items
+    if objective_floor is not None:
+        nonzero = np.flatnonzero(objective)
+        rows.append(np.full(len(nonzero), floor_row, dtype=np.int64))
+        columns.append(nonzero)
+        values.append(objective[nonzero])
+        constraint_upper[floor_row] = -objective_floor / scale
     matrix = coo_matrix(
         (np.concatenate(values), (np.concatenate(rows), np.concatenate(columns))),
         shape=(constraints, variables),
     ).tocsc()
     matrix.eliminate_zeros()
     size = ModelSize(n, scenarios, variables, 2 * n, constraints, int(matrix.nnz))
-    return _Model(objective, integrality, lower, upper, matrix, constraint_upper, size)
+    return _Model(
+        objective,
+        integrality,
+        lower,
+        upper,
+        matrix,
+        constraint_upper,
+        size,
+        hinge_items,
+        hinge_knots,
+        scale,
+    )
 
 
 def _greedy_quantities(
@@ -237,15 +385,61 @@ def _finish_solution(
     message: str,
     size: ModelSize,
     started: float,
+    incumbent_quantities: IntArray | None = None,
+    reference_data: PortfolioData | None = None,
+    reference_floor: float | None = None,
+    fixed_quantities: IntArray | None = None,
+    max_reallocation_loss: float | None = None,
 ) -> PortfolioSolution:
     greedy = _greedy_quantities(items, data, budget, destination_share, supplier_share)
     greedy_value = risk_objective(data, greedy, risk_aversion, alpha)
     if not min_items and greedy_value < 0:
         greedy = np.zeros(len(items), dtype=np.int64)
         greedy_value = 0.0
+    if incumbent_quantities is not None:
+        incumbent_value = risk_objective(data, incumbent_quantities, risk_aversion, alpha)
+        reference_valid = (
+            reference_data is None
+            or reference_floor is None
+            or risk_objective(reference_data, greedy, risk_aversion, alpha)
+            >= reference_floor - 1e-6
+        )
+        fixed_valid = fixed_quantities is None or np.all(
+            (fixed_quantities < 0) | (greedy == fixed_quantities)
+        )
+        loss_valid = (
+            max_reallocation_loss is None
+            or _reallocation_loss(data, greedy, incumbent_quantities)
+            <= max_reallocation_loss + 1e-6
+        )
+        if (
+            incumbent_value > greedy_value
+            or not reference_valid
+            or not fixed_valid
+            or not loss_valid
+            or not feasible_quantities(
+                data, greedy, budget, destination_share, supplier_share, min_items
+            )
+        ):
+            greedy, greedy_value = incumbent_quantities.copy(), incumbent_value
     candidate_valid = quantities is not None and feasible_quantities(
         data, quantities, budget, destination_share, supplier_share, min_items
     )
+    if candidate_valid and fixed_quantities is not None:
+        candidate_valid = bool(np.all((fixed_quantities < 0) | (quantities == fixed_quantities)))
+    if candidate_valid and max_reallocation_loss is not None:
+        assert quantities is not None
+        assert incumbent_quantities is not None
+        candidate_valid = (
+            _reallocation_loss(data, quantities, incumbent_quantities)
+            <= max_reallocation_loss + 1e-6
+        )
+    if candidate_valid and reference_data is not None and reference_floor is not None:
+        assert quantities is not None
+        candidate_valid = (
+            risk_objective(reference_data, quantities, risk_aversion, alpha)
+            >= reference_floor - 1e-6
+        )
     value = (
         risk_objective(data, quantities, risk_aversion, alpha)
         if quantities is not None and candidate_valid
@@ -288,14 +482,26 @@ def solve_portfolio(
     min_items: int | None = None,
     time_limit: float = 60,
     gap: float = 0.005,
+    *,
+    incumbent_quantities: IntArray | None = None,
+    free_item_ids: tuple[str, ...] | None = None,
+    reference_scenarios: ScenarioSet | None = None,
+    max_reallocation_loss: float | None = None,
 ) -> PortfolioSolution:
     """Buy whole lots under INR budget/caps, maximizing mean profit minus lambda CVaR.
 
-    Supply screened economics rows (usually the top 300 from screen) and an
+    Supply screened economics rows including every incumbent purchase and an
     aligned ScenarioSet (usually 256 in-sample draws). Extra scenario columns
     are allowed. Sales are continuous; activation and lot counts are integer.
     Retain a feasible time-limited incumbent, otherwise return an explicitly
     diagnosed greedy fallback. The returned objective is recomputed from sales.
+    Optional feasible incumbent units supply a model objective floor and survive
+    solver failure. With free_item_ids, other rows stay fixed to the incumbent;
+    their spend and joint scenario profit remain in every constraint.
+    Optional reference draws add a second objective floor at the incumbent;
+    deterministic convex-loss cuts enforce it without enlarging scenario recourse.
+    An optional INR reallocation-loss cap bounds the demand-independent downside
+    of changing incumbent units at unchanged selling prices and acquisition costs.
     """
     started = perf_counter()
     validate_options(
@@ -309,32 +515,103 @@ def solve_portfolio(
         gap,
     )
     data = prepare_data(items, scenarios)
+    objective_floor, fixed_quantities = None, None
+    if incumbent_quantities is not None:
+        incumbent_quantities = np.asarray(incumbent_quantities)
+        if (
+            incumbent_quantities.shape != (len(items),)
+            or not np.issubdtype(incumbent_quantities.dtype, np.integer)
+            or not feasible_quantities(
+                data,
+                incumbent_quantities,
+                budget,
+                max_destination_share,
+                max_supplier_share,
+                min_items,
+            )
+        ):
+            raise ValueError(
+                "incumbent_quantities must be a feasible integer N-vector in item order"
+            )
+        objective_floor = risk_objective(data, incumbent_quantities, risk_aversion, alpha)
+    if free_item_ids is not None:
+        if incumbent_quantities is None or not set(free_item_ids).issubset(data.item_ids):
+            raise ValueError("free_item_ids require an incumbent and must identify portfolio rows")
+        fixed_quantities = np.where(
+            items["item_id"].isin(free_item_ids), -1, incumbent_quantities
+        ).astype(np.int64)
     model = _build_model(
-        data, budget, risk_aversion, alpha, max_destination_share, max_supplier_share, min_items
+        data,
+        budget,
+        risk_aversion,
+        alpha,
+        max_destination_share,
+        max_supplier_share,
+        min_items,
+        objective_floor,
+        fixed_quantities,
+        reference_scenarios is not None,
     )
+    if max_reallocation_loss is not None:
+        if (
+            incumbent_quantities is None
+            or not np.isfinite(max_reallocation_loss)
+            or max_reallocation_loss < 0
+        ):
+            raise ValueError(
+                "max_reallocation_loss requires an incumbent and finite nonnegative INR"
+            )
+        model = _limit_reallocation_loss(model, data, incumbent_quantities, max_reallocation_loss)
+    reference, reference_floor = None, None
+    if reference_scenarios is not None:
+        if incumbent_quantities is None:
+            raise ValueError("reference_scenarios require incumbent_quantities")
+        reference = prepare_data(items, reference_scenarios)
+        reference_floor = risk_objective(reference, incumbent_quantities, risk_aversion, alpha)
+        model = _reference_cut(
+            model, reference, incumbent_quantities, risk_aversion, alpha, reference_floor
+        )
     quantities = None
     status, solver_gap, message = 4, None, "Solver did not run"
     try:
         if len(items):
-            result = milp(
-                model.objective,
-                integrality=model.integrality,
-                bounds=Bounds(model.lower, model.upper),
-                constraints=LinearConstraint(model.matrix, -np.inf, model.constraint_upper),
-                options={"time_limit": time_limit, "mip_rel_gap": gap},
-            )
-            status, message = int(result.status), str(result.message)
-            if status in (0, 1) and result.x is not None:
+            for _ in range(32):
+                result = milp(
+                    model.objective,
+                    integrality=model.integrality,
+                    bounds=Bounds(model.lower, model.upper),
+                    constraints=LinearConstraint(model.matrix, -np.inf, model.constraint_upper),
+                    options={"time_limit": time_limit, "mip_rel_gap": gap},
+                )
+                status, message = int(result.status), str(result.message)
+                if status not in (0, 1) or result.x is None:
+                    break
                 raw_lots = np.asarray(result.x[: len(items)], dtype=np.float64)
                 rounded = np.rint(raw_lots)
                 if np.isfinite(raw_lots).all() and np.all(np.abs(raw_lots - rounded) <= 1e-5):
                     quantities = rounded.astype(np.int64) * data.lots
                 else:
                     message += "; invalid integer incumbent"
+                    break
                 reported_gap = getattr(result, "mip_gap", None)
                 if reported_gap is not None and np.isfinite(reported_gap):
                     solver_gap = float(reported_gap)
+                if reference is None or reference_floor is None:
+                    break
+                if (
+                    risk_objective(reference, quantities, risk_aversion, alpha)
+                    >= reference_floor - 1e-6
+                ):
+                    break
+                model = _reference_cut(
+                    model, reference, quantities, risk_aversion, alpha, reference_floor
+                )
+                quantities = None
+            else:
+                status, solver_gap = 1, None
+                message = "Reference objective separation reached its deterministic 32-cut limit"
     except (RuntimeError, ValueError, OSError) as exc:
+        status, solver_gap, quantities = 4, None, None
         message = f"MILP solver failed: {exc}"
     logger.info(
         "Portfolio solve: %s items x %s scenarios, status=%s, gap=%s, seconds=%.3f: %s",
@@ -360,4 +637,9 @@ def solve_portfolio(
         message,
         model.size,
         started,
+        incumbent_quantities,
+        reference,
+        reference_floor,
+        fixed_quantities,
+        max_reallocation_loss,
     )

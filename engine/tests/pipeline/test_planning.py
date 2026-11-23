@@ -19,6 +19,8 @@ from optivoyage.demand.remaining import estimate_remaining, net_on_books
 from optivoyage.domain.time import week_start
 from optivoyage.opportunity.scorer import score_items
 from optivoyage.ops import AdvanceRequest, OpsSession, SimSessionRequest
+from optivoyage.optimize._portfolio import prepare_data, risk_objective
+from optivoyage.optimize.greedy import allocate_greedy
 from optivoyage.optimize.milp import PortfolioSolution
 from optivoyage.pipeline import planning
 from optivoyage.pipeline.planning import PlanningContext, PlanParameters
@@ -393,7 +395,11 @@ def test_small_plan_matches_no_action_live_ops(
         # Capture normal termination and the actual screened model size in addition to P&L.
         assert solve.call_count == 1
         assert plan.metrics.method == "milp_cvar"
-        assert plan.metrics.candidates_considered <= 300
+        fast = context.make_plan(replace(parameters, mode="fast"))
+        assert {line.line_id for line in fast.lines} <= set(
+            context._exact_items(parameters, include_fast=True)["item_id"]
+        )
+        assert plan.metrics.candidates_considered <= min(len(context.items), 300 + len(fast.lines))
         solution = solutions[0]
         print(
             f"solve_seconds {solution.solve_seconds:.3f}, gap {solution.gap}, model {solution.model_size}"
@@ -402,6 +408,7 @@ def test_small_plan_matches_no_action_live_ops(
         assert solution.gap is not None
         assert solution.gap <= 0.005
         assert not solution.fallback
+        assert solution.solve_seconds < 30
     print(
         f"solver mode {mode}, candidates {plan.metrics.candidates_considered}, total_ms {plan.metrics.solve_ms:.1f}"
     )
@@ -420,3 +427,91 @@ def test_small_plan_matches_no_action_live_ops(
     assert plan.metrics.expected_profit > 0
     assert realized.realized_profit > 0
     assert realized.realized_profit == pytest.approx(plan.metrics.expected_profit, rel=0.5)
+
+
+@pytest.mark.parametrize("budget", [1, 1_000_000, 50_000_000])
+def test_exact_screen_retains_fast_purchases(context: PlanningContext, budget: float) -> None:
+    request = PlanParameters(budget, destination_ids=("goa",), kinds=("hotel_room",))
+    universe = context._filtered_items(request)
+    fast = context.make_plan(request)
+    selected = context._exact_items(request, include_fast=True)
+    assert set(selected["item_id"]) <= set(universe["item_id"])
+    assert {line.line_id for line in fast.lines} <= set(selected["item_id"])
+    assert selected.index.is_monotonic_increasing
+    pd.testing.assert_frame_equal(selected, context._exact_items(request, include_fast=True))
+
+
+def test_screen_expands_beyond_fixed_line_cap(context: PlanningContext) -> None:
+    items = pd.concat([context.items] * 10, ignore_index=True)
+    items["item_id"] = [f"candidate-{i:05d}" for i in range(len(items))]
+    large = replace(context, items=items)
+    request = PlanParameters(1e12, max_destination_share=1, max_supplier_share=1)
+    quantities = allocate_greedy(items, request.budget).quantities
+    purchased = set(items.loc[quantities > 0, "item_id"])
+    assert len(purchased) > 300
+    selected = large._exact_items(request, include_fast=True)
+    assert purchased <= set(selected["item_id"])
+    assert len(selected) <= min(len(items), 300 + len(purchased))
+    pd.testing.assert_frame_equal(selected, large._exact_items(request, include_fast=True))
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize(
+    "budget", [50_000_000, 200_000_000, 500_000_000], ids=["5cr", "20cr", "50cr"]
+)
+@pytest.mark.parametrize("risk_aversion", [0.0, 0.5])
+def test_small_exact_dominates_fast(
+    small_baseline_context: PlanningContext, budget: float, risk_aversion: float
+) -> None:
+    context = small_baseline_context
+    request = PlanParameters(budget, mode="exact", risk_aversion=risk_aversion)
+    fast = context.make_plan(replace(request, mode="fast"))
+    solutions: list[PortfolioSolution] = []
+    original = planning.solve_portfolio
+
+    def recorded_solve(*args: Any, **kwargs: Any) -> PortfolioSolution:
+        solution = original(*args, **kwargs)
+        solutions.append(solution)
+        return solution
+
+    with patch.object(planning, "solve_portfolio", side_effect=recorded_solve):
+        exact = context.make_exact_plan(request, seed=7)
+    assert len(solutions) == 1
+    solution = solutions[0]
+    assert solution.solver_status == 0
+    assert not solution.fallback
+    assert solution.feasible
+    assert solution.gap is not None
+    assert solution.gap <= 0.005
+    assert solution.solve_seconds < 30
+    assert exact.metrics.method == "milp_cvar"
+    items = context._exact_items(request, include_fast=True)
+    fast_quantities = items["item_id"].map({line.line_id: line.quantity for line in fast.lines})
+    fast_q = fast_quantities.fillna(0).to_numpy(dtype=np.int64)
+    assert fast_q.sum() == fast.metrics.units_bought
+    inputs = context.scenario_inputs(items)
+    data = prepare_data(items, inputs.draw(n_scenarios=256, seed=7))
+    fast_objective = risk_objective(data, fast_q, risk_aversion, request.alpha)
+    assert solution.objective >= fast_objective - 1e-6
+    # Compare both allocations on the common reference reporting scenarios too.
+    fresh = prepare_data(items, inputs.draw(n_scenarios=10_000, seed=8))
+    fast_fresh = risk_objective(fresh, fast_q, risk_aversion, request.alpha)
+    exact_fresh = risk_objective(fresh, solution.quantities, risk_aversion, request.alpha)
+    assert exact_fresh >= fast_fresh - 1e-6
+    realized: list[float] = []
+    if risk_aversion == 0:
+        for plan in (fast, exact):
+            session = OpsSession(context.store, plan.lines, SimSessionRequest("static", 7))
+            while session.summary().status == "running":
+                session.advance(AdvanceRequest(8))
+            kpis = session.kpis()
+            assert kpis.realized_profit == kpis.static_plan_profit
+            realized.append(kpis.realized_profit)
+        assert realized[1] >= 0.98 * realized[0]
+    print(
+        f"acceptance {context.model_info()['name']} budget_cr={budget / 1e7:g} lambda={risk_aversion:g} "
+        f"objective_cr={fast_objective / 1e7:.6f}/{solution.objective / 1e7:.6f} "
+        f"fresh_cr={fast_fresh / 1e7:.6f}/{exact_fresh / 1e7:.6f} "
+        f"realized_cr={'/'.join(f'{v / 1e7:.6f}' for v in realized) or '-'} "
+        f"seconds={solution.solve_seconds:.3f} items={len(items)}"
+    )

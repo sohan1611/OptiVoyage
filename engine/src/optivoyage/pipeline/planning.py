@@ -782,7 +782,7 @@ class PlanningContext:
             plan_id=plan_id,
         )
 
-    def _exact_items(self, request: PlanParameters) -> pd.DataFrame:
+    def _exact_items(self, request: PlanParameters, *, include_fast: bool = False) -> pd.DataFrame:
         items = self._filtered_items(request)
         if len(items) <= 300:
             return items
@@ -791,7 +791,18 @@ class PlanningContext:
             k=300,
             max_destination_share=1,
         )
-        return items.loc[items["item_id"].isin(selected)]
+        keep = items["item_id"].isin(selected)
+        if include_fast:
+            allocation = allocate_greedy(
+                items,
+                request.budget,
+                request.max_destination_share,
+                request.max_supplier_share,
+                distributions=purchase_distributions(items),
+            )
+            # Retain the full-budget portfolio beyond the ranked active block.
+            keep |= allocation.quantities > 0
+        return items.loc[keep]
 
     def make_exact_plan(
         self,
@@ -801,17 +812,53 @@ class PlanningContext:
         progress: Callable[[float, str], None] = _no_progress,
         time_limit: float = 20,
     ) -> PlanResult:
-        """Solve screened whole-lot purchases with 256 draws; report on 10,000 fresh draws.
+        """Solve whole-lot purchases with 256 draws and a 10,000-draw reference guard.
 
         Budget and caps are in INR/fractions. The explicit seed controls simulation;
         progress reports phase boundaries and permits cooperative cancellation.
+        Optimize 64 ranked lines jointly, retaining the other full-universe fast
+        purchases as fixed scenario contributions. The fast allocation supplies
+        objective floors on both optimization and reference reporting samples.
+        At zero risk, worst-case reallocation loss is capped at 0.5% of the
+        fast plan's forecast profit to limit changes in realized outcomes.
         """
         started = perf_counter()
         progress(0.05, "Building inputs")
-        items = self._exact_items(request)
+        items = self._exact_items(request, include_fast=True)
+        universe = self._filtered_items(request)
+        fast = allocate_greedy(
+            universe,
+            request.budget,
+            request.max_destination_share,
+            request.max_supplier_share,
+            distributions=purchase_distributions(universe),
+        )
+        incumbent = (
+            pd.Series(fast.quantities, index=universe.index)
+            .loc[items.index]
+            .to_numpy(dtype=np.int64)
+        )
         inputs = self.scenario_inputs(items)
         progress(0.15, "Generating scenarios")
         in_sample = inputs.draw(n_scenarios=256, seed=seed)
+        reporting = inputs.draw(n_scenarios=10_000, seed=seed + 1)
+        free_item_ids = tuple(
+            screen(
+                score_items(items, distributions=purchase_distributions(items)),
+                k=64,
+                max_destination_share=1,
+            )
+        )
+        max_reallocation_loss = None
+        if request.risk_aversion == 0:
+            p, c, v = (
+                universe[column].to_numpy(dtype=np.float64)
+                for column in ("selling_price", "unit_cost", "salvage_value")
+            )
+            fast_profit = float(
+                expected_profit(purchase_distributions(universe), fast.quantities, p, c, v).sum()
+            )
+            max_reallocation_loss = 0.005 * max(0.0, fast_profit)
         progress(0.3, "Solving")
         solution = solve_portfolio(
             items,
@@ -822,15 +869,17 @@ class PlanningContext:
             request.max_destination_share,
             request.max_supplier_share,
             time_limit=time_limit,
+            incumbent_quantities=incumbent,
+            free_item_ids=free_item_ids,
+            reference_scenarios=reporting,
+            max_reallocation_loss=max_reallocation_loss,
         )
         if not solution.feasible:
             raise ValueError(f"No feasible portfolio: {solution.message}")
         if solution.fallback:
             logger.warning("Exact planning used greedy fallback: %s", solution.message)
         progress(0.75, "Evaluating")
-        evaluation = evaluate_portfolio(
-            items, solution.quantities, inputs.draw(n_scenarios=10_000, seed=seed + 1)
-        )
+        evaluation = evaluate_portfolio(items, solution.quantities, reporting)
         return self._plan_result(
             request,
             items,

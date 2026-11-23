@@ -380,6 +380,134 @@ def test_minimal_economics_fallback_needs_no_forecast_columns() -> None:
     assert actual.fallback
 
 
+@pytest.mark.parametrize("risk_aversion", [0.0, 0.5])
+def test_supplied_incumbent_is_a_floor_and_survives_solver_failure(risk_aversion: float) -> None:
+    items = _items(3)
+    scenarios = _scenarios(items)
+    optimum = solve_portfolio(items, scenarios, 100, risk_aversion, gap=0)
+    assert optimum.solver_status == 0
+    incumbent = optimum.quantities.copy()
+    result = solve_portfolio(items, scenarios, 100, risk_aversion, incumbent_quantities=incumbent)
+    assert result.solver_status == 0
+    assert not result.fallback
+    assert result.objective >= optimum.objective - 1e-7
+    assert result.model_size.constraints == optimum.model_size.constraints + 1
+    for outcome in (
+        OptimizeResult(status=1, x=None, message="No incumbent"),
+        OptimizeResult(
+            status=0, x=np.zeros(result.model_size.variables), message="Worse incumbent"
+        ),
+    ):
+        with patch("optivoyage.optimize.milp.milp", return_value=outcome):
+            fallback = solve_portfolio(
+                items, scenarios, 100, risk_aversion, incumbent_quantities=incumbent
+            )
+        assert fallback.fallback
+        assert fallback.feasible
+        assert fallback.gap is None
+        assert fallback.objective == pytest.approx(optimum.objective)
+        np.testing.assert_array_equal(fallback.quantities, incumbent)
+    np.testing.assert_array_equal(incumbent, optimum.quantities)
+
+
+@pytest.mark.parametrize(
+    "quantities",
+    [np.array([1]), np.array([-1, 0, 0]), np.array([0.0, 0.0, 0.0]), np.array([100, 0, 0])],
+)
+def test_invalid_supplied_incumbent_is_rejected(quantities: NDArray[np.int64]) -> None:
+    items = _items(3)
+    with pytest.raises(ValueError, match="incumbent_quantities"):
+        solve_portfolio(items, _scenarios(items), 100, incumbent_quantities=quantities)
+
+
+@pytest.mark.parametrize("risk_aversion", [0.0, 0.5])
+@pytest.mark.parametrize("alpha", [0.8, 0.95])
+@pytest.mark.parametrize("retained", [False, True])
+@pytest.mark.parametrize("loss_cap", [None, 20.0])
+def test_fixed_purchases_and_reference_floor_match_exhaustive_portfolios(
+    risk_aversion: float, alpha: float, retained: bool, loss_cap: float | None
+) -> None:
+    items = _items(14)
+    items["min_units"], items["lot_size"], items["available_units"] = 0, 1, 5
+    training, reference = _scenarios(items, 715), _scenarios(items, 716, count=32)
+    if retained:
+        retention = (
+            np.random.default_rng(717).uniform(0, 1, reference.demand.shape).astype(np.float32)
+        )
+        retention[0] = 0
+        reference = replace(reference, sales_retention=retention)
+    incumbent = np.array([2, 1, 3], dtype=np.int64)
+    increase = np.maximum(items["unit_cost"].to_numpy() - items["salvage_value"].to_numpy(), 0)
+    decrease = np.maximum(items["selling_price"].to_numpy() - items["unit_cost"].to_numpy(), 0)
+
+    def loss(q: NDArray[np.int64]) -> float:
+        return float(
+            increase @ np.maximum(q - incumbent, 0) + decrease @ np.maximum(incumbent - q, 0)
+        )
+
+    floor = _objective(items, incumbent, reference, risk_aversion, alpha)
+    feasible = [
+        np.array(q, dtype=np.int64)
+        for q in product(range(6), repeat=3)
+        if q[1] == incumbent[1]
+        and (loss_cap is None or loss(np.array(q)) <= loss_cap)
+        and _feasible(items, np.array(q), 100, 1, 1)
+        and _objective(items, np.array(q), training, risk_aversion, alpha)
+        >= _objective(items, incumbent, training, risk_aversion, alpha) - 1e-7
+        and _objective(items, np.array(q), reference, risk_aversion, alpha) >= floor - 1e-7
+    ]
+    best = max(_objective(items, q, training, risk_aversion, alpha) for q in feasible)
+    solution = solve_portfolio(
+        items,
+        training,
+        100,
+        risk_aversion,
+        alpha,
+        max_destination_share=1,
+        max_supplier_share=1,
+        gap=0,
+        incumbent_quantities=incumbent,
+        free_item_ids=("item-0", "item-2"),
+        reference_scenarios=reference,
+        max_reallocation_loss=loss_cap,
+    )
+    assert solution.solver_status == 0
+    assert not solution.fallback
+    assert solution.feasible
+    assert solution.quantities[1] == incumbent[1]
+    assert solution.objective == pytest.approx(best, abs=1e-7)
+    assert _objective(items, solution.quantities, reference, risk_aversion, alpha) >= floor - 1e-7
+    assert loss_cap is None or loss(solution.quantities) <= loss_cap + 1e-7
+    with patch("optivoyage.optimize.milp.milp", side_effect=RuntimeError("Unavailable")):
+        fallback = solve_portfolio(
+            items,
+            training,
+            100,
+            risk_aversion,
+            alpha,
+            max_destination_share=1,
+            max_supplier_share=1,
+            incumbent_quantities=incumbent,
+            reference_scenarios=reference,
+            max_reallocation_loss=loss_cap,
+        )
+    assert fallback.fallback
+    assert fallback.feasible
+    assert _objective(items, fallback.quantities, reference, risk_aversion, alpha) >= floor - 1e-7
+    assert loss_cap is None or loss(fallback.quantities) <= loss_cap + 1e-7
+
+
+def test_reference_and_active_rows_require_a_valid_incumbent() -> None:
+    items = _items(3)
+    scenarios = _scenarios(items)
+    with pytest.raises(ValueError, match="free_item_ids"):
+        solve_portfolio(items, scenarios, 100, free_item_ids=("missing",))
+    with pytest.raises(ValueError, match="reference_scenarios"):
+        solve_portfolio(items, scenarios, 100, reference_scenarios=scenarios)
+    with pytest.raises(ValueError, match="max_reallocation_loss"):
+        solve_portfolio(items, scenarios, 100, max_reallocation_loss=0)
+
+
 def test_scenario_columns_align_by_id_and_may_include_extra_items() -> None:
     items = _items(61, 5)
     scenarios = _scenarios(items)

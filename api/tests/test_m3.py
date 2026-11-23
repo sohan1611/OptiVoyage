@@ -12,6 +12,8 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from optivoyage.data import ensure_dataset
+from optivoyage.demand import registry
 from optivoyage_api.errors import ProblemError
 from optivoyage_api.main import create_app
 from optivoyage_api.schemas.analytics import JobKind, JobStatus
@@ -355,6 +357,8 @@ def test_small_preset_m3_latency(tmp_path: Path) -> None:
         forecaster="lightgbm",
         _env_file=None,
     )
+    # The documented workflow: bootstrap registers the forecaster before the API starts.
+    registry.train_and_save(ensure_dataset("small", tmp_path))
     with TestClient(create_app(settings)) as client:
         started = perf_counter()
         exact = run_exact(client)

@@ -57,8 +57,26 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm build
-      - run: pnpm exec playwright install --with-deps chromium
-        timeout-minutes: 10
+
+  e2e:
+    # The official image ships Chromium and its system libraries for the
+    # pinned Playwright release, so no browser download runs in CI.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    container:
+      image: mcr.microsoft.com/playwright:v1.56.1-noble
+    env:
+      CI: 'true'
+      HOME: /root
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: web/package.json
+      - run: pnpm install --frozen-lockfile
       - run: pnpm e2e
         timeout-minutes: 15
 

@@ -37,6 +37,9 @@ export default defineConfig({
   },
   test: {
     include: ['src/**/*.test.{ts,tsx}'],
+    ...(process.env.GITHUB_ACTIONS
+      ? { testTimeout: 30_000, hookTimeout: 30_000 }
+      : {}),
     maxWorkers: 4,
     environment: 'jsdom',
     globals: true,

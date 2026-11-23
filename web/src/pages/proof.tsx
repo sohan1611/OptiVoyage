@@ -48,14 +48,6 @@ export default function Proof() {
           'optivoyage',
           'oracle',
         ],
-        seasons: [
-          'diwali_2024',
-          'christmas_2024',
-          'summer_2025',
-          'diwali_2025',
-          'christmas_2025',
-          'summer_2026',
-        ],
       },
       { onSuccess: setAccepted },
     );
@@ -128,7 +120,7 @@ export default function Proof() {
         />
       ) : (
         <EmptyState
-          title="No backtest yet"
+          title="Run the backtest"
           description="Run a backtest to compare equal-budget strategies against realized demand."
         />
       )}

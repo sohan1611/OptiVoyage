@@ -146,7 +146,8 @@ export function cancelMockJob(
   if (!job) return 'missing';
   if (job.status !== 'queued' && job.status !== 'running') return 'finished';
   job.status = 'cancelled';
-  job.message = 'Optimization cancelled';
+  job.message =
+    job.kind === 'backtest' ? 'Backtest cancelled' : 'Optimization cancelled';
   job.finished_at = new Date().toISOString();
   return 'cancelled';
 }

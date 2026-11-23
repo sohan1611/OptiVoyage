@@ -13,18 +13,25 @@ import { ErrorCard } from '@/components/ui/error-card';
 import { QueryState } from '@/components/ui/query-state';
 import { formatINR, formatNumber } from '@/lib/format';
 import { LiveKpis } from './kpis';
+import { AlertActions } from './alert-actions';
 import { usePlayback } from './playback';
 
-export function LiveSession({ plan }: { plan: PlanResponse }) {
+export function LiveSession({
+  plan,
+  sessionId,
+  onSession,
+}: {
+  plan: PlanResponse;
+  sessionId: string;
+  onSession: (id: string) => void;
+}) {
   const { resolvedTheme } = useTheme();
-  const simulation = useSimulation(plan.plan_id);
+  const simulation = useSimulation(plan.plan_id, sessionId, onSession);
   const { session, clock, alerts, timeline, action } = simulation;
   const current = session.data;
   const [selected, setSelected] = useState('');
   const line =
-    plan.lines.find((item) => item.line_id === selected) ??
-    plan.lines.findLast((item) => item.destination_id === 'goa') ??
-    plan.lines.at(-1);
+    plan.lines.find((item) => item.line_id === selected) ?? plan.lines[0];
   const pickup = usePickup(
     current,
     line?.product_id ?? '',
@@ -34,7 +41,7 @@ export function LiveSession({ plan }: { plan: PlanResponse }) {
     ? weekDistance(current.start_week, current.current_week)
     : 0;
   const last = current ? weekDistance(current.start_week, current.end_week) : 0;
-  const busy = clock.isPending || action.isPending;
+  const busy = clock.isPending || action.isPending || session.isFetching;
   const { mutate: moveClock } = clock;
   const advance = useCallback(() => moveClock(step + 1), [moveClock, step]);
   const playback = usePlayback(
@@ -47,17 +54,20 @@ export function LiveSession({ plan }: { plan: PlanResponse }) {
     action.reset();
     clock.mutate(target);
   };
-  const respond = (alert: SimAlert, accept: boolean) => {
+  const respond = (alert: SimAlert, accept: boolean, multiplier?: number) => {
     playback.pause();
     action.mutate({
       alert_id: alert.alert_id,
       action: accept ? alert.recommended_action : 'hold',
-      parameters: null,
+      parameters:
+        accept && alert.recommended_action === 'reprice'
+          ? { price_multiplier: multiplier }
+          : null,
     });
   };
   return (
     <div className="space-y-5">
-      {!current && !clock.isPending && (
+      {!sessionId && !current && !clock.isPending && (
         <Button onClick={() => seek('start')}>Start session</Button>
       )}
       {clock.error && (
@@ -101,11 +111,11 @@ export function LiveSession({ plan }: { plan: PlanResponse }) {
               Simulation week
               <input
                 type="range"
-                min={0}
+                min={step}
                 max={last}
                 step={1}
                 value={step}
-                disabled={busy}
+                disabled={busy || current.status === 'finished'}
                 aria-valuetext={`Week ${formatNumber(step + 1)} of ${formatNumber(last + 1)}`}
                 className="w-full accent-primary focus-visible:outline-2 focus-visible:outline-ring"
                 onChange={(event) => seek(Number(event.target.value))}
@@ -128,26 +138,26 @@ export function LiveSession({ plan }: { plan: PlanResponse }) {
                 disabled={busy || current.status === 'finished'}
                 onClick={() => seek(step + 1)}
               >
-                Step
+                Advance 1 week
               </Button>
               <Button
                 variant="outline"
-                disabled={busy}
-                onClick={() => seek('start')}
+                disabled={busy || current.status === 'finished'}
+                onClick={() => seek(last)}
               >
-                Reset
+                Advance to end
               </Button>
             </div>
             {playback.reduced && (
               <p className="text-sm text-subtle">
-                Reduced motion is enabled. Use Step or the week scrubber to
-                advance manually.
+                Reduced motion is enabled. Use Advance 1 week or the week
+                selector to advance manually.
               </p>
             )}
             <p className="text-xs text-subtle">
-              Play advances every 1.5 seconds. Reset or scrubbing to an earlier
-              week replays the same seeded scenario and clears operational
-              actions.
+              Play advances every 1.5 seconds. The clock moves forward only.
+              This session is saved in the URL; reload to resume. Starting the
+              same plan and seed resumes its existing session.
             </p>
           </Card>
           <LiveKpis session={current} />
@@ -225,6 +235,7 @@ export function LiveSession({ plan }: { plan: PlanResponse }) {
                     {alerts.data.map((alert) => (
                       <li
                         key={alert.alert_id}
+                        data-alert-id={alert.alert_id}
                         className="rounded-lg border p-4"
                       >
                         <div className="flex flex-wrap items-center gap-2">
@@ -254,27 +265,19 @@ export function LiveSession({ plan }: { plan: PlanResponse }) {
                           Expected profit impact{' '}
                           {formatINR(alert.expected_impact)}
                         </p>
-                        {alert.status === 'open' && (
-                          <div className="mt-3 flex flex-wrap gap-2">
-                            <Button
-                              size="sm"
-                              disabled={busy}
-                              onClick={() => respond(alert, true)}
-                              aria-label={`Accept ${alert.recommended_action.replaceAll('_', ' ')} for ${alert.product_name}`}
-                            >
-                              Accept
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              disabled={busy}
-                              onClick={() => respond(alert, false)}
-                              aria-label={`Dismiss alert for ${alert.product_name}`}
-                            >
-                              Dismiss
-                            </Button>
-                          </div>
-                        )}
+                        {alert.status === 'open' &&
+                        alert.week === current.current_week ? (
+                          <AlertActions
+                            alert={alert}
+                            busy={busy}
+                            respond={respond}
+                          />
+                        ) : alert.status === 'open' ? (
+                          <p className="mt-3 text-xs text-subtle">
+                            Historical alert — actions are available only in the
+                            week raised.
+                          </p>
+                        ) : null}
                         <Button
                           className="mt-2"
                           size="sm"

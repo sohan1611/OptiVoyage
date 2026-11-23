@@ -59,7 +59,7 @@ function failure(status: number, detail: string) {
         status === 404
           ? 'Not found'
           : status === 409
-            ? 'Session finished'
+            ? 'Conflict'
             : 'Invalid request',
       detail,
     },
@@ -112,7 +112,11 @@ export function createOperationsHandlers(pause: () => Promise<void>) {
       const plan = plans.get(parsed.data.plan_id);
       return plan
         ? HttpResponse.json(
-            createSimulation(plan, parsed.data.start_week ?? undefined),
+            createSimulation(
+              plan,
+              parsed.data.start_week ?? undefined,
+              parsed.data.seed,
+            ),
             { status: 201 },
           )
         : failure(404, 'Choose a plan from the current session.');
@@ -131,7 +135,7 @@ export function createOperationsHandlers(pause: () => Promise<void>) {
         const state = sessions.get(String(params.session_id));
         if (!state) return failure(404, 'Start a new simulation session.');
         if (state.session.status === 'finished')
-          return failure(409, 'Reset to replay the simulation.');
+          return failure(409, 'Simulation session already finished');
         const parsed = z
           .object({ weeks: z.number().int().min(1).max(8).default(1) })
           .safeParse(await json(request));
@@ -194,14 +198,57 @@ export function createOperationsHandlers(pause: () => Promise<void>) {
           })
           .safeParse(await json(request));
         if (!parsed.success) return failure(422, parsed.error.message);
+        const alert = state.alerts.find(
+          (item) => item.alert_id === parsed.data.alert_id,
+        );
+        if (!alert) return failure(404, 'Choose an alert from this session.');
         if (
-          !state.alerts.some((alert) => alert.alert_id === parsed.data.alert_id)
+          alert.status !== 'open' ||
+          alert.week !== state.session.current_week
         )
-          return failure(404, 'Choose an alert from this session.');
+          return failure(409, 'Alert already resolved or from a previous week');
+        const parameters = parsed.data.parameters ?? {};
+        const allowed: Record<typeof parsed.data.action, string[]> = {
+          reprice: ['price_multiplier'],
+          release: ['units'],
+          resell: ['units', 'discount'],
+          top_up: ['units'],
+          hold: [],
+        };
+        if (
+          Object.keys(parameters).some(
+            (key) => !allowed[parsed.data.action].includes(key),
+          )
+        )
+          return failure(422, 'Unsupported action parameter');
+        const multiplier = parameters.price_multiplier;
+        if (
+          multiplier !== undefined &&
+          (typeof multiplier !== 'number' ||
+            !Number.isFinite(multiplier) ||
+            multiplier < 0.5 ||
+            multiplier > 1.5)
+        )
+          return failure(422, 'price_multiplier must be between 0.5 and 1.5');
+        if (
+          parameters.units !== undefined &&
+          (typeof parameters.units !== 'number' ||
+            !Number.isInteger(parameters.units) ||
+            parameters.units <= 0)
+        )
+          return failure(422, 'units must be a positive integer');
+        if (
+          parameters.discount !== undefined &&
+          (typeof parameters.discount !== 'number' ||
+            !Number.isFinite(parameters.discount) ||
+            parameters.discount < 0 ||
+            parameters.discount > 1)
+        )
+          return failure(422, 'discount must be between 0 and 1');
         const result = applyAction(state, parsed.data);
         return result
           ? HttpResponse.json(result)
-          : failure(422, 'Choose the recommended action, or hold to dismiss.');
+          : failure(422, 'Action could not be applied to this alert.');
       },
     ),
   ];

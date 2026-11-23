@@ -8,7 +8,7 @@ import type {
   ProductsParams,
   FrontierInput,
   RiskRequest,
-  BacktestRequest,
+  BacktestInput,
   SimSessionRequest,
   SimActionRequest,
 } from './types';
@@ -26,7 +26,16 @@ export class ApiError extends Error {
   }
 }
 
-export const client = createClient<paths>({
+// Defaulted request fields may be omitted while generated report shapes stay intact.
+type ApiPaths = Omit<paths, '/backtests'> & {
+  '/backtests': Omit<paths['/backtests'], 'post'> & {
+    post: Omit<paths['/backtests']['post'], 'requestBody'> & {
+      requestBody: { content: { 'application/json': BacktestInput } };
+    };
+  };
+};
+
+export const client = createClient<ApiPaths>({
   baseUrl: '/api/v1',
   // Resolve relative requests in Node/jsdom as well as the browser.
   fetch: (request) => globalThis.fetch(request),
@@ -62,7 +71,7 @@ async function createPlan(body: PlanInput, signal?: AbortSignal) {
 }
 
 export const api = {
-  createBacktest: async (body: BacktestRequest) =>
+  createBacktest: async (body: BacktestInput) =>
     unwrap(await client.POST('/backtests', { body })),
   latestBacktest: async (signal?: AbortSignal) => {
     const result = await client.GET('/backtests/latest', { signal });

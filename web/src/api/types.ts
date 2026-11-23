@@ -34,6 +34,8 @@ export type StressTest = components['schemas']['StressTest'];
 export type PricingCurve = components['schemas']['PricingCurve'];
 export type TimingAnalysis = components['schemas']['TimingAnalysis'];
 export type BacktestRequest = components['schemas']['BacktestRequest'];
+export type BacktestInput = Pick<BacktestRequest, 'budget' | 'seed'> &
+  Partial<Omit<BacktestRequest, 'budget' | 'seed'>>;
 export type BacktestReport = components['schemas']['BacktestReport'];
 export type BacktestSummary = components['schemas']['BacktestSummary'];
 export type StrategyId = components['schemas']['StrategyId'];

@@ -9,6 +9,59 @@ import {
 } from './operations-fixtures';
 
 describe('operations mock contract', () => {
+  it('defaults omitted backtest fields and replaces the seeded latest report', async () => {
+    expect(await api.latestBacktest()).toEqual(
+      mockBacktest(defaultBacktestRequest),
+    );
+    const accepted = await api.createBacktest({ budget: 25_000_000, seed: 42 });
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 5000);
+    const job = await api.job(accepted.job_id);
+    const report = await api.backtest(job.result_id!);
+    expect(report.request).toEqual({
+      ...defaultBacktestRequest,
+      budget: 25_000_000,
+    });
+    expect(report.results.length).toBeGreaterThan(0);
+  });
+  it('validates reprice parameters and rejects historical alerts with conflict responses', async () => {
+    const plan = await api.fastPlan({ budget: 50_000_000 });
+    const session = await api.createSimSession({
+      plan_id: plan.plan_id,
+      seed: 42,
+      start_week: null,
+    });
+    await api.advanceSimSession(session.session_id, 5);
+    const state = sessions.get(session.session_id)!;
+    const alert = state.alerts[0]!;
+    alert.recommended_action = 'reprice';
+    await expect(
+      api.applySimAction(session.session_id, {
+        alert_id: alert.alert_id,
+        action: 'reprice',
+        parameters: { price_multiplier: 2 },
+      }),
+    ).rejects.toMatchObject({ status: 422 });
+    expect(alert.status).toBe('open');
+    const result = await api.applySimAction(session.session_id, {
+      alert_id: alert.alert_id,
+      action: 'reprice',
+      parameters: { price_multiplier: 0.95 },
+    });
+    expect(result.applied).toBe(true);
+    expect(alert.status).toBe('accepted');
+    await api.advanceSimSession(session.session_id, 3);
+    const latest = state.alerts.at(-1)!;
+    expect(latest.status).toBe('open');
+    await api.advanceSimSession(session.session_id, 1);
+    await expect(
+      api.applySimAction(session.session_id, {
+        alert_id: latest.alert_id,
+        action: 'hold',
+        parameters: null,
+      }),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(latest.status).toBe('open');
+  });
   it('keeps seasonal profits, oracle ratios, CVaR and summaries consistent at equal budgets', () => {
     const report = mockBacktest(defaultBacktestRequest);
     expect(mockBacktest(defaultBacktestRequest)).toEqual(report);
@@ -62,7 +115,6 @@ describe('operations mock contract', () => {
       start_week: null,
     });
     const state = sessions.get(session.session_id)!;
-    const initial = structuredClone(session.kpis);
     expect(await api.simAlerts(session.session_id)).toEqual([]);
     let previousSold = 0;
     for (let step = 1; step <= 17; step++) {
@@ -96,9 +148,12 @@ describe('operations mock contract', () => {
         expect(result.kpis.realized_profit).toBeGreaterThan(
           result.kpis.static_plan_profit,
         );
-        const replay = await api.applySimAction(session.session_id, action);
-        expect(replay.applied).toBe(false);
-        expect(replay.kpis).toEqual(result.kpis);
+        await expect(
+          api.applySimAction(session.session_id, action),
+        ).rejects.toMatchObject({ status: 409 });
+        expect((await api.simSession(session.session_id)).kpis).toEqual(
+          result.kpis,
+        );
       }
     }
     expect(state.session.status).toBe('finished');
@@ -137,8 +192,8 @@ describe('operations mock contract', () => {
       seed: 42,
       start_week: null,
     });
-    expect(reset.kpis).toEqual(initial);
-    expect(await api.simAlerts(reset.session_id)).toEqual([]);
+    expect(reset).toEqual(final);
+    expect(await api.simAlerts(reset.session_id)).toHaveLength(3);
     const lastGoa = plan.lines.findLast(
       (line) => line.destination_id === 'goa',
     )!;
@@ -170,7 +225,7 @@ describe('operations mock contract', () => {
       action: 'hold',
       parameters: null,
     });
-    expect(response.applied).toBe(false);
+    expect(response.applied).toBe(true);
     expect(response.kpis).toEqual(before.kpis);
     expect((await api.simAlerts(session.session_id))[0]!.status).toBe(
       'dismissed',

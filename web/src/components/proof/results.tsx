@@ -18,7 +18,15 @@ export function ProofResults({ report }: { report: BacktestReport }) {
         </h2>
         <p className="mt-2 text-sm text-subtle">
           Equal maximum budget of {formatINR(report.request.budget)} per
-          strategy and season.
+          strategy and season. Results come from the simulated market, with
+          point-in-time decisions using only information available then.
+        </p>
+        <p className="mt-2 text-sm text-subtle" aria-label="Seasons used">
+          Seasons used:{' '}
+          {[...new Set(report.results.map((row) => row.season))]
+            .map(seasonName)
+            .join(', ')}
+          .
         </p>
         <EChart
           height={400}

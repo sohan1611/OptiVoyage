@@ -122,7 +122,7 @@ export function useJob(accepted: JobAccepted | undefined) {
         job_id: id,
         status: 'cancelled',
         progress: query.data?.progress ?? 0,
-        message: 'Optimization cancelled',
+        message: 'Job cancelled',
         at: new Date().toISOString(),
       });
       await cache.invalidateQueries({ queryKey: optimizerKeys.job(id) });

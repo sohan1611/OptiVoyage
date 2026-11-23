@@ -1,5 +1,12 @@
 import { StrictMode } from 'react';
 import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  RouterProvider,
+} from '@tanstack/react-router';
+import {
   fireEvent,
   render,
   screen,
@@ -15,6 +22,11 @@ import type { PlanResponse } from '@/api/types';
 import { ThemeProvider } from '@/app/theme-provider';
 import { mockPlan } from '@/mocks/fixtures';
 import { plans } from '@/mocks/optimizer-fixtures';
+import {
+  addWeeks,
+  createSimulation,
+  sessions,
+} from '@/mocks/operations-fixtures';
 import { problem } from '@/mocks/handlers';
 import { server } from '@/mocks/node';
 import { formatINR, formatNumber, formatPct } from '@/lib/format';
@@ -25,7 +37,10 @@ vi.mock('@/components/charts/EChart', () => ({
     <div role="img" aria-label={ariaLabel} />
   ),
 }));
-function openLive(cached: PlanResponse[] = [mockPlan({ budget: 50_000_000 })]) {
+function openLive(
+  cached: PlanResponse[] = [mockPlan({ budget: 50_000_000 })],
+  sessionId?: string,
+) {
   const cache = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
@@ -33,16 +48,33 @@ function openLive(cached: PlanResponse[] = [mockPlan({ budget: 50_000_000 })]) {
     plans.set(plan.plan_id, plan);
     cache.setQueryData(['plan', plan.plan_id], plan, { updatedAt: index + 1 });
   });
-  render(
+  const rootRoute = createRootRoute();
+  const route = createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/app/live-ops',
+    component: LiveOps,
+    validateSearch: (search: Record<string, unknown>) => ({
+      session: typeof search.session === 'string' ? search.session : undefined,
+    }),
+  });
+  const router = createRouter({
+    routeTree: rootRoute.addChildren([route]),
+    history: createMemoryHistory({
+      initialEntries: [
+        '/app/live-ops' + (sessionId ? '?session=' + sessionId : ''),
+      ],
+    }),
+  });
+  const view = render(
     <QueryClientProvider client={cache}>
       <StrictMode>
         <ThemeProvider>
-          <LiveOps />
+          <RouterProvider router={router} />
         </ThemeProvider>
       </StrictMode>
     </QueryClientProvider>,
   );
-  return cache;
+  return Object.assign(cache, { router, unmount: view.unmount });
 }
 async function start() {
   await userEvent.click(
@@ -60,6 +92,123 @@ async function seek(week: number) {
   });
 }
 describe('Live Operations', () => {
+  it('restores the exact session and its original plan from the URL after a reload', async () => {
+    const plan = mockPlan({ budget: 25_000_000 });
+    plans.set(plan.plan_id, plan);
+    const saved = createSimulation(plan);
+    await api.advanceSimSession(saved.session_id, 8);
+    const create = vi.spyOn(api, 'createSimSession');
+    const view = openLive([], saved.session_id);
+    await screen.findByRole('heading', { name: /Week 9 of 18/ });
+    expect(await screen.findByRole('combobox', { name: 'Plan' })).toHaveValue(
+      plan.plan_id,
+    );
+    expect(create).not.toHaveBeenCalled();
+    expect(view.router.state.location.search).toEqual({
+      session: saved.session_id,
+    });
+    expect(await screen.findByText(/Historical alert/)).toBeInTheDocument();
+    await screen.findByRole('list', { name: 'Simulation events' });
+    view.unmount();
+    openLive([], saved.session_id);
+    await screen.findByRole('heading', { name: /Week 9 of 18/ });
+    expect(create).not.toHaveBeenCalled();
+  });
+  it('advances in bounded batches to completion and retains the session URL', async () => {
+    const advance = vi.spyOn(api, 'advanceSimSession');
+    const view = openLive();
+    await start();
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Advance to end' }),
+    );
+    await screen.findByText('Session complete');
+    expect(advance.mock.calls.map((call) => call[1])).toEqual([8, 8, 1]);
+    expect(
+      screen.getByRole('button', { name: 'Advance to end' }),
+    ).toBeDisabled();
+    expect(
+      screen.getByRole('button', { name: 'Advance 1 week' }),
+    ).toBeDisabled();
+    expect(view.router.state.location.search.session).toMatch(/^sim-/);
+    expect(
+      within(
+        await screen.findByRole('list', { name: 'Simulation events' }),
+      ).getAllByRole('listitem').length,
+    ).toBeGreaterThan(0);
+  });
+  it('submits an editable reprice multiplier, rejects invalid values, and refreshes pickup', async () => {
+    const apply = vi.spyOn(api, 'applySimAction');
+    const pickup = vi.spyOn(api, 'simPickup');
+    openLive();
+    await start();
+    await seek(6);
+    const state = [...sessions.values()][0]!;
+    state.alerts[0]!.recommended_action = 'reprice';
+    state.alerts[0]!.week = addWeeks(state.session.current_week, 1);
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Advance 1 week' }),
+    );
+    await screen.findByRole('heading', { name: /Week 7 of 18/ });
+    const input = await screen.findByRole('spinbutton', {
+      name: /Price multiplier for/,
+    });
+    const accept = screen.getByRole('button', { name: /^Accept reprice/ });
+    fireEvent.change(input, { target: { value: '2' } });
+    expect(accept).toBeDisabled();
+    fireEvent.change(input, { target: { value: '0.9' } });
+    const previous = pickup.mock.calls.length;
+    await userEvent.click(accept);
+    await screen.findByText('Action applied to inventory.');
+    expect(apply).toHaveBeenCalledWith(
+      state.session.session_id,
+      expect.objectContaining({
+        action: 'reprice',
+        parameters: { price_multiplier: 0.9 },
+      }),
+    );
+    await waitFor(() =>
+      expect(pickup.mock.calls.length).toBeGreaterThan(previous),
+    );
+  });
+  it.each([404, 422])(
+    'shows a saved-session %s problem without starting a replacement',
+    async (status) => {
+      server.use(
+        http.get('*/api/v1/sim/sessions/:session_id', () =>
+          problem(status, 'Session unavailable', 'Choose another plan.'),
+        ),
+      );
+      const create = vi.spyOn(api, 'createSimSession');
+      const view = openLive([], 'missing-session');
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        'Choose another plan.',
+      );
+      expect(create).not.toHaveBeenCalled();
+      await userEvent.click(
+        screen.getByRole('button', { name: 'Choose a plan' }),
+      );
+      await screen.findByRole('button', { name: 'Start session' });
+      expect(view.router.state.location.search.session).toBeUndefined();
+    },
+  );
+  it('refreshes a concurrent finished session on an advance conflict', async () => {
+    openLive();
+    await start();
+    const state = [...sessions.values()][0]!;
+    state.session.status = 'finished';
+    state.session.current_week = state.session.end_week;
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Advance 1 week' }),
+    );
+    await screen.findByText('Session complete');
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Simulation session already finished',
+    );
+    expect(
+      screen.getByRole('button', { name: 'Advance 1 week' }),
+    ).toBeDisabled();
+  });
+
   it.each(['current-budget plan', 'cached plan'])(
     'does not log render errors while loading a %s and starting a session',
     async (source) => {
@@ -80,7 +229,7 @@ describe('Live Operations', () => {
     const create = vi.spyOn(api, 'createSimSession');
     const apply = vi.spyOn(api, 'applySimAction');
     openLive([older, latest]);
-    expect(screen.getByRole('combobox', { name: 'Plan' })).toHaveValue(
+    expect(await screen.findByRole('combobox', { name: 'Plan' })).toHaveValue(
       latest.plan_id,
     );
     await start();
@@ -137,7 +286,7 @@ describe('Live Operations', () => {
       expect.objectContaining({ action: 'release', parameters: null }),
     );
   });
-  it('dismisses with hold, updates alerts and timeline, and resets when scrubbing backwards or changing plans', async () => {
+  it('dismisses with hold, updates history, prevents rewinding and clears the session when changing plans', async () => {
     const plan = mockPlan({ budget: 50_000_000 });
     const other = mockPlan({ budget: 25_000_000 });
     const create = vi.spyOn(api, 'createSimSession');
@@ -158,18 +307,21 @@ describe('Live Operations', () => {
     expect(
       await screen.findByText('Recommendation dismissed; hold inventory.'),
     ).toBeInTheDocument();
-    await seek(2);
-    expect(create).toHaveBeenCalledTimes(2);
-    await screen.findByRole('heading', { name: 'No alerts yet' });
-    await userEvent.click(screen.getByRole('button', { name: 'Reset' }));
-    await screen.findByRole('heading', { name: /Week 1 of 18/ });
+    expect(
+      screen.getByRole('slider', { name: 'Simulation week' }),
+    ).toHaveAttribute('min', '5');
+    expect(create).toHaveBeenCalledTimes(1);
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Advance 1 week' }),
+    );
+    await screen.findByRole('heading', { name: /Week 7 of 18/ });
     await userEvent.selectOptions(
       screen.getByRole('combobox', { name: 'Plan' }),
       other.plan_id,
     );
     expect(screen.queryByRole('slider')).not.toBeInTheDocument();
     expect(
-      screen.getByRole('button', { name: 'Start session' }),
+      await screen.findByRole('button', { name: 'Start session' }),
     ).toBeInTheDocument();
   });
   it('autoplays to the final week and stops sending advances', async () => {
@@ -182,7 +334,9 @@ describe('Live Operations', () => {
     await screen.findByText('Session complete', {}, { timeout: 3000 });
     expect(advance).toHaveBeenCalledTimes(count + 1);
     expect(screen.getByRole('button', { name: 'Play' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Step' })).toBeDisabled();
+    expect(
+      screen.getByRole('button', { name: 'Advance 1 week' }),
+    ).toBeDisabled();
     await new Promise((resolve) => setTimeout(resolve, 1600));
     expect(advance).toHaveBeenCalledTimes(count + 1);
   });
@@ -193,7 +347,9 @@ describe('Live Operations', () => {
     await start();
     expect(screen.getByRole('button', { name: 'Play' })).toBeDisabled();
     expect(screen.getByText(/Reduced motion is enabled/)).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Step' }));
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Advance 1 week' }),
+    );
     await screen.findByRole('heading', { name: /Week 2 of 18/ });
   });
   it('shows errors for starting, advancing, accepting actions and loading pickup, with retry controls', async () => {
@@ -206,7 +362,7 @@ describe('Live Operations', () => {
     );
     openLive();
     await userEvent.click(
-      screen.getByRole('button', { name: 'Start session' }),
+      await screen.findByRole('button', { name: 'Start session' }),
     );
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Session retry.',
@@ -222,7 +378,9 @@ describe('Live Operations', () => {
         { once: true },
       ),
     );
-    await userEvent.click(screen.getByRole('button', { name: 'Step' }));
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Advance 1 week' }),
+    );
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Advance retry.',
     );

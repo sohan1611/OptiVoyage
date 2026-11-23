@@ -122,6 +122,9 @@ test('builds and exports a plan, explores demand and operates the inventory', as
 
   await test.step('Review proof and advance a live session', async () => {
     await navigate(page, 'Proof');
+    await page
+      .getByRole('button', { name: 'Run backtest', exact: true })
+      .click();
     await expect(
       page.getByRole('table', { name: 'Strategy summary' }),
     ).toBeVisible();
@@ -142,7 +145,9 @@ test('builds and exports a plan, explores demand and operates the inventory', as
       events.getByText('Opening bookings on hand settled.', { exact: true }),
     ).toBeVisible();
     const count = await events.getByRole('listitem').count();
-    await page.getByRole('button', { name: 'Step', exact: true }).click();
+    await page
+      .getByRole('button', { name: 'Advance 1 week', exact: true })
+      .click();
     await expect(
       page.getByRole('heading', { name: /Week 2 of / }),
     ).toBeVisible();

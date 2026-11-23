@@ -66,6 +66,12 @@ const pricingRoute = createRoute({
 const liveOpsRoute = createRoute({
   getParentRoute: () => appRoute,
   path: 'live-ops',
+  validateSearch: (search: Record<string, unknown>): { session?: string } => ({
+    session:
+      typeof search.session === 'string' && search.session
+        ? search.session
+        : undefined,
+  }),
   component: lazyRouteComponent(() => import('@/pages/live-ops')),
 });
 const proofRoute = createRoute({

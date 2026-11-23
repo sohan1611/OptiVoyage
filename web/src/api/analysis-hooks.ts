@@ -19,7 +19,7 @@ export const analysisKeys = {
 };
 
 /** Shares cached fast and exact plans, newest first, creating a current-budget estimate only when none exist. */
-export function useAnalysisPlans() {
+export function useAnalysisPlans(enabled = true) {
   const client = useQueryClient();
   const cache = client.getQueryCache();
   const subscribe = useCallback(
@@ -53,7 +53,7 @@ export function useAnalysisPlans() {
   const budget = usePlanningStore((state) => state.budget);
   const fast = useFastPlan(
     { budget: budget ?? metadata.data?.default_budget ?? 50_000_000 },
-    plans.length === 0 && Boolean(metadata.data),
+    enabled && plans.length === 0 && Boolean(metadata.data),
   );
   return {
     plans,

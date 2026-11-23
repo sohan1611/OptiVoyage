@@ -117,6 +117,7 @@ type Simulation = {
   session: SimSession;
   plan: PlanResponse;
   step: number;
+  seed: number;
   alerts: SimAlert[];
   events: SimEvent[];
   impact: number;
@@ -192,7 +193,15 @@ function updateKpis(state: Simulation) {
 export function createSimulation(
   plan: PlanResponse,
   start = meta.dataset.horizon_start,
+  seed = 42,
 ): SimSession {
+  const existing = [...sessions.values()].find(
+    (state) =>
+      state.plan.plan_id === plan.plan_id &&
+      state.seed === seed &&
+      state.session.start_week === start,
+  );
+  if (existing) return existing.session;
   const session: SimSession = {
     session_id: 'sim-' + String(++sequence),
     plan_id: plan.plan_id,
@@ -214,6 +223,7 @@ export function createSimulation(
     session,
     plan,
     step: 0,
+    seed,
     alerts: [],
     events: [],
     impact: 0,
@@ -319,7 +329,8 @@ export function applyAction(
   const alert = state.alerts.find((item) => item.alert_id === body.alert_id);
   if (
     !alert ||
-    (body.action !== 'hold' && body.action !== alert.recommended_action)
+    alert.status !== 'open' ||
+    alert.week !== state.session.current_week
   )
     return;
   const applied = alert.status === 'open' && body.action !== 'hold';
@@ -338,7 +349,7 @@ export function applyAction(
       units: null,
       amount: applied ? alert.expected_impact : 0,
       message: applied
-        ? `${alert.recommended_action.replace('_', ' ')} accepted.`
+        ? `${body.action.replace('_', ' ')} accepted.`
         : 'Recommendation dismissed; hold inventory.',
     });
     updateKpis(state);
@@ -346,7 +357,7 @@ export function applyAction(
   return {
     alert_id: alert.alert_id,
     action: body.action,
-    applied,
+    applied: true,
     expected_impact: applied ? alert.expected_impact : 0,
     message: applied ? 'Action applied to inventory.' : 'Inventory held.',
     kpis: state.session.kpis,

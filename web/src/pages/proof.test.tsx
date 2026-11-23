@@ -2,8 +2,9 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { http, HttpResponse } from 'msw';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '@/api/client';
+import type { Job, JobAccepted } from '@/api/types';
 import { usePlanningStore } from '@/api/planning-store';
 import { ThemeProvider } from '@/app/theme-provider';
 import {
@@ -35,6 +36,73 @@ function openProof() {
   return cache;
 }
 describe('Proof', () => {
+  beforeEach(() =>
+    server.use(
+      http.get('*/api/v1/backtests/latest', () =>
+        problem(404, 'Not found', 'No report yet.'),
+      ),
+    ),
+  );
+  it('cancels a backtest while polling and keeps the previous report', async () => {
+    const create = vi.spyOn(api, 'createBacktest');
+    const report = mockBacktest(defaultBacktestRequest);
+    server.use(
+      http.get('*/api/v1/backtests/latest', () => HttpResponse.json(report)),
+    );
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now());
+    openProof();
+    await screen.findByRole('table', { name: 'Strategy summary' });
+    await userEvent.click(screen.getByRole('button', { name: 'Run backtest' }));
+    const progress = await screen.findByRole('region', {
+      name: 'Backtest progress',
+    });
+    expect(
+      within(progress).getByText('Polling every second'),
+    ).toBeInTheDocument();
+    await userEvent.click(
+      within(progress).getByRole('button', { name: 'Cancel' }),
+    );
+    await screen.findByText(
+      'Backtest cancelled. Run again to create a new report.',
+    );
+    expect(
+      screen.getByRole('table', { name: 'Strategy summary' }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Run backtest' })).toBeEnabled();
+    const accepted = (await create.mock.results[0]!.value) as JobAccepted;
+    expect((await api.job(accepted.job_id)).status).toBe('cancelled');
+  });
+  it('shows a failed comparison and allows another run', async () => {
+    const create = vi.spyOn(api, 'createBacktest');
+    const getJob = vi.spyOn(api, 'job');
+    const cache = openProof();
+    await screen.findByRole('heading', { name: 'Run the backtest' });
+    await userEvent.click(screen.getByRole('button', { name: 'Run backtest' }));
+    await screen.findByRole('region', { name: 'Backtest progress' });
+    await waitFor(() => expect(getJob).toHaveBeenCalled());
+    const queued = (await getJob.mock.results[0]!.value) as Job;
+    getJob.mockResolvedValue({
+      ...queued,
+      status: 'failed',
+      error: {
+        type: 'about:blank',
+        status: 503,
+        title: 'Comparison failed',
+        detail: 'Forecast data unavailable.',
+      },
+    });
+    await cache.invalidateQueries({ queryKey: ['job'] });
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Forecast data unavailable.',
+    );
+    expect(
+      screen.getByRole('button', { name: 'Retry backtest' }),
+    ).toBeEnabled();
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Retry backtest' }),
+    );
+    await waitFor(() => expect(create).toHaveBeenCalledTimes(2));
+  });
   it('shows the latest simulated report, highlights OptiVoyage and computes its share of oracle', async () => {
     const report = mockBacktest(defaultBacktestRequest);
     // An inconsistent stored summary must not change shares derived from seasonal evidence.
@@ -58,6 +126,10 @@ describe('Proof', () => {
     expect(row).toHaveClass('bg-coral-tint');
     expect(within(row).getByText('Recommended')).toBeInTheDocument();
     expect(within(row).getByText('80.0%')).toBeInTheDocument();
+    expect(screen.getByLabelText('Seasons used')).toHaveTextContent(
+      'Diwali 2024',
+    );
+    expect(screen.getByText(/point-in-time decisions/)).toBeInTheDocument();
     expect(
       screen.getByRole('img', { name: 'Strategy profit comparison' }),
     ).toBeInTheDocument();
@@ -73,7 +145,7 @@ describe('Proof', () => {
     const create = vi.spyOn(api, 'createBacktest');
     const now = Date.now();
     const cache = openProof();
-    await screen.findByRole('table', { name: 'Strategy summary' });
+    await screen.findByRole('heading', { name: 'Run the backtest' });
     await userEvent.click(screen.getByRole('button', { name: 'Run backtest' }));
     await screen.findByRole('region', { name: 'Backtest progress' });
     await waitFor(() =>
@@ -81,6 +153,7 @@ describe('Proof', () => {
         expect.objectContaining({ budget: 25_000_000, seed: 42 }),
       ),
     );
+    expect(create.mock.calls[0]?.[0]).not.toHaveProperty('seasons');
     expect(screen.getByRole('button', { name: 'Run backtest' })).toBeDisabled();
     vi.spyOn(Date, 'now').mockReturnValue(now + 5000);
     await cache.invalidateQueries({ queryKey: ['job'] });
@@ -106,7 +179,7 @@ describe('Proof', () => {
       ),
     );
     const cache = openProof();
-    await screen.findByRole('heading', { name: 'No backtest yet' });
+    await screen.findByRole('heading', { name: 'Run the backtest' });
     const report = mockBacktest(defaultBacktestRequest);
     server.use(
       http.get('*/api/v1/backtests/latest', () =>
@@ -141,7 +214,7 @@ describe('Proof', () => {
     await userEvent.click(
       screen.getByRole('button', { name: 'Retry latest backtest' }),
     );
-    await screen.findByRole('table', { name: 'Strategy summary' });
+    await screen.findByRole('heading', { name: 'Run the backtest' });
     await userEvent.click(screen.getByRole('button', { name: 'Run backtest' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Creation retry.',

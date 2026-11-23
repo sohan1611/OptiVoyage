@@ -10,7 +10,7 @@ export function LiveKpis({ session }: { session: SimSession }) {
         {
           label: 'Realized profit',
           value: formatINR(kpis.realized_profit),
-          detail: `Static plan ${formatINR(kpis.static_plan_profit)} · Delta ${formatINR(kpis.realized_profit - kpis.static_plan_profit)}`,
+          detail: `Untouched plan ${formatINR(kpis.static_plan_profit)} · Delta ${formatINR(kpis.realized_profit - kpis.static_plan_profit)}`,
         },
         {
           label: 'Units sold',

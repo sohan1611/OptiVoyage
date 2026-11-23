@@ -87,16 +87,16 @@ def test_topup_and_cancellation_costs(
     )
     session.advance()
     state = session.line_states[1]
-    assert state.sold == 22
-    assert state.unsold == 8
-    assert state.receipts == 2200
+    assert state.sold == 27
+    assert state.unsold == 3
+    assert state.receipts == 2700
     cancellation = next(
         e
         for e in session.events
         if e.kind == "cancellation" and e.product_id == state.plan.product_id
     )
-    assert (cancellation.units, cancellation.amount) == (8, -800)
-    assert state.profit == 600
+    assert (cancellation.units, cancellation.amount) == (3, -300)
+    assert state.profit == 1100
     assert sum(lot.bought for lot in state.lots) == state.sold + state.unsold
 
 
@@ -201,7 +201,7 @@ def test_cancellation_refunds_original_booking_price(
     session.advance()
     state = session.line_states[1]
     assert state.price == 80
-    assert (state.sold, state.receipts) == (12, 1200)
+    assert (state.sold, state.receipts) == (17, 1700)
 
 
 def test_cumulative_price_bound(constructed: tuple[DatasetStore, tuple[PlanLine, ...]]) -> None:

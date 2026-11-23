@@ -9,9 +9,9 @@ import numpy as np
 import pandas as pd
 from numpy.typing import ArrayLike
 
-from optivoyage.demand.baseline import QUANTILE_COLUMNS
 from optivoyage.optimize.distributions import QuantileDistributions
 from optivoyage.optimize.newsvendor import newsvendor_quantity
+from optivoyage.optimize.purchase import purchase_distributions
 from optivoyage.optimize.reasons import ReasonCode, reason_codes
 
 
@@ -63,11 +63,7 @@ def score_items(
     up to lots, instead of the meaningless P(D >= 0). Scores rank candidates;
     they are gap times margin times sell-through, not expected profit.
     """
-    dist = (
-        distributions
-        if distributions is not None
-        else QuantileDistributions(items[QUANTILE_COLUMNS].to_numpy(dtype=np.float64))
-    )
+    dist = distributions if distributions is not None else purchase_distributions(items)
     if len(dist.quantiles) != len(items):
         raise ValueError("Demand distributions must align with candidate rows")
     if reasons is not None and len(reasons) != len(items):

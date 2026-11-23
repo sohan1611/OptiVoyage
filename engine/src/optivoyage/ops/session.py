@@ -14,7 +14,7 @@ import pandas as pd
 
 from optivoyage.data.store import DatasetStore
 from optivoyage.domain.time import week_start
-from optivoyage.ops.forecast import PickupProfile, fit_pickup_profiles
+from optivoyage.ops.forecast import PickupProfile, fit_pickup_profiles, pickup_point
 from optivoyage.ops.market import MarketReveal
 from optivoyage.ops.models import (
     AdvanceRequest,
@@ -87,6 +87,9 @@ class LineState(Record):
     receipts: float = 0.0
     settled: bool = False
     points: tuple[PickupPoint, ...] = ()
+    initial_on_books: int = 0
+    forecast_total: float = 0.0
+    sales_retention: float = 1.0
 
     @property
     def unsold(self) -> int:
@@ -211,6 +214,12 @@ class OpsSession:
             for row in quotes.itertuples(index=False)
         }
         states = []
+        self._profiles = fit_pickup_profiles(
+            store,
+            max_lead=max(
+                1, (self._end - first).days // 7 + 1, store.config.dynamics.max_lead_weeks
+            ),
+        )
         for line in ordered:
             offer = self._offers.get(line.offer_id)
             if offer is None or (offer.product_id, offer.travel_week) != (
@@ -231,15 +240,23 @@ class OpsSession:
                     line.selling_price,
                     max(0, public_bookings.get(key, 0) - public_cancels.get(key, 0)),
                     rates.get(key, line.selling_price),
+                    initial_on_books=max(
+                        0, public_bookings.get(key, 0) - public_cancels.get(key, 0)
+                    ),
+                    forecast_total=self._profiles[line.product_id].forecast_total(
+                        (line.travel_week - week_start(store.config.as_of).date()).days // 7,
+                        max(0, public_bookings.get(key, 0) - public_cancels.get(key, 0)),
+                        line.demand_p50,
+                        line.demand_p90,
+                    ),
+                    sales_retention=self._profiles[line.product_id].retention_at(
+                        (line.travel_week - week_start(store.config.as_of).date()).days // 7
+                    ),
                 )
             )
         self._lines = tuple(states)
         self._static = self._lines
         self._forecast_cache: dict[str, tuple[LineState, date, float]] = {}
-        self._profiles = fit_pickup_profiles(
-            store,
-            max_lead=max(1, (self._end - first).days // 7, store.config.dynamics.max_lead_weeks),
-        )
         self._responses = fit_price_responses(store)
         self._alerts: tuple[SimAlert, ...] = ()
         self._events: tuple[SimEvent, ...] = ()
@@ -270,7 +287,7 @@ class OpsSession:
         return self._events
 
     def _profile(self, state: LineState) -> PickupProfile:
-        return self._profiles[(state.plan.destination_id, state.plan.kind)]
+        return self._profiles[state.plan.product_id]
 
     def _response(self, state: LineState) -> PriceResponse:
         return replace(
@@ -292,18 +309,24 @@ class OpsSession:
         reference_week = self._current if self._has_advanced else self._revealed
         lead = max(0, (state.plan.travel_week - reference_week).days // 7)
         profile = self._profile(state)
-        point = profile.point(lead, state.plan.demand_p50, state.market_on_books)
         response = self._response(state)
         ratio = response.conversion(price or state.price) / max(
             response.conversion(state.plan.selling_price), 1e-12
         )
-        remaining = max(0.0, point.reforecast_demand * (1 - profile.elapsed(lead)) * ratio)
+        remaining = profile.remaining(lead, state.forecast_total, state.market_on_books) * ratio
         if price is None:
             self._forecast_cache[state.plan.line_id] = (state, self._current, remaining)
         return remaining
 
     def _surplus(self, state: LineState) -> float:
-        return max(0.0, state.unsold - self._remaining(state))
+        return max(0.0, state.unsold - self._inventory_needed(state))
+
+    def _retention(self, state: LineState) -> float:
+        return state.sales_retention
+
+    def _inventory_needed(self, state: LineState) -> float:
+        retention = self._retention(state)
+        return self._remaining(state) / retention if retention > 0 else 0.0
 
     def kpis(self) -> SimKpis:
         """Return cash profit after all purchase costs, projected unsold units and net sales."""
@@ -394,10 +417,12 @@ class OpsSession:
         key = (state.plan.product_id, state.plan.travel_week)
         units = bookings.get(key, 0)
         cancelled = cancels.get(key, 0)
+        lead = (state.plan.travel_week - self._current).days // 7
         state = replace(
             state,
             market_on_books=max(0, state.market_on_books + units - cancelled),
             market_rate=rates.get(key, state.market_rate),
+            sales_retention=self._profile(state).retention_at(lead),
         )
         if not trade:
             return state
@@ -415,7 +440,15 @@ class OpsSession:
             self._emit(
                 state, "booking", accepted, cash, "Inventory booked at current selling price"
             )
-        state, returned, refund = self._trade(state, min(cancelled, state.sold), cancel=True)
+        # Market cancellations include customers served before this inventory existed.
+        # Attribute them without replacement across the outstanding market bookings.
+        pool = max(state.sold, state.market_on_books + cancelled)
+        own_cancelled = (
+            int(rng.hypergeometric(state.sold, pool - state.sold, min(cancelled, pool)))
+            if cancelled and state.sold
+            else 0
+        )
+        state, returned, refund = self._trade(state, own_cancelled, cancel=True)
         if audit and returned:
             self._emit(
                 state,
@@ -424,8 +457,9 @@ class OpsSession:
                 refund,
                 "Cancelled bookings refunded; units returned",
             )
-        lead = (state.plan.travel_week - self._current).days // 7
-        point = self._profile(state).point(lead, state.plan.demand_p50, state.market_on_books)
+        point = pickup_point(
+            self._profile(state), lead, state.forecast_total, state.market_on_books
+        )
         state = replace(state, points=(*state.points, point))
         if lead == 0 and not state.settled:
             recovery = sum(lot.unsold * lot.salvage_value for lot in state.lots)
@@ -511,9 +545,10 @@ class OpsSession:
 
     def _expected(self, state: LineState) -> float:
         remaining = self._remaining(state)
+        retention = self._retention(state)
         value = state.profit
         for lot in state.lots:
-            sales = min(lot.unsold, remaining)
+            sales = min(lot.unsold * retention, remaining)
             value += sales * state.price + (lot.unsold - sales) * lot.salvage_value
             remaining -= sales
             if state.settled:
@@ -556,7 +591,7 @@ class OpsSession:
         if action == SimActionKind.TOP_UP:
             if offer is None:
                 raise ValueError("No current revealed offer with remaining availability")
-            shortage = max(0.0, self._remaining(state) - state.unsold)
+            shortage = max(0.0, self._inventory_needed(state) - state.unsold)
             default_units = (
                 min(
                     max(offer.min_units, ceil(shortage / offer.lot_size) * offer.lot_size),
@@ -662,7 +697,8 @@ class OpsSession:
                 signals.append(("pickup_lag", "warning", SimActionKind.REPRICE))
             if point.bookings_on_hand > point.expected_p75:
                 topup = (
-                    self._current_offer(state) is not None and self._remaining(state) > state.unsold
+                    self._current_offer(state) is not None
+                    and self._inventory_needed(state) > state.unsold
                 )
                 action = SimActionKind.TOP_UP if topup else SimActionKind.REPRICE
                 signals.append(
@@ -772,8 +808,7 @@ class OpsSession:
             "static": [s.to_dict() for s in self._static],
             "offers": [o.to_dict() for o in self._offers.values()],
             "profiles": [
-                {"destination": k[0], "kind": k[1], "value": v.to_dict()}
-                for k, v in self._profiles.items()
+                {"product_id": k, "value": v.to_dict()} for k, v in self._profiles.items()
             ],
             "responses": [
                 {
@@ -812,8 +847,7 @@ class OpsSession:
         self._keys = {(s.plan.product_id, s.plan.travel_week) for s in self._lines}
         self._index_offers()
         self._profiles = {
-            (p["destination"], p["kind"]): PickupProfile.from_dict(p["value"])
-            for p in value["profiles"]
+            p["product_id"]: PickupProfile.from_dict(p["value"]) for p in value["profiles"]
         }
         self._responses = {
             (p["destination"], p["kind"]): PriceResponse(**p["value"]) for p in value["responses"]

@@ -28,6 +28,8 @@ from optivoyage.backtest.runner import decide
 from optivoyage.backtest.seasons import resolve_seasons
 from optivoyage.data import ensure_dataset
 from optivoyage.data.store import DatasetStore, write_dataset
+from optivoyage.demand.baseline import QUANTILE_COLUMNS
+from optivoyage.demand.remaining import estimate_remaining, fit_pickup_profiles, net_on_books
 from optivoyage.twin.simulator import EVENT_WEEKS, TwinOutput
 
 BUDGET = 50_000_000.0
@@ -162,6 +164,85 @@ def test_every_strategy_is_feasible(context: SeasonContext, store: DatasetStore)
         for column, share in (("destination_id", DEST_SHARE), ("supplier_id", SUPPLIER_SHARE)):
             groups = pd.Series(spend).groupby(items[column].to_numpy()).sum()
             assert (groups <= share * BUDGET + 1e-6).all(), (name, column)
+
+
+def test_point_in_time_quantiles_condition_on_pre_decision_bookings(context: SeasonContext) -> None:
+    items = context.items
+    # Prediction features use the decision clock, whereas training ends one week earlier.
+    from optivoyage.backtest.point_in_time import _DecisionStore
+    from optivoyage.features.modeling import build_modeling_table
+
+    prediction_store = _DecisionStore(
+        context.snapshot.path,
+        context.snapshot.manifest,
+        context.snapshot.config.model_copy(update={"as_of": context.window.decision_date.date()}),
+        validate=context.snapshot.validate,
+    )
+    leads = tuple(sorted({4, 8, 12, *(8 + offset for offset in range(len(context.window.weeks)))}))
+    future = build_modeling_table(prediction_store, decision_leads=leads).frame
+    future = future.loc[
+        future["stay_week"].isin(context.window.weeks)
+        & future["decision_week"].eq(context.window.decision_date)
+    ]
+    total = items[["product_id", "travel_week"]].merge(
+        context.model.predict(future).rename(columns={"stay_week": "travel_week"}),
+        on=["product_id", "travel_week"],
+        validate="one_to_one",
+    )
+    booked = net_on_books(
+        items,
+        context.snapshot.table("bookings"),
+        context.snapshot.table("cancellations"),
+        as_of=context.window.decision_date,
+    )
+    assert (booked > 0).any()
+    np.testing.assert_array_equal(items["on_books"], booked)
+    total["on_books"] = booked
+    total["destination_id"] = items["destination_id"].to_numpy()
+    total["kind"] = items["kind"].to_numpy()
+    profiles = fit_pickup_profiles(
+        context.snapshot, max_lead=context.snapshot.config.dynamics.max_lead_weeks
+    )
+    np.testing.assert_allclose(
+        items[QUANTILE_COLUMNS],
+        estimate_remaining(total, profiles, as_of=pd.Timestamp(context.snapshot.config.as_of)),
+    )
+    np.testing.assert_allclose(context.scenario_inputs().marginals.values, items[QUANTILE_COLUMNS])
+
+
+def test_realized_demand_counts_post_decision_arrivals_for_every_strategy(
+    context: SeasonContext, store: DatasetStore
+) -> None:
+    hidden = evaluation_store(store)
+    keys = context.items[["product_id", "travel_week", "decision_week"]].rename(
+        columns={"travel_week": "stay_week"}
+    )
+    future = hidden.table("bookings").merge(keys, on=["product_id", "stay_week"])
+    future = future.loc[future["booking_week"] >= future["decision_week"]]
+    cancels = hidden.table("cancellations").merge(keys, on=["product_id", "stay_week"])
+    cancels = cancels.loc[cancels["cancel_week"] >= cancels["decision_week"]]
+    index = pd.MultiIndex.from_frame(keys[["product_id", "stay_week"]])
+    accepted = (
+        future.groupby(["product_id", "stay_week"])["units"].sum().reindex(index, fill_value=0)
+    )
+    cancelled = (
+        cancels.groupby(["product_id", "stay_week"])["units"].sum().reindex(index, fill_value=0)
+    )
+    expected = np.maximum(0, accepted.to_numpy(float) - cancelled.to_numpy(float))
+    realized = realized_outcomes(hidden, context.items)
+    np.testing.assert_array_equal(realized.demand, expected)
+    # Neither an old total-demand forecast nor previously served bookings changes arrivals.
+    changed = realized_outcomes(hidden, context.items.assign(on_books=1_000_000))
+    np.testing.assert_array_equal(changed.demand, expected)
+    # The shared evaluator defines the demand ceiling even for perfect foresight.
+    for strategy, q in _decisions(context, realized).items():
+        result = realized_result(
+            StrategyId(strategy), context.window.season, context.items, q, realized, None
+        )
+        sold = np.where(
+            realized.price >= context.items["salvage_value"], np.minimum(q, expected), 0
+        )
+        assert result.unsold_units == int(np.rint((q - sold).sum()))
 
 
 def test_accounting_identities() -> None:

@@ -18,10 +18,13 @@ class QuantileDistributions:
 
     Tails extend linearly to Q(0)=max(0,q05-0.5*(q10-q05)) and
     Q(1)=q95+2*(q95-q90). Expectations use trapezoidal integration on
-    401 uniformly spaced probabilities, including both endpoints.
+    401 uniformly spaced probabilities, including both endpoints. Optional
+    retention in [0,1] limits final sales to retention times purchased units;
+    demand quantiles themselves remain net arrival units.
     """
 
     quantiles: FloatArray
+    retention: FloatArray | float = 1.0
     knots: FloatArray = field(init=False, repr=False)
     grid: FloatArray = field(init=False, repr=False)
     prefix: FloatArray = field(init=False, repr=False)
@@ -40,6 +43,12 @@ class QuantileDistributions:
             )
         )
         object.__setattr__(self, "quantiles", values)
+        retention = np.broadcast_to(
+            np.asarray(self.retention, dtype=np.float64), (len(values),)
+        ).copy()
+        if not np.isfinite(retention).all() or ((retention < 0) | (retention > 1)).any():
+            raise ValueError("Sales retention must be finite and within [0,1]")
+        object.__setattr__(self, "retention", retention)
         object.__setattr__(self, "knots", knots)
         grid = self.ppf(np.broadcast_to(GRID, (len(values), 401)))
         object.__setattr__(self, "grid", grid)
@@ -80,8 +89,8 @@ class QuantileDistributions:
         )
 
     def expected_min(self, q: ArrayLike) -> FloatArray:
-        """Return E[min(D,q)] in units, using the fixed 401-point trapezoidal grid."""
-        quantities = self._values(q)
+        """Return E[min(D,retention*q)] final sales on the fixed trapezoidal grid."""
+        quantities = self._values(q) * self.retention
         return np.asarray(
             np.minimum(np.minimum(self.grid, quantities[:, None]) @ WEIGHTS, quantities),
             dtype=np.float64,
@@ -101,7 +110,7 @@ class QuantileDistributions:
 
     def item_sales(self, index: int, quantities: ArrayLike) -> FloatArray:
         """Evaluate one item's lot curve on the identical grid in O(K log 401) time."""
-        q = np.asarray(quantities, dtype=np.float64)
+        q = np.asarray(quantities, dtype=np.float64) * np.asarray(self.retention)[index]
         count = np.searchsorted(self.grid[index], q, side="right")
         sums = np.where(count > 0, self.prefix[index, np.maximum(count - 1, 0)], 0)
         weight = np.where(count == 0, 0, (count - 0.5) / 400)

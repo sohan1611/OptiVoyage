@@ -10,9 +10,9 @@ import numpy as np
 import pandas as pd
 from numpy.typing import NDArray
 
-from optivoyage.demand.baseline import QUANTILE_COLUMNS
 from optivoyage.optimize.distributions import FloatArray, QuantileDistributions
 from optivoyage.optimize.newsvendor import newsvendor_quantity
+from optivoyage.optimize.purchase import purchase_distributions
 
 
 @dataclass(frozen=True, slots=True)
@@ -47,11 +47,7 @@ def allocate_greedy(
         raise ValueError("destination and supplier shares must lie in (0, 1]")
     n = len(items)
     item_ids = items["item_id"].astype(str).to_numpy()
-    dist = (
-        distributions
-        if distributions is not None
-        else QuantileDistributions(items[QUANTILE_COLUMNS].to_numpy(dtype=np.float64))
-    )
+    dist = distributions if distributions is not None else purchase_distributions(items)
     cost, price, salvage = (
         items[c].to_numpy(dtype=np.float64) for c in ("unit_cost", "selling_price", "salvage_value")
     )

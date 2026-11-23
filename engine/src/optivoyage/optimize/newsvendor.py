@@ -6,14 +6,16 @@ from numpy.typing import ArrayLike
 from optivoyage.optimize.distributions import FloatArray, QuantileDistributions
 
 
-def critical_ratio(p: ArrayLike, c: ArrayLike, v: ArrayLike) -> FloatArray:
-    """Return clipped economic fractiles for selling price, cost and salvage in INR/unit."""
-    price, cost, salvage = np.broadcast_arrays(p, c, v)
-    denominator = price - salvage
+def critical_ratio(
+    p: ArrayLike, c: ArrayLike, v: ArrayLike, *, retention: ArrayLike = 1.0
+) -> FloatArray:
+    """Return clipped fractiles for INR prices/costs and retained sale capacity in [0,1]."""
+    price, cost, salvage, retained = np.broadcast_arrays(p, c, v, retention)
+    denominator = (price - salvage) * retained
     return np.asarray(
         np.clip(
             np.divide(
-                price - cost,
+                denominator - cost + salvage,
                 denominator,
                 out=np.zeros_like(price, dtype=np.float64),
                 where=denominator > 0,
@@ -28,9 +30,14 @@ def critical_ratio(p: ArrayLike, c: ArrayLike, v: ArrayLike) -> FloatArray:
 def newsvendor_quantity(
     dist: QuantileDistributions, p: ArrayLike, c: ArrayLike, v: ArrayLike
 ) -> FloatArray:
-    """Return N unconstrained optimal units at F^-1((p-c)/(p-v)), with clipped fractiles."""
-    ratio = critical_ratio(p, c, v)
-    return np.where(ratio > 0, dist.ppf(ratio), 0)
+    """Return N optimal purchase units, dividing the net-demand fractile by retention."""
+    ratio = critical_ratio(p, c, v, retention=dist.retention)
+    return np.divide(
+        dist.ppf(ratio),
+        dist.retention,
+        out=np.zeros_like(ratio),
+        where=(ratio > 0) & (np.asarray(dist.retention) > 0),
+    )
 
 
 def expected_profit(

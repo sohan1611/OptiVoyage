@@ -29,3 +29,12 @@ def test_normal_newsvendor_and_expected_min() -> None:
 def test_unprofitable_and_degenerate() -> None:
     dist = QuantileDistributions(np.full((2, 7), 10.0))
     np.testing.assert_array_equal(newsvendor_quantity(dist, [1, 0], [2, 0], [0, 0]), 0)
+
+
+def test_retained_capacity_has_correct_purchase_optimum_and_cash_profit() -> None:
+    dist = QuantileDistributions(np.full((1, 7), 100.0), 0.8)
+    quantity = newsvendor_quantity(dist, 100, 60, 20)
+    np.testing.assert_allclose(quantity, 125)
+    np.testing.assert_allclose(expected_profit(dist, quantity, 100, 60, 20), 3_000)
+    assert expected_profit(dist, quantity - 1, 100, 60, 20)[0] < 3_000
+    assert expected_profit(dist, quantity + 1, 100, 60, 20)[0] < 3_000

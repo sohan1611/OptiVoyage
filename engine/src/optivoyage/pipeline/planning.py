@@ -17,6 +17,14 @@ from optivoyage.demand.baseline import QUANTILE_COLUMNS, Forecaster, SeasonalNai
 from optivoyage.demand.explain import explain_predictions, tree_explainer
 from optivoyage.demand.lgbm import LightGBMQuantileForecaster
 from optivoyage.demand.registry import load_latest, train_and_save
+from optivoyage.demand.remaining import (
+    PickupProfile,
+    estimate_remaining,
+    estimate_sales_retention,
+    fit_pickup_profiles,
+    net_on_books,
+)
+from optivoyage.demand.scenarios import RemainingScenarioInputs
 from optivoyage.domain.time import week_start, weeks_between
 from optivoyage.features.modeling import FeatureTable, build_modeling_table
 from optivoyage.opportunity.scorer import OpportunityPage, score_items, screen
@@ -27,6 +35,7 @@ from optivoyage.optimize.frontier import efficient_frontier
 from optivoyage.optimize.greedy import allocate_greedy
 from optivoyage.optimize.milp import solve_portfolio
 from optivoyage.optimize.newsvendor import critical_ratio, expected_profit
+from optivoyage.optimize.purchase import purchase_distributions
 from optivoyage.optimize.reasons import ReasonCode, reason_codes
 from optivoyage.pricing.curve import PricingInputs, pricing_curve
 from optivoyage.pricing.response import PriceResponse, fit_price_responses
@@ -66,7 +75,7 @@ class PlanParameters:
 
 @dataclass(frozen=True, slots=True)
 class PlanLine:
-    """One purchased item/week, with INR economics and expected unit outcomes."""
+    """One purchase with INR economics, remaining-demand quantiles and expected unit sales."""
 
     line_id: str
     product_id: str
@@ -182,6 +191,7 @@ class PlanningContext:
     horizon_features: pd.DataFrame
     history_frame: pd.DataFrame
     calendar: pd.DataFrame
+    pickup_profiles: dict[str, PickupProfile]
     _read_cache: dict[str, dict[str, object]] = field(default_factory=dict, compare=False)
     _explainers: dict[str, Any] = field(default_factory=dict, compare=False)
 
@@ -245,6 +255,21 @@ class PlanningContext:
             .reset_index(drop=True)
         )
         items["sold_out_last_year"] = items["sold_out_last_year"].fillna(0).astype(bool)
+        items["on_books"] = net_on_books(
+            items,
+            store.table("bookings"),
+            store.table("cancellations"),
+            as_of=pd.Timestamp(store.config.as_of),
+        )
+        profiles = fit_pickup_profiles(
+            store, max_lead=max(store.config.dynamics.max_lead_weeks, len(horizon))
+        )
+        items[QUANTILE_COLUMNS] = estimate_remaining(
+            items, profiles, as_of=pd.Timestamp(store.config.as_of)
+        )
+        items["sales_retention"] = estimate_sales_retention(
+            items, profiles, as_of=pd.Timestamp(store.config.as_of)
+        )
         reasons = tuple(
             reason_codes(
                 p50=row.q50,
@@ -263,7 +288,7 @@ class PlanningContext:
             features,
             active_forecaster,
             items,
-            QuantileDistributions(items[QUANTILE_COLUMNS].to_numpy(dtype=np.float64)),
+            purchase_distributions(items),
             store.table("destinations"),
             store.table("products"),
             store.table("suppliers"),
@@ -272,6 +297,7 @@ class PlanningContext:
             future,
             frame.loc[frame["is_train"]].drop_duplicates(["product_id", "stay_week"]),
             store.table("calendar_events"),
+            profiles,
         )
 
     def model_info(self) -> dict[str, str]:
@@ -477,11 +503,12 @@ class PlanningContext:
                 float(row["selling_price"]),
                 float(row["unit_cost"]),
                 float(row["salvage_value"]),
-                tuple(float(forecast.iloc[0][column]) for column in QUANTILE_COLUMNS),
+                tuple(float(row[column]) for column in QUANTILE_COLUMNS),
                 response,
                 lot_size=int(row["lot_size"]),
                 min_units=int(row["min_units"]),
                 available_units=int(row["available_units"]),
+                sales_retention=float(row["sales_retention"]),
             ),
             pd.Timestamp(row["buy_by"]).date(),
         )
@@ -587,7 +614,7 @@ class PlanningContext:
         ):
             raise ValueError("horizon_start must be on or before horizon_end")
         items = self._filtered_items(request)
-        dist = QuantileDistributions(items[QUANTILE_COLUMNS].to_numpy(dtype=np.float64))
+        dist = purchase_distributions(items)
         allocation = allocate_greedy(
             items,
             request.budget,
@@ -619,7 +646,7 @@ class PlanningContext:
         evaluation: PortfolioEvaluation | None = None,
         method: str = "greedy_lagrangian",
     ) -> PlanResult:
-        dist = QuantileDistributions(items[QUANTILE_COLUMNS].to_numpy(dtype=np.float64))
+        dist = purchase_distributions(items)
         c, p, v = (
             items[column].to_numpy(dtype=np.float64)
             for column in ("unit_cost", "selling_price", "salvage_value")
@@ -631,7 +658,7 @@ class PlanningContext:
             sales = evaluation.per_item["expected_units_sold"].to_numpy(dtype=np.float64)
             profit = evaluation.per_item["expected_profit"].to_numpy(dtype=np.float64)
             overage = np.maximum(0, q - sales)
-        ratio = critical_ratio(p, c, v)
+        ratio = critical_ratio(p, c, v, retention=dist.retention)
         sellthrough = 1 - dist.cdf(np.nextafter(q.astype(float), -np.inf))
         lines = tuple(
             PlanLine(
@@ -704,8 +731,9 @@ class PlanningContext:
         """Build observed-only joint simulation inputs for N item rows, with INR economics.
 
         Empty portfolios use one unpurchased marginal solely to permit zero-profit
-        evaluation. Cancellation rates use completed observed bookings; dependency
-        factors use the documented prior when no paired PIT table is registered.
+        evaluation. Demand is already net of future cancellations, so draws do
+        not deduct them again. Dependency factors use the documented prior when
+        no paired PIT table is registered.
         """
         source = items if not items.empty else self.items.iloc[:1]
         enriched = source.copy()
@@ -718,6 +746,10 @@ class PlanningContext:
             if column not in enriched and column in suppliers:
                 enriched[column] = enriched["supplier_id"].map(suppliers[column])
         enriched["decision_week"] = week_start(self.store.config.as_of)
+        if "sales_retention" not in enriched:
+            enriched["sales_retention"] = estimate_sales_retention(
+                enriched, self.pickup_profiles, as_of=pd.Timestamp(self.store.config.as_of)
+            )
         rates_key = "scenarios:cancellations"
         if rates_key not in self._read_cache:
             catalog = self.products.merge(
@@ -735,7 +767,7 @@ class PlanningContext:
         saved = "demand_p10" in enriched
         columns = ["demand_p10", "demand_p50", "demand_p90"] if saved else QUANTILE_COLUMNS
         levels = (0.1, 0.5, 0.9) if saved else (0.05, 0.1, 0.25, 0.5, 0.75, 0.9, 0.95)
-        return ScenarioInputs(
+        return RemainingScenarioInputs(
             QuantileMarginals.from_quantiles(
                 tuple(enriched["item_id"].astype(str)),
                 levels=levels,
@@ -754,11 +786,11 @@ class PlanningContext:
         items = self._filtered_items(request)
         if len(items) <= 300:
             return items
-        # Preserve the feasible fast allocation within the screened universe.
-        baseline = self.make_plan(replace(request, mode="fast"))
-        retained = {line.line_id for line in baseline.lines}
-        ranked = screen(score_items(items), k=300, max_destination_share=1)
-        selected = retained | set(ranked[: max(0, 300 - len(retained))])
+        selected = screen(
+            score_items(items, distributions=purchase_distributions(items)),
+            k=300,
+            max_destination_share=1,
+        )
         return items.loc[items["item_id"].isin(selected)]
 
     def make_exact_plan(

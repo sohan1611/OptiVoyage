@@ -70,7 +70,10 @@ def _objective(
     )
     margin = price * scenarios.price_multiplier.astype(float) - salvage
     purchase = cost * scenarios.cost_multiplier.astype(float) - salvage
-    sales = np.where(margin >= 0, np.minimum(q, scenarios.demand.astype(float)), 0)
+    retention = (
+        1.0 if scenarios.sales_retention is None else scenarios.sales_retention.astype(float)
+    )
+    sales = np.where(margin >= 0, np.minimum(q * retention, scenarios.demand.astype(float)), 0)
     profits = (margin * sales - purchase * q).sum(axis=1)
     losses = -profits
     # Minimize over every empirical breakpoint, independently of tail sorting.
@@ -138,11 +141,17 @@ def test_milp_matches_brute_force(seed: int, risk_aversion: float, alpha: float)
         best
     )
     assert actual.quantities.dtype == np.int64
-    assert actual.model_size.variables == 2 * len(items) + scenarios.demand.size + 1 + 8
+    # Whole-lot hinges replace one sales variable per scenario/item pair.
+    assert actual.model_size.variables >= 2 * len(items) + 1 + 8
+    assert (
+        actual.model_size.variables
+        <= 2 * len(items) + int((items["available_units"] // items["lot_size"]).sum()) + 1 + 8
+    )
 
 
 @pytest.mark.parametrize("risk_aversion", [0.0, 1.0])
-def test_milp_ortools_cross_check(risk_aversion: float) -> None:
+@pytest.mark.parametrize("retained", [False, True])
+def test_milp_ortools_cross_check(risk_aversion: float, retained: bool) -> None:
     pytest.importorskip("ortools.linear_solver.pywraplp")
     from optivoyage.optimize import ortools_check
 
@@ -151,6 +160,8 @@ def test_milp_ortools_cross_check(risk_aversion: float) -> None:
     items = _items(347, 4)
     items["available_units"], items["min_units"] = 9, 0
     scenarios = _scenarios(items, 348)
+    if retained:
+        scenarios = replace(scenarios, sales_retention=np.full_like(scenarios.demand, 0.8))
     options = {
         "risk_aversion": risk_aversion,
         "max_destination_share": 0.7,
@@ -163,7 +174,35 @@ def test_milp_ortools_cross_check(risk_aversion: float) -> None:
     assert not actual.fallback
     assert not checked.fallback
     assert checked.objective == pytest.approx(actual.objective, rel=1e-6, abs=1e-7)
-    assert checked.model_size == actual.model_size
+    assert checked.model_size.items == actual.model_size.items
+    assert checked.model_size.scenarios == actual.model_size.scenarios
+    assert checked.model_size.integer_variables == actual.model_size.integer_variables
+    assert actual.model_size.variables <= checked.model_size.variables
+
+
+@pytest.mark.parametrize("risk_aversion", [0.0, 1.0])
+def test_retained_capacity_matches_exhaustive_portfolios(risk_aversion: float) -> None:
+    items = _items(8, 2)
+    items["lot_size"], items["min_units"], items["available_units"] = 1, 0, 4
+    items["unit_cost"], items["selling_price"], items["salvage_value"] = 2.0, 5.0, 0.5
+    scenarios = replace(
+        _scenarios(items, count=4),
+        demand=np.array([[1, 4], [3, 2], [4, 4], [2, 1]], dtype=np.float32),
+        price_multiplier=np.ones((4, 2), dtype=np.float32),
+        cost_multiplier=np.ones((4, 2), dtype=np.float32),
+        sales_retention=np.array([[0, 1], [0.5, 0.75], [0.9, 1], [1, 0.25]], dtype=np.float32),
+    )
+    best = max(
+        _objective(items, np.array(q), scenarios, risk_aversion)
+        for q in product(range(5), repeat=2)
+        if _feasible(items, np.array(q), 12, 1, 1)
+    )
+    solution = solve_portfolio(
+        items, scenarios, 12, risk_aversion, max_destination_share=1, max_supplier_share=1, gap=0
+    )
+    assert solution.solver_status == 0
+    assert not solution.fallback
+    assert solution.objective == pytest.approx(best, abs=1e-7)
 
 
 def test_zero_risk_reproduces_scenario_newsvendor() -> None:
@@ -455,6 +494,10 @@ def test_milp_small_preset_performance(
     assert seconds < 60, f"Sparse solve took {seconds:.3f}s: {result}"
     assert result.model_size.items == 300
     assert result.model_size.scenarios == 256
-    assert result.model_size.variables == 77_657
+    assert result.model_size.variables < 77_657
+    assert (
+        result.model_size.variables
+        <= 2 * 300 + int((items["available_units"] // items["lot_size"]).sum()) + 1 + 256
+    )
     assert result.feasible
     assert _feasible(items, result.quantities, 5_000_000, 0.25, 0.2)

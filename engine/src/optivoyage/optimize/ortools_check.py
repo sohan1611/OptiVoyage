@@ -94,7 +94,7 @@ def solve_portfolio(
         for i in range(n):
             bound = solver.Constraint(-infinity, 0)
             bound.SetCoefficient(sales[j][i], 1)
-            bound.SetCoefficient(lots[i], -int(data.lots[i]))
+            bound.SetCoefficient(lots[i], -int(data.lots[i]) * float(data.retention[j, i]))
             purchase = float(data.purchase[j, i]) * int(data.lots[i])
             margin = float(data.margin[j, i])
             tail.SetCoefficient(lots[i], purchase)

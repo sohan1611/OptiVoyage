@@ -1,4 +1,4 @@
-"""Sparse two-stage integer purchasing with a portfolio loss-CVaR penalty."""
+"""Lot-hinge integer purchasing with exact scenario recourse and a loss-CVaR penalty."""
 
 import logging
 from dataclasses import dataclass
@@ -6,7 +6,7 @@ from time import perf_counter
 
 import numpy as np
 import pandas as pd
-from scipy.optimize import Bounds, LinearConstraint, milp
+from scipy.optimize import Bounds, LinearConstraint
 from scipy.sparse import coo_matrix, csc_matrix
 
 from optivoyage.demand.baseline import QUANTILE_COLUMNS, QUANTILES
@@ -21,6 +21,7 @@ from optivoyage.optimize._portfolio import (
 )
 from optivoyage.optimize.distributions import QuantileDistributions
 from optivoyage.optimize.greedy import allocate_greedy
+from optivoyage.optimize.solver import deterministic_milp as milp
 from optivoyage.scenarios import ScenarioSet
 
 logger = logging.getLogger(__name__)
@@ -80,44 +81,66 @@ def _build_model(
     supplier_share: float,
     min_items: int | None,
 ) -> _Model:
-    n = len(data.item_ids)
-    s = len(data.demand)
-    cells = n * s
+    n, scenarios = len(data.item_ids), len(data.demand)
     item = np.arange(n, dtype=np.int64)
-    scenario = np.arange(s, dtype=np.int64)
-    cell = np.arange(cells, dtype=np.int64)
-    cell_items = np.tile(item, s)
+    scenario = np.arange(scenarios, dtype=np.int64)
+    cell_items = np.tile(item, scenarios)
     cell_scenarios = np.repeat(scenario, n)
-    eta = 2 * n + cells
+    maximum = data.available // data.lots
+    first = np.maximum(1, (data.minimum + data.lots - 1) // data.lots)
+    margin = np.maximum(data.margin, 0)
+    lots = data.lots.astype(float)
+    sales_lots = lots * data.retention
+    bounded_demand = np.minimum(data.demand, data.available * data.retention)
+    floor = np.floor(
+        np.divide(
+            bounded_demand, sales_lots, out=np.zeros_like(bounded_demand), where=sales_lots > 0
+        )
+    ).astype(np.int64)
+    remainder = bounded_demand - floor * sales_lots
+    below = margin * (sales_lots - remainder)
+    above = margin * remainder
+    # For integer x: min(D, lot*x) = lot*x - (lot-r)*(x-k)+ - r*(x-k-1)+.
+    # Share each lot hinge across all scenarios, eliminating S*N sales variables.
+    base_loss = data.purchase * lots - margin * sales_lots + np.where(floor == 0, below, 0)
+    thresholds = np.concatenate([floor.ravel(), (floor + 1).ravel()])
+    coefficients = np.concatenate([below.ravel(), above.ravel()])
+    owners, draws = np.tile(cell_items, 2), np.tile(cell_scenarios, 2)
+    active = (thresholds > 0) & (thresholds < maximum[owners]) & (coefficients > 0)
+    pairs, inverse = np.unique(
+        np.column_stack([owners[active], thresholds[active]]), axis=0, return_inverse=True
+    )
+    hinge_items, hinge_knots = pairs[:, 0], pairs[:, 1]
+    hinges = len(pairs)
+    hinge = 2 * n + np.arange(hinges, dtype=np.int64)
+    eta = 2 * n + hinges
     u = eta + 1 + scenario
-    variables = eta + 1 + s
-    # Minimum activation always means at least one lot, including zero minima.
-    first = np.maximum(1, data.minimum // data.lots + (data.minimum % data.lots > 0))
-    upper_lots = data.available // data.lots
-    objective = np.zeros(variables, dtype=np.float64)
-    objective[:n] = data.purchase.mean(axis=0) * data.lots
-    objective[2 * n : eta] = -data.margin.ravel() / s
+    variables = eta + 1 + scenarios
+    # Monetary rows and the objective share a currency scale; lot rows stay unitless.
+    scale = max(1.0, float(np.median(data.cost * lots))) if n else 1.0
+    base_loss /= scale
+    coefficients = coefficients[active] / scale
+    objective = np.zeros(variables)
+    objective[:n] = base_loss.mean(axis=0)
+    objective[hinge] = np.bincount(inverse, weights=coefficients, minlength=hinges) / scenarios
     objective[eta] = risk_aversion
-    objective[u] = risk_aversion / ((1 - alpha) * s)
-    lower = np.zeros(variables, dtype=np.float64)
+    objective[u] = risk_aversion / ((1 - alpha) * scenarios)
+    lower = np.zeros(variables)
     lower[eta] = -np.inf
-    upper = np.full(variables, np.inf, dtype=np.float64)
-    upper[:n] = upper_lots
-    upper[n : 2 * n] = 1
-    upper[2 * n : eta] = data.demand.ravel()
+    upper = np.full(variables, np.inf)
+    upper[:n], upper[n : 2 * n] = maximum, 1
+    upper[hinge] = maximum[hinge_items] - hinge_knots
     integrality = np.zeros(variables, dtype=np.int64)
     integrality[: 2 * n] = 1
-
     destination_start = 1
     supplier_start = destination_start + len(data.destinations)
     minimum_start = supplier_start + len(data.suppliers)
     maximum_start = minimum_start + n
-    sales_start = maximum_start + n
-    tail_start = sales_start + cells
-    diversity_row = tail_start + s
+    hinge_start = maximum_start + n
+    tail_start = hinge_start + hinges
+    diversity_row = tail_start + scenarios
     constraints = diversity_row + int(min_items is not None)
-    spend = data.cost * data.lots
-    # COO blocks cover all scenario-item pairs using broadcast/tile, never row loops.
+    spend = data.cost * lots / scale
     rows = [
         np.zeros(n, dtype=np.int64),
         destination_start + data.destination_codes,
@@ -126,10 +149,10 @@ def _build_model(
         minimum_start + item,
         maximum_start + item,
         maximum_start + item,
-        sales_start + cell,
-        sales_start + cell,
+        hinge_start + np.arange(hinges),
+        hinge_start + np.arange(hinges),
         tail_start + cell_scenarios,
-        tail_start + cell_scenarios,
+        tail_start + draws[active],
         tail_start + scenario,
         tail_start + scenario,
     ]
@@ -141,11 +164,11 @@ def _build_model(
         n + item,
         item,
         n + item,
+        hinge_items,
+        hinge,
         cell_items,
-        2 * n + cell,
-        cell_items,
-        2 * n + cell,
-        np.full(s, eta, dtype=np.int64),
+        2 * n + inverse,
+        np.full(scenarios, eta, dtype=np.int64),
         u,
     ]
     values = [
@@ -153,20 +176,21 @@ def _build_model(
         spend,
         spend,
         -np.ones(n),
-        first.astype(np.float64),
+        first.astype(float),
         np.ones(n),
-        -upper_lots.astype(np.float64),
-        -np.tile(data.lots, s).astype(np.float64),
-        np.ones(cells),
-        (data.purchase * data.lots).ravel(),
-        -data.margin.ravel(),
-        -np.ones(s),
-        -np.ones(s),
+        -maximum.astype(float),
+        np.ones(hinges),
+        -np.ones(hinges),
+        base_loss.ravel(),
+        coefficients,
+        -np.ones(scenarios),
+        -np.ones(scenarios),
     ]
-    constraint_upper = np.zeros(constraints, dtype=np.float64)
-    constraint_upper[0] = budget
-    constraint_upper[destination_start:supplier_start] = destination_share * budget
-    constraint_upper[supplier_start:minimum_start] = supplier_share * budget
+    constraint_upper = np.zeros(constraints)
+    constraint_upper[0] = budget / scale
+    constraint_upper[destination_start:supplier_start] = destination_share * budget / scale
+    constraint_upper[supplier_start:minimum_start] = supplier_share * budget / scale
+    constraint_upper[hinge_start:tail_start] = hinge_knots
     if min_items is not None:
         rows.append(np.full(n, diversity_row, dtype=np.int64))
         columns.append(n + item)
@@ -177,7 +201,7 @@ def _build_model(
         shape=(constraints, variables),
     ).tocsc()
     matrix.eliminate_zeros()
-    size = ModelSize(n, s, variables, 2 * n, constraints, int(matrix.nnz))
+    size = ModelSize(n, scenarios, variables, 2 * n, constraints, int(matrix.nnz))
     return _Model(objective, integrality, lower, upper, matrix, constraint_upper, size)
 
 
@@ -291,16 +315,13 @@ def solve_portfolio(
     quantities = None
     status, solver_gap, message = 4, None, "Solver did not run"
     try:
-        remaining = time_limit - (perf_counter() - started)
-        if remaining <= 0:
-            status, message = 1, "Time limit exhausted during model construction"
-        else:
+        if len(items):
             result = milp(
                 model.objective,
                 integrality=model.integrality,
                 bounds=Bounds(model.lower, model.upper),
                 constraints=LinearConstraint(model.matrix, -np.inf, model.constraint_upper),
-                options={"time_limit": remaining, "mip_rel_gap": gap},
+                options={"time_limit": time_limit, "mip_rel_gap": gap},
             )
             status, message = int(result.status), str(result.message)
             if status in (0, 1) and result.x is not None:
@@ -315,6 +336,15 @@ def solve_portfolio(
                     solver_gap = float(reported_gap)
     except (RuntimeError, ValueError, OSError) as exc:
         message = f"MILP solver failed: {exc}"
+    logger.info(
+        "Portfolio solve: %s items x %s scenarios, status=%s, gap=%s, seconds=%.3f: %s",
+        model.size.items,
+        model.size.scenarios,
+        status,
+        solver_gap,
+        perf_counter() - started,
+        message,
+    )
     return _finish_solution(
         items,
         data,

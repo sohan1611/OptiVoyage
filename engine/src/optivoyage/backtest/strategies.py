@@ -10,14 +10,14 @@ sees realized outcomes.
 import numpy as np
 import pandas as pd
 from numpy.typing import NDArray
-from scipy.optimize import Bounds, LinearConstraint, milp
+from scipy.optimize import Bounds, LinearConstraint
 from scipy.sparse import coo_array, csr_array, hstack, vstack
 
 from optivoyage.backtest.evaluate import Realized
-from optivoyage.demand.baseline import QUANTILE_COLUMNS
-from optivoyage.optimize.distributions import QuantileDistributions
 from optivoyage.optimize.greedy import allocate_greedy
 from optivoyage.optimize.milp import solve_portfolio
+from optivoyage.optimize.purchase import purchase_distributions
+from optivoyage.optimize.solver import deterministic_milp as milp
 from optivoyage.risk.inputs import ScenarioInputs
 
 IntArray = NDArray[np.int64]
@@ -91,7 +91,7 @@ def newsvendor_greedy(
     items: pd.DataFrame, budget: float, destination_share: float, supplier_share: float
 ) -> IntArray:
     """The fast greedy Lagrangian plan on the season's point-in-time quantiles."""
-    distributions = QuantileDistributions(items[QUANTILE_COLUMNS].to_numpy(dtype=np.float64))
+    distributions = purchase_distributions(items)
     allocation = allocate_greedy(
         items, budget, destination_share, supplier_share, distributions=distributions
     )

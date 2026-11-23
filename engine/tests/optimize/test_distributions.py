@@ -23,6 +23,16 @@ def test_grid_expectations_and_tails() -> None:
         np.testing.assert_allclose(dist.item_sales(i, quantities), expected)
 
 
+def test_retention_limits_filled_inventory_without_reducing_net_arrivals_twice() -> None:
+    dist = QuantileDistributions(np.full((1, 7), 100.0), 0.8)
+    np.testing.assert_allclose(dist.expected_min(50), 40)
+    np.testing.assert_allclose(dist.expected_min(200), 100)
+    np.testing.assert_allclose(dist.item_sales(0, [50, 200]), [40, 100])
+    np.testing.assert_allclose(dist.expected_min(50) + dist.expected_overage(50), 50)
+    np.testing.assert_allclose(dist.quantiles, 100)
+    np.testing.assert_allclose(QuantileDistributions(np.full((1, 7), 100.0), 0).expected_min(50), 0)
+
+
 @pytest.mark.parametrize(
     "quantiles", [np.zeros((2, 6)), np.array([[-1] * 7]), np.array([[7, 6, 5, 4, 3, 2, 1]])]
 )

@@ -3,15 +3,24 @@
 from dataclasses import asdict, replace
 from datetime import date
 from pathlib import Path
+from typing import Any
+from unittest.mock import patch
 
 import numpy as np
 import pandas as pd
 import pytest
 
+from optivoyage.data import ensure_dataset
 from optivoyage.data.store import DatasetStore, write_dataset
+from optivoyage.demand.baseline import QUANTILE_COLUMNS
 from optivoyage.demand.explain import explain_predictions
 from optivoyage.demand.lgbm import LightGBMQuantileForecaster
+from optivoyage.demand.remaining import estimate_remaining, net_on_books
 from optivoyage.domain.time import week_start
+from optivoyage.opportunity.scorer import score_items
+from optivoyage.ops import AdvanceRequest, OpsSession, SimSessionRequest
+from optivoyage.optimize.milp import PortfolioSolution
+from optivoyage.pipeline import planning
 from optivoyage.pipeline.planning import PlanningContext, PlanParameters
 from optivoyage.twin.simulator import TwinOutput
 
@@ -118,6 +127,55 @@ def test_full_horizon_uses_as_of_features(context: PlanningContext) -> None:
     assert (candidates["decision_week"] == week_start(context.store.config.as_of)).all()
     assert candidates["stay_week"].max().date() == context.store.config.horizon_end
     assert context.items["travel_week"].max().date() == context.store.config.horizon_end
+
+
+def test_purchase_inputs_use_remaining_demand_and_views_keep_total(
+    context: PlanningContext,
+) -> None:
+    items = context.items
+    total = items[["product_id", "travel_week"]].merge(
+        context.forecast_frame.rename(columns={"stay_week": "travel_week"}),
+        on=["product_id", "travel_week"],
+        validate="one_to_one",
+    )
+    booked = net_on_books(
+        items,
+        context.store.table("bookings"),
+        context.store.table("cancellations"),
+        as_of=pd.Timestamp(context.store.config.as_of),
+    )
+    assert (booked > 0).any()
+    total["on_books"] = booked
+    total["destination_id"] = items["destination_id"].to_numpy()
+    total["kind"] = items["kind"].to_numpy()
+    expected = estimate_remaining(
+        total, context.pickup_profiles, as_of=pd.Timestamp(context.store.config.as_of)
+    )
+    np.testing.assert_allclose(items[QUANTILE_COLUMNS], expected)
+    np.testing.assert_allclose(context.distributions.quantiles, expected)
+    np.testing.assert_allclose(context.scenario_inputs(items).marginals.values, expected)
+    for row in items.iloc[:3].itertuples(index=False):
+        pricing, _ = context._pricing_inputs(str(row.product_id), row.travel_week.date())
+        np.testing.assert_allclose(
+            pricing.quantiles, items.loc[items["item_id"] == row.item_id, QUANTILE_COLUMNS].iloc[0]
+        )
+    assert context.opportunities(limit=len(items)).items == tuple(
+        sorted(score_items(items), key=lambda item: (-item.score, item.item_id))
+    )
+    plan = context.make_plan(PlanParameters(50_000_000))
+    for line in plan.lines:
+        row = items.loc[items["item_id"] == line.line_id].iloc[0]
+        assert (line.demand_p10, line.demand_p50, line.demand_p90) == (
+            row["q10"],
+            row["q50"],
+            row["q90"],
+        )
+    # Forecast views retain all weekly demand, including bookings already served.
+    product_id = str(items.iloc[0]["product_id"])
+    view = context.item_forecast(product_id)
+    assert view["forecast"] == context.forecast_frame.loc[
+        context.forecast_frame["product_id"] == product_id
+    ].sort_values("stay_week")[["stay_week", *QUANTILE_COLUMNS]].to_dict("records")
 
 
 def test_heatmap_sums_all_item_forecasts_and_unconstrained_yoy(context: PlanningContext) -> None:
@@ -299,3 +357,66 @@ def test_simulate_risk_on_saved_lines(context: PlanningContext) -> None:
     assert report == context.simulate_risk(plan.lines, plan_id="p1", n_scenarios=2_000, seed=9)
     empty = context.simulate_risk((), plan_id="empty", n_scenarios=500, seed=9)
     assert empty["expected_profit"] == 0
+
+
+@pytest.fixture(scope="module", params=["baseline", "lightgbm"])
+def small_baseline_context(
+    tmp_path_factory: pytest.TempPathFactory, request: pytest.FixtureRequest
+) -> PlanningContext:
+    store = ensure_dataset("small", tmp_path_factory.mktemp("remaining-demand"))
+    return PlanningContext.build(store, forecaster=request.param)
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("budget", [50_000_000, 500_000_000], ids=["5cr", "50cr"])
+@pytest.mark.parametrize("mode", ["fast", "exact"])
+def test_small_plan_matches_no_action_live_ops(
+    small_baseline_context: PlanningContext, budget: float, mode: str
+) -> None:
+    context = small_baseline_context
+    parameters = PlanParameters(budget, mode=mode)
+    solutions = []
+    original_solve = planning.solve_portfolio
+
+    def recorded_solve(*args: Any, **kwargs: Any) -> PortfolioSolution:
+        solution = original_solve(*args, **kwargs)
+        solutions.append(solution)
+        return solution
+
+    with patch.object(planning, "solve_portfolio", side_effect=recorded_solve) as solve:
+        plan = (
+            context.make_plan(parameters)
+            if mode == "fast"
+            else context.make_exact_plan(parameters, seed=7)
+        )
+    if mode == "exact":
+        # Capture normal termination and the actual screened model size in addition to P&L.
+        assert solve.call_count == 1
+        assert plan.metrics.method == "milp_cvar"
+        assert plan.metrics.candidates_considered <= 300
+        solution = solutions[0]
+        print(
+            f"solve_seconds {solution.solve_seconds:.3f}, gap {solution.gap}, model {solution.model_size}"
+        )
+        assert solution.solver_status == 0
+        assert solution.gap is not None
+        assert solution.gap <= 0.005
+        assert not solution.fallback
+    print(
+        f"solver mode {mode}, candidates {plan.metrics.candidates_considered}, total_ms {plan.metrics.solve_ms:.1f}"
+    )
+    session = OpsSession(context.store, plan.lines, SimSessionRequest("static", 7))
+    while session.summary().status == "running":
+        session.advance(AdvanceRequest(8))
+    realized = session.kpis()
+    sell_through = realized.units_sold / plan.metrics.units_bought
+    print(
+        f"{context.model_info()['name']} {mode} ({plan.metrics.method}) budget {budget:,.0f}: spend {plan.metrics.spend:,.0f}; "
+        f"sell-through expected {plan.metrics.expected_sell_through:.2%}, realized {sell_through:.2%}; "
+        f"profit expected {plan.metrics.expected_profit:,.0f}, realized {realized.realized_profit:,.0f}"
+    )
+    assert realized.realized_profit == realized.static_plan_profit
+    assert abs(sell_through - plan.metrics.expected_sell_through) <= 0.15
+    assert plan.metrics.expected_profit > 0
+    assert realized.realized_profit > 0
+    assert realized.realized_profit == pytest.approx(plan.metrics.expected_profit, rel=0.5)

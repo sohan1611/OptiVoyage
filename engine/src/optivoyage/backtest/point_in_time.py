@@ -11,6 +11,13 @@ from optivoyage.data.store import DatasetStore
 from optivoyage.demand.backtest import _OriginStore
 from optivoyage.demand.baseline import QUANTILE_COLUMNS
 from optivoyage.demand.lgbm import LightGBMQuantileForecaster
+from optivoyage.demand.remaining import (
+    estimate_remaining,
+    estimate_sales_retention,
+    fit_pickup_profiles,
+    net_on_books,
+)
+from optivoyage.demand.scenarios import RemainingScenarioInputs
 from optivoyage.features.modeling import FeatureTable, build_modeling_table
 from optivoyage.optimize.economics import build_economics
 from optivoyage.risk.inputs import ScenarioInputs
@@ -31,7 +38,7 @@ class SeasonContext:
     items: pd.DataFrame
 
     def scenario_inputs(self) -> ScenarioInputs:
-        """Return joint gross-demand/cancellation/price/FX inputs using only visible facts."""
+        """Return joint remaining-demand/cancellation/price/FX inputs from visible facts."""
         items = self.items
         rates = estimate_cancellation_rates(
             self.snapshot.table("bookings"),
@@ -39,7 +46,7 @@ class SeasonContext:
             self.features.frame.rename(columns={"attr_dest_type": "dest_type"}),
             as_of=pd.Timestamp(self.snapshot.config.as_of),
         )
-        return ScenarioInputs(
+        return RemainingScenarioInputs(
             QuantileMarginals.from_quantiles(
                 items["item_id"].tolist(), values=items[QUANTILE_COLUMNS].to_numpy(float)
             ),
@@ -107,6 +114,19 @@ def build_point_in_time(store: DatasetStore, window: SeasonWindow, *, seed: int)
     dims = snapshot.table("destinations")[["destination_id", "region", "dest_type", "currency"]]
     items = items.merge(dims, on="destination_id", validate="many_to_one")
     bookings = snapshot.table("bookings")
+    items["on_books"] = net_on_books(
+        items,
+        bookings,
+        snapshot.table("cancellations"),
+        as_of=window.decision_date,
+    )
+    profiles = fit_pickup_profiles(snapshot, max_lead=snapshot.config.dynamics.max_lead_weeks)
+    items[QUANTILE_COLUMNS] = estimate_remaining(
+        items, profiles, as_of=pd.Timestamp(snapshot.config.as_of)
+    )
+    items["sales_retention"] = estimate_sales_retention(
+        items, profiles, as_of=pd.Timestamp(snapshot.config.as_of)
+    )
     prior = bookings.assign(revenue=bookings["units"] * bookings["avg_price"])
     prior = prior.groupby(KEYS, as_index=False)[["units", "revenue"]].sum()
     prior["stay_week"] += pd.Timedelta(weeks=52)

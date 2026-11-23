@@ -30,6 +30,7 @@ class PortfolioData:
     demand: FloatArray
     margin: FloatArray
     purchase: FloatArray
+    retention: FloatArray
 
 
 def prepare_data(items: pd.DataFrame, scenarios: ScenarioSet) -> PortfolioData:
@@ -73,6 +74,19 @@ def prepare_data(items: pd.DataFrame, scenarios: ScenarioSet) -> PortfolioData:
     if any(array.shape != shape for array in raw):
         raise ValueError("Demand, price and cost scenario arrays must have identical shapes")
     demand, prices, costs = (np.asarray(array[:, columns], dtype=np.float64) for array in raw)
+    if scenarios.sales_retention is not None and scenarios.sales_retention.shape != shape:
+        raise ValueError("Scenario sales retention must have shape (S,N)")
+    retention = (
+        np.ones_like(demand)
+        if scenarios.sales_retention is None
+        else np.asarray(scenarios.sales_retention[:, columns], dtype=np.float64)
+    )
+    if (
+        retention.shape != demand.shape
+        or not np.isfinite(retention).all()
+        or ((retention < 0) | (retention > 1)).any()
+    ):
+        raise ValueError("Scenario sales retention must have shape (S,N) and lie within [0,1]")
     if any(not np.isfinite(array).all() or (array < 0).any() for array in (demand, prices, costs)):
         raise ValueError("Scenario demands and multipliers must be finite and nonnegative")
     destinations, destination_codes = np.unique(
@@ -98,6 +112,7 @@ def prepare_data(items: pd.DataFrame, scenarios: ScenarioSet) -> PortfolioData:
         demand,
         margin,
         purchase,
+        retention,
     )
 
 
@@ -139,7 +154,7 @@ def scenario_profits(data: PortfolioData, quantities: ArrayLike) -> tuple[FloatA
     q = np.asarray(quantities, dtype=np.float64)
     if q.shape != (len(data.item_ids),) or not np.isfinite(q).all() or (q < 0).any():
         raise ValueError("quantities must be a finite nonnegative N-vector in item row order")
-    sales = np.where(data.margin >= 0, np.minimum(data.demand, q), 0.0)
+    sales = np.where(data.margin >= 0, np.minimum(data.demand, q * data.retention), 0.0)
     profits = data.margin * sales - data.purchase * q
     return sales, profits
 

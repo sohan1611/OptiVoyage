@@ -4,9 +4,11 @@ import json
 from dataclasses import replace
 from datetime import date, timedelta
 
+import pandas as pd
 import pytest
 
 from optivoyage.data.store import DatasetStore
+from optivoyage.demand.remaining import net_on_books
 from optivoyage.ops import (
     AdvanceRequest,
     OpsSession,
@@ -14,6 +16,7 @@ from optivoyage.ops import (
     SimActionRequest,
     SimSessionRequest,
 )
+from optivoyage.ops.forecast import pickup_point
 from optivoyage.pipeline.planning import PlanLine
 
 
@@ -44,6 +47,39 @@ def test_clock_determinism_and_static(
     assert left.summary().current_week == max(line.travel_week for line in ops_plan)
     left.advance(AdvanceRequest(8))
     assert left.to_dict() == finished
+
+
+def test_initial_on_books_informs_pickup_but_never_credits_own_sales(
+    ops_store: DatasetStore, ops_plan: tuple[PlanLine, ...]
+) -> None:
+    session = OpsSession(ops_store, ops_plan, SimSessionRequest("remaining", 7))
+    frame = pd.DataFrame(
+        [
+            {"product_id": line.product_id, "travel_week": pd.Timestamp(line.travel_week)}
+            for line in ops_plan
+        ]
+    )
+    booked = net_on_books(
+        frame,
+        ops_store.table("bookings"),
+        ops_store.table("cancellations"),
+        as_of=pd.Timestamp(ops_store.config.as_of),
+    )
+    expected = {line.line_id: units for line, units in zip(ops_plan, booked, strict=True)}
+    assert any(units > 0 for units in booked)
+    assert session.kpis().units_sold == 0
+    for state in session.line_states:
+        assert state.initial_on_books == expected[state.plan.line_id]
+        assert state.sold == 0
+    session.advance()
+    for state in session.line_states:
+        point = state.points[0]
+        total_p50 = state.forecast_total
+        assert point == pickup_point(
+            session._profile(state), point.lead, total_p50, point.bookings_on_hand
+        )
+    saved = session.to_dict()
+    assert OpsSession.from_dict(saved, ops_store).to_dict() == saved
 
 
 def test_serialized_resume_with_actions(
@@ -79,7 +115,7 @@ def test_later_start_and_batched_advance(
     assert a.to_dict() == b.to_dict()
     assert a.line_states[1].points[0].bookings_on_hand == 102
     assert a.line_states[1].points[0].lead == 2
-    assert a.line_states[1].sold == 2
+    assert a.line_states[1].sold == 8
     assert a.kpis().realized_profit == a.kpis().static_plan_profit
 
 

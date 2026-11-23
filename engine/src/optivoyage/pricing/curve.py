@@ -84,6 +84,7 @@ class PricingInputs:
     lot_size: int = 1
     min_units: int = 0
     available_units: int = 1_000_000
+    sales_retention: float = 1.0
     distribution: QuantileDistributions = field(init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
@@ -103,7 +104,9 @@ class PricingInputs:
         object.__setattr__(
             self,
             "distribution",
-            QuantileDistributions(np.asarray([self.quantiles], dtype=np.float64)),
+            QuantileDistributions(
+                np.asarray([self.quantiles], dtype=np.float64), self.sales_retention
+            ),
         )
 
     def demand_scale(self, price: float) -> float:
@@ -116,7 +119,9 @@ class PricingInputs:
     def quantity_at(self, price: float) -> int:
         """Return feasible newsvendor units at INR price, choosing adjacent whole lots."""
         scale = self.demand_scale(price)
-        distribution = QuantileDistributions(self.distribution.quantiles * scale)
+        distribution = QuantileDistributions(
+            self.distribution.quantiles * scale, self.sales_retention
+        )
         target = float(
             newsvendor_quantity(distribution, price, self.unit_cost, self.salvage_value)[0]
         )

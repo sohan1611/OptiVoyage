@@ -34,6 +34,7 @@ class ScenarioSet:
     loadings: FactorLoadings
     gross_demand: FloatArray | None = None
     meta: dict[str, object] = field(default_factory=dict)
+    sales_retention: FloatArray | None = None
 
 
 def _aligned(items: pd.DataFrame, item_ids: tuple[str, ...]) -> pd.DataFrame:

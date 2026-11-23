@@ -1,5 +1,6 @@
 """API application factory and default ASGI entry point."""
 
+import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any
@@ -8,6 +9,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from optivoyage.data.store import ensure_dataset
+from optivoyage.demand.registry import load_latest
 from optivoyage.pipeline.planning import PlanningContext
 from optivoyage_api import __version__
 from optivoyage_api.db.session import open_database
@@ -15,13 +17,18 @@ from optivoyage_api.errors import register_problem_handlers
 from optivoyage_api.routers.analytics import router as analytics_router
 from optivoyage_api.routers.health import create_router
 from optivoyage_api.routers.intelligence import router as intelligence_router
+from optivoyage_api.routers.m4 import router as m4_router
 from optivoyage_api.routers.planning import router
 from optivoyage_api.schemas.analytics import JobEvent
 from optivoyage_api.services.analytics import ReadCache
+from optivoyage_api.services.backtests import BacktestStore
 from optivoyage_api.services.intelligence import IntelligenceCache
 from optivoyage_api.services.jobs import JobManager
 from optivoyage_api.services.plans import PlanCache
+from optivoyage_api.services.sessions import SessionStore
 from optivoyage_api.settings import Settings, get_settings
+
+logger = logging.getLogger(__name__)
 
 
 class PlanningAPI(FastAPI):
@@ -44,11 +51,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         database = open_database(active_settings.database_url)
         app.state.database = database
         try:
-            app.state.planning_context = PlanningContext.build(
-                ensure_dataset(active_settings.preset, active_settings.artifacts_dir),
-                forecaster=active_settings.forecaster,
-            )
+            store = ensure_dataset(active_settings.preset, active_settings.artifacts_dir)
+            forecaster = active_settings.forecaster
+            if forecaster != "baseline" and load_latest(store) is None:
+                if forecaster == "lightgbm":
+                    raise RuntimeError("No registered forecaster; run optivoyage bootstrap first")
+                logger.warning("No registered forecaster; using baseline. Run optivoyage bootstrap")
+                forecaster = "baseline"
+            app.state.planning_context = PlanningContext.build(store, forecaster=forecaster)
             app.state.plan_cache = PlanCache(50, database)
+            app.state.backtests = BacktestStore(database)
+            app.state.sim_sessions = SessionStore(database, app.state.planning_context.store)
             app.state.intelligence_cache = IntelligenceCache()
             app.state.settings = active_settings
             app.state.analytics_cache = ReadCache()
@@ -67,6 +80,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             app.state.planning_context = None
             app.state.plan_cache = None
             app.state.intelligence_cache = None
+            app.state.backtests = None
+            app.state.sim_sessions = None
             app.state.database = None
             database.dispose()
 
@@ -89,6 +104,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(analytics_router, prefix="/api/v1")
     application.include_router(router, prefix="/api/v1")
     application.include_router(intelligence_router, prefix="/api/v1")
+    application.include_router(m4_router, prefix="/api/v1")
     return application
 
 

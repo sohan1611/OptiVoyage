@@ -1,0 +1,167 @@
+"""Seasonal comparisons and weekly operations payloads; money is INR."""
+
+from datetime import date, datetime
+from typing import Literal, Self
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from optivoyage.backtest.models import SeasonId, StrategyId
+from optivoyage.ops.models import SimActionKind
+
+
+class BacktestRequest(BaseModel):
+    """Explicit seed and maximum spend per season, with unique comparison selections."""
+
+    model_config = ConfigDict(allow_inf_nan=False)
+
+    budget: float = Field(gt=0, le=10_000_000_000)
+    strategies: list[StrategyId] = Field(list(StrategyId), min_length=1)
+    seasons: list[SeasonId] = Field(list(SeasonId), min_length=1)
+    risk_aversion: float = Field(0.5, ge=0)
+    seed: int = Field(ge=0, strict=True)
+
+    @model_validator(mode="after")
+    def unique_selections(self) -> Self:
+        """Reject repeated strategy or season identifiers before queueing."""
+        for name in ("strategies", "seasons"):
+            values = getattr(self, name)
+            if len(set(values)) != len(values):
+                raise ValueError(f"{name} must contain unique identifiers")
+        return self
+
+
+class BacktestResult(BaseModel):
+    """Realized profit, acquisition cost and unsold inventory for one comparison."""
+
+    strategy: StrategyId
+    season: SeasonId
+    spend: float = Field(ge=0)
+    realized_profit: float
+    realized_roi: float
+    sell_through: float = Field(ge=0, le=1)
+    unsold_units: int = Field(ge=0)
+    unsold_cost: float = Field(ge=0)
+    lost_sales_units: int = Field(ge=0)
+    cvar_95: float | None
+
+
+class BacktestSummary(BaseModel):
+    """Seasonal totals and means per strategy, including the share of oracle profit."""
+
+    strategy: StrategyId
+    total_realized_profit: float
+    mean_roi: float
+    mean_sell_through: float = Field(ge=0, le=1)
+    worst_season_profit: float
+    share_of_oracle: float
+
+
+class BacktestReport(BaseModel):
+    """Portable completed comparison with its effective season selection."""
+
+    request: BacktestRequest
+    results: list[BacktestResult]
+    summary: list[BacktestSummary]
+    generated_at: datetime
+    simulated: Literal[True]
+
+
+class SimSessionRequest(BaseModel):
+    """Saved plan, explicit seed and optional Monday start date."""
+
+    plan_id: str = Field(min_length=1)
+    start_week: date | None = None
+    seed: int = Field(ge=0, strict=True)
+
+
+class SimKpis(BaseModel):
+    """Cash flows, net sales and projected remaining stock at the simulation clock."""
+
+    realized_revenue: float = Field(ge=0)
+    realized_profit: float
+    static_plan_profit: float
+    units_sold: int = Field(ge=0)
+    units_unsold_projected: float = Field(ge=0)
+    sell_through_to_date: float = Field(ge=0, le=1)
+
+
+class SimSession(BaseModel):
+    """Public weekly clock and portfolio state, without internal serialized ledgers."""
+
+    session_id: str
+    plan_id: str
+    current_week: date
+    start_week: date
+    end_week: date
+    status: Literal["running", "finished"]
+    kpis: SimKpis
+    items: int = Field(ge=0)
+
+
+class AdvanceRequest(BaseModel):
+    """Reveal one to eight weekly market observations."""
+
+    weeks: int = Field(1, ge=1, le=8, strict=True)
+
+
+class PickupPoint(BaseModel):
+    """Revealed bookings and forecast quantiles in units for one lead week."""
+
+    lead: int = Field(ge=0)
+    bookings_on_hand: int = Field(ge=0)
+    expected_p25: float = Field(ge=0)
+    expected_p50: float = Field(ge=0)
+    expected_p75: float = Field(ge=0)
+    reforecast_demand: float = Field(ge=0)
+
+
+class PickupSeries(BaseModel):
+    """Ordered revealed pickup observations for a selected plan line."""
+
+    weeks: list[PickupPoint]
+
+
+class SimAlert(BaseModel):
+    """Operational signal, recommended action and projected INR profit impact."""
+
+    alert_id: str
+    week: date
+    kind: Literal["pickup_lag", "pickup_surge", "release_deadline", "unsold_stock"]
+    product_id: str
+    product_name: str
+    travel_week: date
+    severity: Literal["info", "warning", "critical"]
+    message: str
+    recommended_action: SimActionKind
+    expected_impact: float
+    status: Literal["open", "accepted", "dismissed"]
+
+
+class SimActionRequest(BaseModel):
+    """Alert-bound operation and optional action-specific scalar parameters."""
+
+    alert_id: str
+    action: SimActionKind
+    parameters: dict[str, object] | None = None
+
+
+class SimActionResult(BaseModel):
+    """Applied operation and updated portfolio cash flows."""
+
+    alert_id: str
+    action: SimActionKind
+    applied: bool
+    expected_impact: float
+    message: str
+    kpis: SimKpis
+
+
+class SimEvent(BaseModel):
+    """Weekly audit event with nullable units and INR amount."""
+
+    week: date
+    kind: Literal["booking", "cancellation", "alert", "action", "release", "resale", "markdown"]
+    product_id: str | None
+    units: int | None = Field(ge=0)
+    amount: float | None
+    message: str

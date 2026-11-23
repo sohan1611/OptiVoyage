@@ -59,3 +59,24 @@ class Frontier(Base):
     frontier_id: Mapped[str] = mapped_column(String(36), primary_key=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     payload: Mapped[dict[str, object]] = mapped_column(JSON)
+
+
+class Backtest(Base):
+    """Completed comparison payload, identified separately from its job."""
+
+    __tablename__ = "backtests"
+
+    backtest_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    payload: Mapped[dict[str, object]] = mapped_column(JSON)
+
+
+class SimSession(Base):
+    """Resumable operations state containing only public models and revealed facts."""
+
+    __tablename__ = "sim_sessions"
+
+    session_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    plan_id: Mapped[str] = mapped_column(String(36), ForeignKey("plans.plan_id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    state: Mapped[dict[str, object]] = mapped_column(JSON)

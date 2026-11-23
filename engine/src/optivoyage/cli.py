@@ -4,6 +4,8 @@ import importlib
 import logging
 import os
 import platform
+import subprocess
+import sys
 from importlib.metadata import version as package_version
 from pathlib import Path
 from time import perf_counter
@@ -17,6 +19,50 @@ from optivoyage import __version__
 
 app = typer.Typer(help="OptiVoyage inventory optimization engine.")
 logger = logging.getLogger(__name__)
+
+
+@app.command()
+def bootstrap(
+    preset: str = typer.Option("small", help="Dataset preset: tiny, small or full."),
+    root: Annotated[Path, typer.Option()] = Path("artifacts"),
+    with_backtest: bool = typer.Option(
+        False,
+        help="Persist a default seasonal comparison in the API database (requires the API package).",
+    ),
+) -> None:
+    """Ensure data, register a current forecaster and warm planning before starting the API.
+
+    Reuses a valid registered model instead of retraining. --with-backtest seeds
+    /backtests/latest in OPTIVOYAGE_DATABASE_URL, defaulting to ROOT/optivoyage.db.
+    """
+    from optivoyage.data import ensure_dataset
+    from optivoyage.demand.registry import load_latest, train_and_save
+    from optivoyage.pipeline.planning import PlanningContext
+
+    console = Console()
+    store = ensure_dataset(preset, root)
+    model = load_latest(store)
+    if model is None:
+        model = train_and_save(store)
+        console.print(f"Registered forecaster: {model.version}")
+    else:
+        console.print(f"Reusing forecaster: {model.version}")
+    context = PlanningContext.build(store, forecaster="lightgbm")
+    console.print(f"Planning ready: {len(context.items)} candidates")
+    if with_backtest:
+        subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "optivoyage_api.services.bootstrap",
+                "--preset",
+                preset,
+                "--root",
+                str(root),
+            ],
+            check=True,
+        )
+        console.print("Default backtest saved to the API database")
 
 
 @app.command()

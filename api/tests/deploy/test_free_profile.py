@@ -8,13 +8,16 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
-from optivoyage.data import DatasetStore, ensure_dataset
+from optivoyage.data import ensure_dataset
 from optivoyage.demand import registry
 from optivoyage.pipeline.planning import PlanningContext
 from optivoyage_api.__main__ import prepare_artifacts
 from optivoyage_api.main import create_app
+from optivoyage_api.schemas.intelligence import ItemForecast
 from optivoyage_api.schemas.m4 import BacktestReport, BacktestRequest
 from optivoyage_api.services import memory
+from optivoyage_api.services.baked import BakedManifest
+from optivoyage_api.services.demo_bake import evaluate_bundle, save_demo
 from optivoyage_api.services.memory import ComputeGate
 from optivoyage_api.services.snapshot import load_snapshot, save_snapshot
 from optivoyage_api.settings import Settings
@@ -24,8 +27,6 @@ from optivoyage_api.settings import Settings
 def prepared(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, PlanningContext]:
     root = tmp_path_factory.mktemp("free-profile")
     store = ensure_dataset("tiny", root)
-    from optivoyage.demand.backtest import run_backtest
-    from optivoyage.demand.evaluation import evaluate_forecast
     from optivoyage.demand.lgbm import ForecasterOptions
 
     options: ForecasterOptions = {
@@ -34,11 +35,10 @@ def prepared(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, PlanningCo
         "num_boost_round": 20,
         "early_stopping_rounds": 5,
     }
-    evaluated = evaluate_forecast(
-        DatasetStore.open(root, store.path.name, allow_hidden=True),
-        run_backtest(store, model_options=options),
-    )
-    registry.train_and_save(store, report=evaluated, model_options=options)
+    registry.train_and_save(store, model_options=options)
+    with pytest.raises(ValueError, match="lacks unconstraining evaluation"):
+        PlanningContext.build(store, forecaster="lightgbm").model_metrics()
+    evaluate_bundle(store)
     context = PlanningContext.build(store, forecaster="lightgbm")
     report = BacktestReport(
         request=BacktestRequest(budget=50_000_000, seed=7),
@@ -49,6 +49,7 @@ def prepared(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, PlanningCo
     )
     (root / "free-backtest.json").write_text(report.model_dump_json(), encoding="utf-8")
     save_snapshot(context, root)
+    save_demo(context, root)
     return root, context
 
 
@@ -113,6 +114,8 @@ def test_free_startup_only_reads_baked_artifacts(
         side_effect=AssertionError("Runtime must not train or rebuild planning inputs")
     )
     monkeypatch.setattr(PlanningContext, "build", forbidden)
+    monkeypatch.setattr(PlanningContext, "item_forecast", forbidden)
+    monkeypatch.setattr(PlanningContext, "frontier", forbidden)
     monkeypatch.setattr(entrypoint, "load_latest", forbidden)
     monkeypatch.setattr(registry, "train_and_save", forbidden)
     config = settings(root, "free", tmp_path / "free.db")
@@ -121,13 +124,22 @@ def test_free_startup_only_reads_baked_artifacts(
         assert client.get("/api/v1/health").status_code == 200
         assert client.get("/api/v1/forecasts/heatmap").status_code == 200
         assert client.get("/api/v1/models/metrics").status_code == 200
+        product_id = client.app.state.planning_context.forecast_frame.iloc[0]["product_id"]
+        assert client.get(f"/api/v1/forecasts/items/{product_id}").status_code == 200
+        for _ in range(2):
+            response = client.post("/api/v1/plans/frontier", json={"budget": 50_000_000})
+            assert response.status_code == 202, response.text
+            frontier = wait_frontier(client, response.json()["job_id"])
+            assert len(frontier["points"]) == 6
+            for point in frontier["points"]:
+                assert client.get(f"/api/v1/plans/{point['plan_id']}").status_code == 200
         assert client.get("/api/v1/backtests/latest").json() == BacktestReport.model_validate_json(
             (root / "free-backtest.json").read_text(encoding="utf-8")
         ).model_dump(mode="json")
         before = list(client.app.state.jobs._records)
         for path, body in [
             ("/backtests", {"budget": 50_000_000, "seed": 7}),
-            ("/plans/frontier", {"budget": 50_000_000}),
+            ("/plans/frontier", {"budget": 25_000_000}),
             ("/risk/simulate", {"plan_id": "unused", "seed": 7, "n_scenarios": 10_001}),
             ("/risk/simulate", {"plan_id": "unused", "seed": 7, "stress_ids": ["anything"]}),
         ]:
@@ -138,6 +150,210 @@ def test_free_startup_only_reads_baked_artifacts(
         assert client.get("/api/v1/forecasts/items/unused").status_code == 503
         assert list(client.app.state.jobs._records) == before
     forbidden.assert_not_called()
+
+
+def wait_frontier(client: TestClient, identifier: str) -> dict[str, object]:
+    import time
+
+    deadline = time.monotonic() + 60
+    while time.monotonic() < deadline:
+        job = client.get(f"/api/v1/jobs/{identifier}").json()
+        if job["status"] == "succeeded":
+            return dict(client.get(f"/api/v1/plans/frontier/{job['result_id']}").json())
+        assert job["status"] not in {"failed", "cancelled"}, job
+        time.sleep(0.01)
+    raise AssertionError("Frontier did not finish")
+
+
+@pytest.mark.parametrize("position", [0, 1, -1])
+@pytest.mark.parametrize("last_week", [False, True])
+def test_baked_explanations_equal_fresh_normal_results(
+    prepared: tuple[Path, PlanningContext], tmp_path: Path, position: int, last_week: bool
+) -> None:
+    root, context = prepared
+    product_id = sorted(context.forecast_frame["product_id"].unique())[position]
+    week = (
+        context.forecast_frame.loc[context.forecast_frame["product_id"] == product_id, "stay_week"]
+        .max()
+        .date()
+        if last_week
+        else None
+    )
+    context._read_cache.clear()
+    expected = ItemForecast.model_validate(context.item_forecast(product_id, week))
+    assert len(expected.drivers) == 5
+    with TestClient(create_app(settings(root, "free", tmp_path / "explanation.db"))) as client:
+        response = client.get(
+            f"/api/v1/forecasts/items/{product_id}",
+            params={"driver_week": week.isoformat()} if week is not None else {},
+        )
+        assert response.status_code == 200, response.text
+        assert response.json() == expected.model_dump(mode="json")
+
+
+def test_default_frontier_equals_fresh_normal_results(
+    prepared: tuple[Path, PlanningContext], tmp_path: Path
+) -> None:
+    root, _ = prepared
+    results = []
+    for profile in ("normal", "free"):
+        with TestClient(create_app(settings(root, profile, tmp_path / f"{profile}.db"))) as client:
+            response = client.post("/api/v1/plans/frontier", json={"budget": 50_000_000})
+            assert response.status_code == 202, response.text
+            frontier = wait_frontier(client, response.json()["job_id"])
+            plans = []
+            for point in frontier["points"]:
+                plan = client.get(f"/api/v1/plans/{point['plan_id']}").json()
+                plan.pop("plan_id")
+                plan.pop("created_at")
+                plan["metrics"].pop("solve_ms")
+                plans.append(plan)
+                point.pop("plan_id")
+            frontier.pop("frontier_id")
+            results.append((frontier, plans))
+    assert results[0] == results[1]
+
+
+def test_evaluated_baked_bundle_serves_identical_metrics(
+    prepared: tuple[Path, PlanningContext], tmp_path: Path
+) -> None:
+    root, _ = prepared
+    results = []
+    for profile in ("normal", "free"):
+        with TestClient(
+            create_app(settings(root, profile, tmp_path / f"metrics-{profile}.db"))
+        ) as client:
+            response = client.get("/api/v1/models/metrics")
+            assert response.status_code == 200, response.text
+            for field in ("unconstraining_recovery", "unconstraining_wape", "raw_bookings_wape"):
+                assert isinstance(response.json()[field], (int, float))
+            results.append(response.json())
+    assert results[0] == results[1]
+
+
+@pytest.mark.parametrize(
+    "patch",
+    [
+        {"budget": 25_000_000},
+        {"risk_aversions": [0, 1]},
+        {"budget_multipliers": [0.5, 1]},
+        {"alpha": 0.9},
+        {"max_destination_share": 0.5},
+        {"max_supplier_share": 0.5},
+        {"destination_ids": ["unknown"]},
+        {"kinds": ["hotel_room"]},
+        {"horizon_start": "2026-11-30"},
+    ],
+)
+def test_custom_frontier_is_a_free_hosting_limit_before_queueing(
+    prepared: tuple[Path, PlanningContext], tmp_path: Path, patch: dict[str, object]
+) -> None:
+    root, _ = prepared
+    with TestClient(create_app(settings(root, "free", tmp_path / "custom.db"))) as client:
+        response = client.post("/api/v1/plans/frontier", json={"budget": 50_000_000, **patch})
+        assert response.status_code == 503
+        assert response.headers["content-type"] == "application/problem+json"
+        assert "Free-hosting limit" in response.json()["detail"]
+        assert not client.app.state.jobs._records
+
+
+def test_unbaked_explanations_have_clear_limits(
+    prepared: tuple[Path, PlanningContext], tmp_path: Path
+) -> None:
+    root, context = prepared
+    product_id = context.forecast_frame.iloc[0]["product_id"]
+    with TestClient(create_app(settings(root, "free", tmp_path / "unbaked.db"))) as client:
+        for path in ("unknown", f"{product_id}?driver_week=2000-01-03"):
+            response = client.get(f"/api/v1/forecasts/items/{path}")
+            assert response.status_code == 503
+            assert "Free-hosting limit" in response.json()["detail"]
+
+
+def test_baked_coverage_and_explicit_default_multiplier(
+    prepared: tuple[Path, PlanningContext], tmp_path: Path
+) -> None:
+    root, context = prepared
+    manifest = BakedManifest.model_validate_json((root / "demo" / "manifest.json").read_bytes())
+    assert manifest.products == context.forecast_frame["product_id"].nunique()
+    assert manifest.explanations == len(context.forecast_frame)
+    assert len(list((root / "demo" / "items").glob("*.json"))) == manifest.products
+    with TestClient(create_app(settings(root, "free", tmp_path / "defaults.db"))) as client:
+        response = client.post(
+            "/api/v1/plans/frontier", json={"budget": 50_000_000, "budget_multipliers": [1]}
+        )
+        assert response.status_code == 202, response.text
+        assert len(wait_frontier(client, response.json()["job_id"])["points"]) == 6
+
+
+def test_missing_demo_artifacts_require_rebuild(prepared: tuple[Path, PlanningContext]) -> None:
+    root, _ = prepared
+    path = root / "demo" / "manifest.json"
+    original = path.read_bytes()
+    path.unlink()
+    try:
+        with pytest.raises(RuntimeError, match="rebuild"):
+            prepare_artifacts(settings(root, "free", root / "missing-demo.db"))
+    finally:
+        path.write_bytes(original)
+
+
+def test_free_demo_endpoints_never_import_tree_dependencies(
+    prepared: tuple[Path, PlanningContext], tmp_path: Path
+) -> None:
+    import subprocess
+    import sys
+
+    root, _ = prepared
+    program = """
+import builtins
+import json
+import sys
+import time
+from pathlib import Path
+
+original_import = builtins.__import__
+blocked = {"shap", "lightgbm", "prophet", "sklearn", "duckdb"}
+def guarded_import(name, *args, **kwargs):
+    if name.split(".")[0] in blocked:
+        raise AssertionError("Free runtime imported " + name)
+    return original_import(name, *args, **kwargs)
+builtins.__import__ = guarded_import
+
+from fastapi.testclient import TestClient
+from optivoyage_api.main import create_app
+from optivoyage_api.settings import Settings
+
+root = Path(sys.argv[1])
+product = json.loads(next((root / "demo" / "items").glob("*.json")).read_text())["forecast"]["product"]["product_id"]
+config = Settings(preset="tiny", profile="free", baked_preset="tiny", forecaster="lightgbm",
+                  artifacts_dir=root, database_url="sqlite:///" + Path(sys.argv[2]).as_posix(), _env_file=None)
+with TestClient(create_app(config)) as client:
+    for path in ("/health", "/models/metrics", "/forecasts/items/" + product):
+        response = client.get("/api/v1" + path)
+        assert response.status_code == 200, response.text
+    accepted = client.post("/api/v1/plans/frontier", json={"budget": 50_000_000})
+    assert accepted.status_code == 202, accepted.text
+    deadline = time.monotonic() + 30
+    while time.monotonic() < deadline:
+        job = client.get(accepted.json()["status_url"]).json()
+        assert job["status"] not in {"failed", "cancelled"}, job
+        if job["status"] == "succeeded":
+            result = client.get("/api/v1/plans/frontier/" + job["result_id"])
+            assert result.status_code == 200, result.text
+            break
+        time.sleep(0.01)
+    else:
+        raise AssertionError("Baked frontier job timed out")
+assert not blocked.intersection(sys.modules)
+"""
+    result = subprocess.run(
+        [sys.executable, "-c", program, str(root), str(tmp_path / "isolated.db")],
+        capture_output=True,
+        text=True,
+        timeout=90,
+        check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
 
 
 def test_free_risk_stays_deterministic(

@@ -52,12 +52,13 @@ class SnapshotContext(PlanningContext):
 
 
 def verify_snapshot(root: Path) -> None:
-    """Fail before service startup when build-time inputs or the Proof report are missing."""
+    """Fail before startup when planning inputs or the baked demo reports are missing."""
     required = [root / "free-backtest.json", root / "planning" / "manifest.json"]
+    required += [root / "demo" / "manifest.json", root / "demo" / "frontier.json"]
     required += [root / "planning" / f"{name}.parquet" for name in (*FRAMES, "features")]
     if not all(path.is_file() for path in required):
         raise RuntimeError(
-            "Free hosting requires baked planning inputs and a backtest report; rebuild with OPTIVOYAGE_BAKE_PRESET=tiny and OPTIVOYAGE_PROFILE=free."
+            "Free hosting requires baked planning inputs, explanations, frontier and backtest report; rebuild with OPTIVOYAGE_BAKE_PRESET=tiny and OPTIVOYAGE_PROFILE=free."
         )
 
 

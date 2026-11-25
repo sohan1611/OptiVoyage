@@ -14,7 +14,7 @@ from optivoyage_api.schemas.intelligence import (
     OpportunityPage,
 )
 from optivoyage_api.schemas.models import ProductKind
-from optivoyage_api.services.free_profile import require_paid
+from optivoyage_api.services.baked import BakedStore
 from optivoyage_api.services.intelligence import IntelligenceCache
 
 router = APIRouter()
@@ -41,11 +41,8 @@ def item_forecast(
     product_id: str, context: Context, request: Request, driver_week: date | None = None
 ) -> ItemForecast:
     """Return observed history and the selected horizon week's local model explanation."""
-    require_paid(
-        request,
-        "Detailed forecast explanations",
-        "The demand heatmap and ranked opportunities remain available.",
-    )
+    if request.app.state.settings.profile == "free":
+        return cast(BakedStore, request.app.state.baked_store).item(product_id, driver_week)
     try:
         result = context.item_forecast(product_id, driver_week)
     except KeyError as exc:

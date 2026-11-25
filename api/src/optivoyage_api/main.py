@@ -95,8 +95,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 active_settings.job_queue_capacity,
             )
             if active_settings.profile == "free":
+                from optivoyage_api.services.baked import BakedStore
                 from optivoyage_api.services.free_profile import restore_backtest
 
+                app.state.baked_store = BakedStore(
+                    active_settings.artifacts_dir, app.state.planning_context, active_settings.seed
+                )
                 restore_backtest(active_settings, app.state.backtests)
                 release_memory()
             yield
@@ -107,6 +111,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             app.state.analytics_cache = None
             app.state.jobs = None
             app.state.planning_context = None
+            app.state.baked_store = None
             app.state.plan_cache = None
             app.state.intelligence_cache = None
             app.state.backtests = None

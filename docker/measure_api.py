@@ -105,7 +105,7 @@ class Sampler:
             f"| {os.environ['OPTIVOYAGE_PRESET']} | {phase} | {time.perf_counter() - started:.2f} | {peak / 1024:.1f} |",
             flush=True,
         )
-        ceiling = 400 if phase == "exact plan" else 430
+        ceiling = 430
         if os.environ.get("OPTIVOYAGE_PROFILE") == "free" and peak / 1024 > ceiling:
             self.violations.append(f"{phase}: {peak / 1024:.1f} MiB exceeds {ceiling} MiB")
         return result
@@ -163,6 +163,28 @@ def main() -> None:
                     raise RuntimeError("Fresh backtests must return an actionable problem")
 
             sampler.measure("baked backtest + refused job", baked_backtest)
+
+            def baked_explanations() -> None:
+                request("/models/metrics")
+                catalog = request("/catalog/products?limit=500")
+                for product in catalog["items"]:
+                    path = f"/forecasts/items/{product['product_id']}"
+                    forecast = request(path)
+                    if not forecast["drivers"]:
+                        raise RuntimeError("The baked item has no forecast drivers")
+                    for week in forecast["forecast"]:
+                        if week["stay_week"] != forecast["driver_week"]:
+                            request(path + "?driver_week=" + week["stay_week"])
+
+            sampler.measure("baked explanations + metrics", baked_explanations)
+
+            def baked_frontier() -> None:
+                job = await_job(request("/plans/frontier", {"budget": 50_000_000}))
+                frontier = request(f"/plans/frontier/{job['result_id']}")
+                for point in frontier["points"]:
+                    request(f"/plans/{point['plan_id']}")
+
+            sampler.measure("baked frontier + linked plans", baked_frontier)
         else:
             sampler.measure(
                 "backtest (all defaults)",

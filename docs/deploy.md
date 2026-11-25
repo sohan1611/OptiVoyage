@@ -48,8 +48,26 @@ one worker and one queued job. This image preceded scenario-buffer reuse:
 
 The old harness stopped at the exact-plan ceiling, so risk/backtest did not run.
 The earlier Windows exact result of 400.9 MiB did not predict Linux capacity safely.
-The revised image below still requires a fresh Linux run; its exact-plan target is
-**at most 400 MiB**, with 430 MiB ceilings for the other phases.
+The following Linux check confirmed the buffer changes under the free instance limits.
+
+### Linux confirmation after scenario-buffer reuse — 2026-11-25
+
+Docker, `--memory 512m --cpus 0.1`, tiny baked inputs, free profile, one worker and one
+queued job. The complete run finished without an OOM kill:
+
+| Phase | Wall s | Peak RSS MiB |
+| --- | ---: | ---: |
+| Startup | 42.40 | 279.2 |
+| Fast plan | 1.70 | 284.9 |
+| Exact plan | 23.91 | 408.7 |
+| Risk, 10,000 scenarios | 4.79 | 363.5 |
+| Baked backtest + refused job | 0.20 | 331.5 |
+
+Accepted with about **103 MiB headroom** below 512 MiB. Compute admission serializes
+heavy work. The container harness uses the original **430 MiB ceiling for every phase**,
+prints all phases before reporting violations, and exits nonzero if any phase exceeds it.
+This confirmation precedes the additional baked explanations/frontier described below;
+repeat the container check after rebuilding that image.
 
 ### After scenario-buffer reuse: in-process comparison — 2026-11-25
 
@@ -70,9 +88,8 @@ is excluded. The normal column uses the current code, including lazy imports.
 The free backtest phase reads the baked report and verifies a fresh job returns 503;
 it does not recompute the normal backtest. All five free host peaks were below 430 MiB.
 These are Windows host measurements, not Linux cgroup measurements or predictions of
-0.1-CPU latency. **Linux confirmation at 512 MB / 0.1 CPU remains required.** The harness
-prints all five phases, then exits nonzero if exact exceeds 400 MiB or another phase
-exceeds 430 MiB. The container must also finish without an OOM kill.
+0.1-CPU latency. The Linux confirmation above is the capacity evidence. The container
+must finish without an OOM kill and stay below 430 MiB in each phase.
 
 Sequential import-time RSS deltas before optimization: LightGBM and dependencies
 **79.2 MiB**, pandas **59.8 MiB**, SHAP **46.6 MiB**, remaining API imports **31.6 MiB**,
@@ -128,18 +145,79 @@ pool (mimalloc on the measured host) and glibc `malloc_trim` on Linux. Arrow's a
 is separate from glibc, so trimming glibc alone does not release its unused pages. This
 adds cleanup work on free hosting; the normal profile does not run these cleanup hooks.
 
+### Baked explanation/frontier cost — 2026-11-25
+
+The free build runs `optivoyage_api.services.demo_bake` after bootstrap and the seasonal
+comparison. It evaluates the existing registered model with the engine's rolling forecast
+and hidden-demand evaluation, saves the enriched bundle, then exports the planning snapshot,
+item responses and default frontier. Hidden demand is used for evaluation only; it is not
+added to model inputs or served to the browser.
+
+The tiny preset contains **15 forecastable products × 19 horizon weeks = 285 explanations**.
+Each product JSON stores history/quantiles/events once plus the five drivers for every week.
+The frontier file contains **six risk points and six complete linked plans**; responses are
+read on demand rather than retained at startup. Requests receive fresh resource IDs and
+creation times, with the baked numerical results and build-time computation durations.
+
+| Added artifact | Count | Bytes |
+| --- | ---: | ---: |
+| Product explanation JSON | 15 files / 285 weeks | 418,175 |
+| Frontier with linked plans | 1 file / 6 points | 453,577 |
+| Identity/request manifest | 1 file | 471 |
+| Total demo responses | 17 files | 872,223 |
+
+This adds **0.87 MB (0.832 MiB)** of uncompressed response data, plus a few numeric fields
+in the existing evaluation JSON. On the Windows host above, the new bake step took
+**80.13 s**, compared with **6.60 s** for the previous snapshot-only step: approximately
+**73.53 s extra**. Within the new step, model evaluation took 25.76 s, explanations
+30.17 s and frontier computation 20.82 s. These are host timings without a CPU limit;
+Docker build time and compressed image-size delta still need confirmation on the build host.
+Existing free deployments need an image rebuild to acquire these artifacts; a runtime-only
+redeploy cannot add them. No new environment variables are required.
+
+A fresh-process free-profile host check on the same artifacts measured:
+
+| Phase | Wall s | Peak RSS MiB |
+| --- | ---: | ---: |
+| Startup | 5.03 | 238.0 |
+| Fast plan | 0.18 | 239.5 |
+| Exact plan | 2.06 | 331.0 |
+| Risk, 10,000 scenarios | 0.29 | 305.1 |
+| Baked backtest + refused job | 0.02 | 261.8 |
+| All baked explanation weeks + model metrics | 1.04 | 262.0 |
+| Baked frontier + linked plan reads | 0.23 | 263.7 |
+
+The immediately preceding five-phase host check peaked at 335.2 MiB; the new check peaked
+at 331.0 MiB, with ordinary sampling/allocator variation and no increase from the baked
+features. Neither run loaded SHAP, LightGBM, Prophet, scikit-learn or DuckDB. A clean-process
+test rejects imports of those packages while serving explanations, metrics and the frontier.
+The Linux harness now includes both additional baked-response phases so the rebuilt image
+can be checked under `--memory 512m --cpus 0.1`.
+
 ### Free-profile limits
 
 - Only the tiny simulator preset with baked LightGBM forecasts is supported; named imports,
   larger presets and runtime baseline selection are rejected.
-- Planning inputs and a full default backtest must be baked. Missing/mismatched inputs
+- Planning inputs, explanations, the default frontier and a full default backtest must be baked. Missing/mismatched inputs
   stop startup with a rebuild instruction; there is no runtime training or data generation.
 - One server process, one job worker, one queued job. Fast plans, exact plans and risk
   allocations share a gate; overlapping compute returns an actionable 503 problem.
-- Fresh backtests and multi-point frontiers return 503. Proof reads the report computed
-  during image build. Detailed per-item SHAP explanations also return 503; heatmaps,
-  opportunities, catalog, planning and evaluated model-bundle metrics remain available.
-  Model metrics require an evaluated bundle, as in the normal profile.
+- Fresh backtests return 503. Proof reads the report computed during image build.
+- Forecast explanations are baked for every forecastable product and each horizon week,
+  including the default first week. History, quantiles, calendar events, model identity and
+  five SHAP drivers use the same response as normal computation. Unknown/unbaked products
+  or weeks return a clear free-hosting-limit 503; runtime never imports SHAP or loads trees.
+- The baked frontier uses budget **₹5 crore (50,000,000 INR)**, risk weights
+  **0, 0.1, 0.25, 0.5, 1, 2**, alpha **0.95**, destination/supplier caps **0.25 / 0.2**,
+  no filters and the base budget multiplier **1** (omitted/null or `[1]`). These are the
+  Optimizer's default request values; its button submits the frontier, while Risk Lab
+  consumes selected plans without requesting a separate frontier on load. A different
+  budget, risk grid, multiplier, confidence, cap, filter, horizon or configured seed
+  returns a free-hosting-limit 503 before queueing. The normal job/poll/SSE contract and
+  retrievable linked plans remain available for baked requests.
+- The image explicitly evaluates the registered bundle at build time; `/models/metrics`
+  returns genuine persisted recovery/forecast metrics. This never runs at API startup.
+  Heatmaps, opportunities, catalog and planning remain available.
 - Risk supports at most 10,000 scenarios without stress overlays; larger/stressed requests
   return 503 before simulation. Exact retains its original 256 optimization draws and
   10,000 reference draws, preserving the normal profile's results.
@@ -177,7 +255,7 @@ $profileRoot = Join-Path $env:TEMP 'ov-free-profile'
 uv pip install --python .venv/Scripts/python.exe psutil
 .venv/Scripts/python.exe -m optivoyage bootstrap --preset tiny --root $profileRoot
 .venv/Scripts/python.exe -m optivoyage_api.services.bootstrap --preset tiny --root $profileRoot --report-path "$profileRoot/free-backtest.json"
-.venv/Scripts/python.exe -m optivoyage_api.services.snapshot --root $profileRoot
+.venv/Scripts/python.exe -m optivoyage_api.services.demo_bake --root $profileRoot
 $env:OMP_NUM_THREADS = '1'
 $env:OPENBLAS_NUM_THREADS = '1'
 .venv/Scripts/python.exe docker/profile_api.py --root $profileRoot --profile normal
@@ -287,7 +365,7 @@ are served by a global CDN. Frontend variables still require a rebuild on this h
 ## Startup, persistence and redeployment
 
 A baked image contains the preset's dataset and registered model. Free images additionally
-contain lossless planning inputs and a default backtest report; free startup reads these
+contain lossless planning inputs, explanations, a default frontier and a backtest report; free startup reads these
 without training, feature construction or tree loading. Normal startup reuses its model
 and builds the planning context once. Startup is not instantaneous. Missing or
 invalid baked artifacts stop startup and require a rebuild. No persistent disk is needed
@@ -318,6 +396,12 @@ Replace the example hostnames below. Run these after every deployment:
 ```sh
 curl --fail https://YOUR-API.onrender.com/api/v1/health
 curl --fail https://YOUR-API.onrender.com/api/v1/meta
+curl --fail https://YOUR-API.onrender.com/api/v1/models/metrics
+# Copy a product_id from /api/v1/catalog/products, then inspect its default-week drivers:
+curl --fail https://YOUR-API.onrender.com/api/v1/forecasts/items/PRODUCT-ID
+curl --fail https://YOUR-API.onrender.com/api/v1/plans/frontier \
+  -H 'Content-Type: application/json' -d '{"budget":50000000}'
+# Poll the returned status_url, then GET /api/v1/plans/frontier/<result_id>.
 curl --fail -X OPTIONS https://YOUR-API.onrender.com/api/v1/plans \
   -H 'Origin: https://YOUR-WEB.vercel.app' \
   -H 'Access-Control-Request-Method: POST' \

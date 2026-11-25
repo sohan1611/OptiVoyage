@@ -1,10 +1,8 @@
 """Job, frontier, portfolio risk, pricing and purchase-timing endpoints."""
 
 import json
-from dataclasses import asdict
 from datetime import date
 from typing import Annotated, cast
-from uuid import uuid4
 
 from fastapi import APIRouter, Depends, Path, Request, Response
 from starlette.responses import StreamingResponse
@@ -17,7 +15,6 @@ from optivoyage_api.dependencies import get_context, get_jobs, get_plan_cache
 from optivoyage_api.errors import ProblemError, problem_responses
 from optivoyage_api.schemas.analytics import (
     Frontier,
-    FrontierPoint,
     FrontierRequest,
     Job,
     JobKind,
@@ -27,9 +24,11 @@ from optivoyage_api.schemas.analytics import (
     StressTest,
     TimingAnalysis,
 )
-from optivoyage_api.schemas.models import JobAccepted, PlanRequest
-from optivoyage_api.services.analytics import ReadCache, parameters, plan_response
-from optivoyage_api.services.free_profile import compute, require_paid
+from optivoyage_api.schemas.models import JobAccepted
+from optivoyage_api.services.analytics import ReadCache
+from optivoyage_api.services.baked import BakedStore
+from optivoyage_api.services.free_profile import compute
+from optivoyage_api.services.frontiers import compute_frontier
 from optivoyage_api.services.jobs import Commit, JobManager, Progress
 from optivoyage_api.services.plans import PlanCache
 
@@ -106,52 +105,31 @@ def create_frontier(
     body: FrontierRequest, context: Context, cache: Cache, jobs: Jobs, request: Request
 ) -> JobAccepted:
     """Queue risk/budget points after validating destination filters against the catalog."""
-    require_paid(request, "Portfolio frontiers", "Run one exact plan at a time instead.")
+    baked = (
+        cast(BakedStore, request.app.state.baked_store)
+        if request.app.state.settings.profile == "free"
+        else None
+    )
+    if baked is not None:
+        baked.require_frontier(body)
     if body.destination_ids is not None:
         unknown = set(body.destination_ids) - set(context.destinations["destination_id"])
         if unknown:
             raise ProblemError(404, "Not Found", f"Unknown destination: {sorted(unknown)[0]}")
-    base = PlanRequest.model_validate(
-        {**body.model_dump(exclude={"risk_aversions", "budget_multipliers"}), "mode": "exact"}
-    )
     seed = request.app.state.settings.seed
 
     def work(progress: Progress) -> Commit:
-        points, knee = context.frontier(
-            parameters(base),
-            risk_aversions=tuple(body.risk_aversions),
-            budget_multipliers=tuple(body.budget_multipliers)
-            if body.budget_multipliers is not None
-            else (1,),
-            seed=seed,
-            progress=progress,
-        )
-        plans = [
-            plan_response(PlanRequest.model_validate(asdict(params)), result)
-            for params, result in points
-        ]
-        response = Frontier(
-            frontier_id=str(uuid4()),
-            knee_index=knee,
-            points=[
-                FrontierPoint(
-                    risk_aversion=plan.request.risk_aversion,
-                    budget=plan.metrics.budget,
-                    spend=plan.metrics.spend,
-                    expected_profit=plan.metrics.expected_profit,
-                    var_95=cast(float, plan.metrics.var_95),
-                    cvar_95=cast(float, plan.metrics.cvar_95),
-                    prob_loss=cast(float, plan.metrics.prob_loss),
-                    plan_id=plan.plan_id,
-                )
-                for plan in plans
-            ],
-        )
+        with compute(request):
+            if baked is not None:
+                progress(0.1, "Reading baked demo frontier")
+                bundle = baked.frontier()
+            else:
+                bundle = compute_frontier(context, body, seed, progress)
         progress(0.95, "Persisting")
 
         def commit() -> tuple[str, str]:
-            cache.put_frontier(response, plans)
-            return "frontier", response.frontier_id
+            cache.put_frontier(bundle.frontier, bundle.plans)
+            return "frontier", bundle.frontier.frontier_id
 
         return commit
 

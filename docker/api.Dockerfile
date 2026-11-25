@@ -37,7 +37,7 @@ RUN if [ -n "$OPTIVOYAGE_BAKE_PRESET" ]; then \
 RUN if [ "$OPTIVOYAGE_PROFILE" = free ]; then \
       test "$OPTIVOYAGE_BAKE_PRESET" = tiny \
       && python -m optivoyage_api.services.bootstrap --preset tiny --root "$OPTIVOYAGE_ARTIFACTS_DIR" --report-path "$OPTIVOYAGE_ARTIFACTS_DIR/free-backtest.json" \
-      && python -m optivoyage_api.services.snapshot --root "$OPTIVOYAGE_ARTIFACTS_DIR"; \
+      && python -m optivoyage_api.services.demo_bake --root "$OPTIVOYAGE_ARTIFACTS_DIR"; \
     fi
 ENV OPTIVOYAGE_PROFILE=$OPTIVOYAGE_PROFILE
 EXPOSE 8000

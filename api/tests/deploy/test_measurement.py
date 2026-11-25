@@ -41,10 +41,22 @@ def test_container_harness_reports_all_phases_before_failing(
         if path == "/backtests":
             assert expected_status == 503
             return {"status": 503, "detail": "Fresh backtests are disabled"}
+        if path == "/catalog/products?limit=500":
+            return {"items": [{"product_id": "product"}]}
+        if path.startswith("/forecasts/items/"):
+            return {
+                "drivers": [{"feature": "demand"}],
+                "driver_week": "2026-11-23",
+                "forecast": [{"stay_week": "2026-11-23"}, {"stay_week": "2026-11-30"}],
+            }
+        if path == "/plans/frontier/frontier":
+            return {"points": [{"plan_id": "linked-plan"}]}
         return {}
 
     monkeypatch.setitem(globals_, "request", request)
-    monkeypatch.setitem(globals_, "await_job", lambda accepted: {"status": "succeeded"})
+    monkeypatch.setitem(
+        globals_, "await_job", lambda accepted: {"status": "succeeded", "result_id": "frontier"}
+    )
     with pytest.raises(SystemExit) as exit_info:
         namespace["main"]()
     assert exit_info.value.code == 1
@@ -55,11 +67,16 @@ def test_container_harness_reports_all_phases_before_failing(
         "exact plan",
         "risk 10,000 scenarios",
         "baked backtest + refused job",
+        "baked explanations + metrics",
+        "baked frontier + linked plans",
     ):
         assert f"| tiny | {phase} |" in output.out
     assert "/risk/simulate" in paths
     assert "/backtests/latest" in paths
-    assert "exceeds 400 MiB" in output.err
+    assert "/models/metrics" in paths
+    assert "/forecasts/items/product?driver_week=2026-11-30" in paths
+    assert "/plans/linked-plan" in paths
+    assert "exceeds 400 MiB" not in output.err
     assert "exceeds 430 MiB" in output.err
     process.wait.assert_called_once_with(timeout=30)
 

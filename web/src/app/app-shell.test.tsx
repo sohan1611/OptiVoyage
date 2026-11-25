@@ -38,7 +38,7 @@ describe('console shell', () => {
       '-1',
     );
   });
-  it('renders every nav link and the disabled assistant', async () => {
+  it('renders every nav link', async () => {
     await openRoute();
     expect(
       await screen.findByRole('heading', { level: 1, name: 'Command Center' }),
@@ -53,9 +53,6 @@ describe('console shell', () => {
         within(container).getByRole('link', { name: item.title }),
       ).toHaveAttribute('href', '/app/' + item.slug);
     }
-    expect(
-      screen.getByRole('button', { name: 'Ask OptiVoyage' }),
-    ).toBeDisabled();
   });
   it.each(['light', 'dark'])(
     'navigates to every page in %s mode using memory history',

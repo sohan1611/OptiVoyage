@@ -2,15 +2,10 @@ import { format, parseISO } from 'date-fns';
 import { useMeta } from '@/api/hooks';
 import { usePlanningStore } from '@/api/planning-store';
 import { useRouterState } from '@tanstack/react-router';
-import { Menu, Sparkles } from 'lucide-react';
+import { Menu } from 'lucide-react';
 import { allNavItems } from './navigation';
 import { ThemeToggle } from './theme-toggle';
 import { Button } from '@/components/ui/button';
-import {
-  Tooltip,
-  TooltipTrigger,
-  TooltipContent,
-} from '@/components/ui/tooltip';
 import { SheetTrigger } from '@/components/ui/sheet';
 import { formatINR } from '@/lib/format';
 export function Topbar() {
@@ -54,29 +49,6 @@ export function Topbar() {
           </span>
         </span>
         <ThemeToggle />
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <span
-              role="button"
-              aria-disabled="true"
-              tabIndex={0}
-              className="inline-flex rounded-lg focus-visible:ring-2 focus-visible:ring-ring"
-              aria-label="Ask OptiVoyage: Arrives in the finale build"
-            >
-              <Button
-                disabled
-                aria-label="Ask OptiVoyage"
-                variant="outline"
-                size="sm"
-                className="gap-1.5"
-              >
-                <Sparkles />
-                <span className="hidden sm:inline">Ask OptiVoyage</span>
-              </Button>
-            </span>
-          </TooltipTrigger>
-          <TooltipContent>Arrives in the finale build</TooltipContent>
-        </Tooltip>
       </div>
     </header>
   );

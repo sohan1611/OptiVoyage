@@ -23,7 +23,12 @@ logger = logging.getLogger(__name__)
 
 @app.command()
 def bootstrap(
-    preset: str = typer.Option("small", help="Dataset preset: tiny, small or full."),
+    preset: str | None = typer.Option(
+        None, help="Dataset preset: tiny, small or full; defaults to small."
+    ),
+    dataset: str | None = typer.Option(
+        None, help="Imported dataset name; mutually exclusive with --preset."
+    ),
     root: Annotated[Path, typer.Option()] = Path("artifacts"),
     with_backtest: bool = typer.Option(
         False,
@@ -35,12 +40,24 @@ def bootstrap(
     Reuses a valid registered model instead of retraining. --with-backtest seeds
     /backtests/latest in OPTIVOYAGE_DATABASE_URL, defaulting to ROOT/optivoyage.db.
     """
-    from optivoyage.data import ensure_dataset
+    from optivoyage.data import DatasetStore, ensure_dataset
     from optivoyage.demand.registry import load_latest, train_and_save
     from optivoyage.pipeline.planning import PlanningContext
 
     console = Console()
-    store = ensure_dataset(preset, root)
+    if dataset is not None and preset is not None:
+        raise typer.BadParameter("Use only one of --dataset and --preset")
+    selected = dataset or preset or "small"
+    try:
+        store = (
+            DatasetStore.open(root, selected)
+            if dataset is not None
+            else ensure_dataset(selected, root)
+        )
+    except (FileNotFoundError, ValueError) as exc:
+        raise typer.BadParameter(str(exc)) from exc
+    if dataset is not None and store.manifest.get("dataset_type") != "imported":
+        raise typer.BadParameter("--dataset must name an imported dataset")
     model = load_latest(store)
     if model is None:
         model = train_and_save(store)
@@ -55,8 +72,8 @@ def bootstrap(
                 sys.executable,
                 "-m",
                 "optivoyage_api.services.bootstrap",
-                "--preset",
-                preset,
+                "--dataset" if dataset is not None else "--preset",
+                selected,
                 "--root",
                 str(root),
             ],
@@ -269,10 +286,83 @@ def twin(
     Console().print(table)
 
 
-data_app = typer.Typer(help="Generate and inspect persisted Market Twin datasets.")
+data_app = typer.Typer(help="Generate, map, validate and import observable datasets.")
 features_app = typer.Typer(help="Build observed-only point-in-time modeling features.")
 app.add_typer(data_app, name="data")
 app.add_typer(features_app, name="features")
+
+
+@data_app.command("validate")
+def data_validate(mapping: Annotated[Path, typer.Option(exists=True, dir_okay=False)]) -> None:
+    """Report mapping diagnostics and per-product date coverage; exit 1 on errors."""
+    from optivoyage.data.importing import validate_mapping
+
+    report = validate_mapping(mapping)
+    console = Console()
+    table = Table("Severity", "Table", "Code", "Diagnostic")
+    for issue in report.issues:
+        table.add_row(issue.severity, issue.table, issue.code, issue.message)
+    console.print(table)
+    if report.mapping is not None:
+        console.print(
+            f"Declared history: {report.history_weeks} weeks; bootstrap requires 64; seasons require a full 52-week prior year and 26 weeks before decision."
+        )
+    coverage = Table(
+        "Table",
+        "Product",
+        "First event",
+        "Last event",
+        "First stay",
+        "Last stay",
+        "Completed weeks",
+    )
+    for row in report.coverage:
+        coverage.add_row(
+            *(
+                str(row.get(key, "none"))
+                for key in (
+                    "table",
+                    "product_id",
+                    "event_start",
+                    "event_end",
+                    "stay_start",
+                    "stay_end",
+                    "completed_stay_weeks",
+                )
+            )
+        )
+    console.print(coverage)
+    console.print("Validation passed" if report.valid else "Validation failed")
+    if not report.valid:
+        raise typer.Exit(1)
+
+
+@data_app.command("import")
+def data_import(
+    mapping: Annotated[Path, typer.Option(exists=True, dir_okay=False)],
+    name: Annotated[str, typer.Option()],
+    root: Annotated[Path, typer.Option()] = Path("artifacts"),
+) -> None:
+    """Validate and atomically persist a named observable dataset with provenance."""
+    from optivoyage.data.importing import import_dataset
+
+    try:
+        store = import_dataset(mapping, name, root)
+    except (OSError, ValueError) as exc:
+        Console().print(str(exc), markup=False)
+        raise typer.Exit(1) from exc
+    Console().print(f"Dataset: {store.path}\nContent hash: {store.manifest['content_hash']}")
+
+
+@data_app.command("list")
+def data_list(root: Annotated[Path, typer.Option()] = Path("artifacts")) -> None:
+    """Show available presets and imported datasets without generating data."""
+    from optivoyage.data.importing import list_datasets
+
+    table = Table("Name", "Kind", "Status", "Hash")
+    for row in list_datasets(root):
+        table.add_row(row["name"], row["kind"], row["status"], row["hash"])
+    Console().print(table)
 
 
 @data_app.command("generate")

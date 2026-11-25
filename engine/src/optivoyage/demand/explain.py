@@ -1,13 +1,13 @@
 """Human-readable first-order approximations to median demand tree contributions."""
 
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import pandas as pd
-import shap
 
-from optivoyage.demand.lgbm import LightGBMQuantileForecaster
+if TYPE_CHECKING:
+    from optivoyage.demand.lgbm import LightGBMQuantileForecaster
 
 FEATURE_LABELS = {
     "cal_event_intensity": "Calendar events",
@@ -60,15 +60,17 @@ class DemandDriver:
     contribution: float
 
 
-def tree_explainer(model: LightGBMQuantileForecaster) -> Any:
+def tree_explainer(model: "LightGBMQuantileForecaster") -> Any:
     """Build the SHAP TreeExplainer for the q50 model; callers serving many requests cache it."""
     if "q50" not in model.models:
         raise ValueError("Fit the median quantile model before requesting explanations")
+    import shap
+
     return shap.TreeExplainer(model.models["q50"])
 
 
 def explain_predictions(
-    model: LightGBMQuantileForecaster, frame: pd.DataFrame, *, explainer: Any | None = None
+    model: "LightGBMQuantileForecaster", frame: pd.DataFrame, *, explainer: Any | None = None
 ) -> pd.DataFrame:
     """Return five drivers per row using TreeExplainer on the log1p q50 tree model.
 

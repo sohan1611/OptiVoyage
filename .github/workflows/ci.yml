@@ -92,6 +92,8 @@ jobs:
           file: docker/api.Dockerfile
           push: false
           tags: optivoyage-api:ci
+          # Production builds bake artifacts; container CI uses the unbaked path.
+          build-args: OPTIVOYAGE_BAKE_PRESET=
       - uses: docker/build-push-action@v6
         with:
           context: .

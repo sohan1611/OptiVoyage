@@ -1,4 +1,5 @@
 import createClient from 'openapi-fetch';
+import { API_BASE_URL } from './base-url';
 import type { paths } from './schema';
 import { toFrontierRequest, toPlanRequest } from './requests';
 import type {
@@ -36,7 +37,7 @@ type ApiPaths = Omit<paths, '/backtests'> & {
 };
 
 export const client = createClient<ApiPaths>({
-  baseUrl: '/api/v1',
+  baseUrl: API_BASE_URL,
   // Resolve relative requests in Node/jsdom as well as the browser.
   fetch: (request) => globalThis.fetch(request),
   Request: class extends Request {
@@ -71,6 +72,8 @@ async function createPlan(body: PlanInput, signal?: AbortSignal) {
 }
 
 export const api = {
+  health: async (signal?: AbortSignal) =>
+    unwrap(await client.GET('/health', { signal })),
   createBacktest: async (body: BacktestInput) =>
     unwrap(await client.POST('/backtests', { body })),
   latestBacktest: async (signal?: AbortSignal) => {

@@ -6,6 +6,8 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from optivoyage.data.store import ensure_dataset
+from optivoyage.demand import registry
 from optivoyage_api.main import create_app
 from optivoyage_api.settings import Settings
 
@@ -17,6 +19,21 @@ def api_settings(tmp_path_factory: pytest.TempPathFactory) -> Settings:
         environment="test",
         preset="tiny",
         forecaster="baseline",
+        artifacts_dir=root,
+        database_url=f"sqlite:///{root / 'plans.db'}",
+        _env_file=None,
+    )
+
+
+@pytest.fixture(scope="session")
+def small_lightgbm_settings(tmp_path_factory: pytest.TempPathFactory) -> Settings:
+    """Register the small-preset model before app startup and request latency measurements."""
+    root = tmp_path_factory.mktemp("small_lightgbm")
+    registry.train_and_save(ensure_dataset("small", root))
+    return Settings(
+        environment="test",
+        preset="small",
+        forecaster="lightgbm",
         artifacts_dir=root,
         database_url=f"sqlite:///{root / 'plans.db'}",
         _env_file=None,

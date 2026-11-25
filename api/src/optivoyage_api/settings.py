@@ -2,10 +2,13 @@
 
 from functools import lru_cache
 from pathlib import Path
-from typing import Literal
+from typing import TYPE_CHECKING, Annotated, Literal, Self
 
-from pydantic import Field
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import Field, field_validator, model_validator
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+
+if TYPE_CHECKING:
+    from optivoyage.data import DatasetStore
 
 
 class Settings(BaseSettings):
@@ -13,16 +16,52 @@ class Settings(BaseSettings):
 
     model_config = SettingsConfigDict(env_prefix="OPTIVOYAGE_", env_file=".env")
 
+    profile: Literal["normal", "free"] = "normal"
     environment: Literal["dev", "test", "prod"] = "dev"
     database_url: str = "sqlite:///./artifacts/optivoyage.db"
     artifacts_dir: Path = Path("artifacts")
-    cors_origins: list[str] = ["http://localhost:5173", "http://127.0.0.1:5173"]
+    cors_origins: Annotated[list[str], NoDecode] = Field(default_factory=list)
+    port: int = Field(8000, validation_alias="PORT", ge=1, le=65535)
+    baked_preset: str = ""
     job_workers: int = Field(2, ge=1)
     job_ttl_seconds: float = Field(3600, gt=0)
     job_queue_capacity: int = Field(32, ge=1)
     seed: int = 7
     preset: str = "small"
+    dataset: str | None = None
     forecaster: Literal["auto", "baseline", "lightgbm"] = "auto"
+
+    @model_validator(mode="after")
+    def dataset_selection(self) -> Self:
+        """Reject explicitly configured presets together with named imports."""
+        if self.dataset is not None:
+            if "preset" in self.model_fields_set:
+                raise ValueError("OPTIVOYAGE_DATASET and OPTIVOYAGE_PRESET are mutually exclusive")
+            from optivoyage.data.importing import validate_name
+
+            validate_name(self.dataset)
+        if self.profile == "free":
+            if self.preset != "tiny" or self.dataset is not None:
+                raise ValueError("The free profile requires the tiny simulator preset")
+            if self.forecaster == "baseline":
+                raise ValueError("The free profile requires baked LightGBM forecasts")
+            self.job_workers = 1
+            self.job_queue_capacity = 1
+        return self
+
+    def open_dataset(self) -> "DatasetStore":
+        """Open selected data without training; imported model bundles must be prepared."""
+        from optivoyage_api.services.bootstrap import open_selected_dataset
+
+        return open_selected_dataset(self)
+
+    @field_validator("cors_origins", mode="before")
+    @classmethod
+    def parse_cors_origins(cls, value: object) -> object:
+        """Accept comma-separated browser origins, trimming whitespace and empty entries."""
+        if isinstance(value, str):
+            return [origin.strip() for origin in value.split(",") if origin.strip()]
+        return value
 
 
 @lru_cache

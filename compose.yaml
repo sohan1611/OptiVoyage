@@ -16,8 +16,11 @@ services:
     build:
       context: .
       dockerfile: docker/api.Dockerfile
+      args:
+        OPTIVOYAGE_BAKE_PRESET: ${OPTIVOYAGE_BAKE_PRESET:-}
     environment:
       OPTIVOYAGE_DATABASE_URL: postgresql+psycopg://optivoyage:optivoyage@db:5432/optivoyage
+      OPTIVOYAGE_PRESET: ${OPTIVOYAGE_PRESET:-small}
     ports:
       - "8000:8000"
     depends_on:

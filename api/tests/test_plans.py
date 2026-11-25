@@ -1,6 +1,5 @@
 """Contract-shaped catalog responses, plan retrieval and error handling."""
 
-from pathlib import Path
 from time import perf_counter
 
 import pytest
@@ -103,16 +102,8 @@ def test_lru_eviction(client: TestClient) -> None:
 
 
 @pytest.mark.slow
-def test_small_warm_plan(tmp_path: Path) -> None:
-    settings = Settings(
-        preset="small",
-        environment="test",
-        artifacts_dir=tmp_path,
-        database_url=f"sqlite:///{tmp_path / 'plans.db'}",
-        forecaster="lightgbm",
-        _env_file=None,
-    )
-    application = create_app(settings)
+def test_small_warm_plan(small_lightgbm_settings: Settings) -> None:
+    application = create_app(small_lightgbm_settings)
     with TestClient(application) as client:
         assert isinstance(application.state.planning_context.forecaster, LightGBMQuantileForecaster)
         assert client.post("/api/v1/plans", json={"budget": 50_000_000}).status_code == 201

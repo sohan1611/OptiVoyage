@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { apiEventUrl } from './base-url';
 import type { JobAccepted, JobEvent } from './types';
 
 const eventSchema = z.object({
@@ -33,7 +34,9 @@ export function subscribeJob(
     onFailure();
   };
   try {
-    source = new EventSource(accepted.events_url);
+    source = new EventSource(apiEventUrl(accepted.events_url), {
+      withCredentials: false,
+    });
     const receive = (event: MessageEvent<string>) => {
       if (closed) return;
       try {

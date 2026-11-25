@@ -27,6 +27,7 @@ from optivoyage_api.schemas.models import (
     ProductPage,
 )
 from optivoyage_api.services.analytics import parameters, plan_response
+from optivoyage_api.services.free_profile import compute
 from optivoyage_api.services.jobs import Commit, JobManager, Progress
 from optivoyage_api.services.plans import PlanCache
 
@@ -127,7 +128,7 @@ def products(
     response_model=PlanResponse,
     status_code=201,
     operation_id="createPlan",
-    responses={202: {"model": JobAccepted}, **problem_responses(422, 501)},
+    responses={202: {"model": JobAccepted}, **problem_responses(422, 501, 503)},
 )
 def create_plan(
     body: PlanRequest, context: Context, cache: Cache, jobs: Jobs, request: Request
@@ -137,7 +138,8 @@ def create_plan(
         seed = request.app.state.settings.seed
 
         def work(progress: Progress) -> Commit:
-            result = context.make_exact_plan(parameters(body), seed=seed, progress=progress)
+            with compute(request):
+                result = context.make_exact_plan(parameters(body), seed=seed, progress=progress)
             response = plan_response(body, result)
             progress(0.95, "Persisting")
 
@@ -149,7 +151,8 @@ def create_plan(
 
         accepted = jobs.submit(JobKind.EXACT_PLAN, work)
         return JSONResponse(status_code=202, content=accepted.model_dump(mode="json"))
-    response = plan_response(body, context.make_plan(parameters(body)))
+    with compute(request):
+        response = plan_response(body, context.make_plan(parameters(body)))
     cache.put(response)
     return response
 

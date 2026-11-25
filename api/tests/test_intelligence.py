@@ -2,7 +2,6 @@
 
 import json
 from dataclasses import replace
-from pathlib import Path
 from time import perf_counter
 
 import pytest
@@ -140,16 +139,8 @@ def test_missing_metrics_are_actionable(client: TestClient) -> None:
 
 
 @pytest.mark.slow
-def test_api_small_intelligence_latency(tmp_path: Path) -> None:
-    settings = Settings(
-        preset="small",
-        environment="test",
-        artifacts_dir=tmp_path,
-        database_url=f"sqlite:///{tmp_path / 'plans.db'}",
-        forecaster="lightgbm",
-        _env_file=None,
-    )
-    application = create_app(settings)
+def test_api_small_intelligence_latency(small_lightgbm_settings: Settings) -> None:
+    application = create_app(small_lightgbm_settings)
     with TestClient(application) as client:
         product_id = str(application.state.planning_context.products.iloc[0]["product_id"])
         item_path = f"/api/v1/forecasts/items/{product_id}"

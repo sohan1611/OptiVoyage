@@ -8,8 +8,8 @@ from typing import Any
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from optivoyage.data.store import ensure_dataset
-from optivoyage.demand.registry import load_latest
+from optivoyage.data import DatasetStore
+from optivoyage.demand.baseline import Forecaster
 from optivoyage.pipeline.planning import PlanningContext
 from optivoyage_api import __version__
 from optivoyage_api.db.session import open_database
@@ -24,6 +24,7 @@ from optivoyage_api.services.analytics import ReadCache
 from optivoyage_api.services.backtests import BacktestStore
 from optivoyage_api.services.intelligence import IntelligenceCache
 from optivoyage_api.services.jobs import JobManager
+from optivoyage_api.services.memory import ComputeGate, release_memory
 from optivoyage_api.services.plans import PlanCache
 from optivoyage_api.services.sessions import SessionStore
 from optivoyage_api.settings import Settings, get_settings
@@ -42,6 +43,13 @@ class PlanningAPI(FastAPI):
         return schema
 
 
+def load_latest(store: DatasetStore) -> Forecaster | None:
+    """Defer tree dependencies until normal-profile startup requests a registered model."""
+    from optivoyage.demand.registry import load_latest as load
+
+    return load(store)
+
+
 def create_app(settings: Settings | None = None) -> FastAPI:
     """Create an isolated application using explicit settings or cached environment settings."""
     active_settings = settings if settings is not None else get_settings()
@@ -51,25 +59,46 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         database = open_database(active_settings.database_url)
         app.state.database = database
         try:
-            store = ensure_dataset(active_settings.preset, active_settings.artifacts_dir)
-            forecaster = active_settings.forecaster
-            if forecaster != "baseline" and load_latest(store) is None:
-                if forecaster == "lightgbm":
-                    raise RuntimeError("No registered forecaster; run optivoyage bootstrap first")
-                logger.warning("No registered forecaster; using baseline. Run optivoyage bootstrap")
-                forecaster = "baseline"
-            app.state.planning_context = PlanningContext.build(store, forecaster=forecaster)
-            app.state.plan_cache = PlanCache(50, database)
+            store = active_settings.open_dataset()
+            if active_settings.profile == "free":
+                from optivoyage_api.services.snapshot import load_snapshot
+
+                app.state.planning_context = load_snapshot(store, active_settings.artifacts_dir)
+            else:
+                forecaster = active_settings.forecaster
+                if forecaster != "baseline" and load_latest(store) is None:
+                    if forecaster == "lightgbm":
+                        raise RuntimeError(
+                            "No registered forecaster; run optivoyage bootstrap first"
+                        )
+                    logger.warning(
+                        "No registered forecaster; using baseline. Run optivoyage bootstrap"
+                    )
+                    forecaster = "baseline"
+                app.state.planning_context = PlanningContext.build(store, forecaster=forecaster)
+            app.state.compute_gate = ComputeGate()
+            app.state.plan_cache = PlanCache(
+                5 if active_settings.profile == "free" else 50, database
+            )
             app.state.backtests = BacktestStore(database)
-            app.state.sim_sessions = SessionStore(database, app.state.planning_context.store)
+            app.state.sim_sessions = SessionStore(
+                database,
+                app.state.planning_context.store,
+                capacity=2 if active_settings.profile == "free" else 50,
+            )
             app.state.intelligence_cache = IntelligenceCache()
             app.state.settings = active_settings
-            app.state.analytics_cache = ReadCache()
+            app.state.analytics_cache = ReadCache(4 if active_settings.profile == "free" else 64)
             app.state.jobs = JobManager(
                 active_settings.job_workers,
                 active_settings.job_ttl_seconds,
                 active_settings.job_queue_capacity,
             )
+            if active_settings.profile == "free":
+                from optivoyage_api.services.free_profile import restore_backtest
+
+                restore_backtest(active_settings, app.state.backtests)
+                release_memory()
             yield
         finally:
             jobs = getattr(app.state, "jobs", None)
@@ -93,12 +122,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         redoc_url=None,
         lifespan=lifespan,
     )
-    application.add_middleware(
-        CORSMiddleware,
-        allow_origins=active_settings.cors_origins,
-        allow_methods=["*"],
-        allow_headers=["*"],
-    )
+    if active_settings.cors_origins:
+        application.add_middleware(
+            CORSMiddleware,
+            allow_origins=active_settings.cors_origins,
+            allow_credentials=False,
+            allow_methods=["*"],
+            allow_headers=["*"],
+        )
     register_problem_handlers(application)
     application.include_router(create_router(active_settings), prefix="/api/v1")
     application.include_router(analytics_router, prefix="/api/v1")

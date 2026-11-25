@@ -246,7 +246,7 @@ export default function Landing() {
             The people behind the plan.
           </h2>
           <ul className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            {team.map(({ name, initials, role }) => (
+            {team.map(({ name, initials }) => (
               <li key={name}>
                 <Card className="h-full p-6">
                   <span
@@ -256,7 +256,6 @@ export default function Landing() {
                     {initials}
                   </span>
                   <h3 className="mt-6 text-lg font-semibold">{name}</h3>
-                  <p className="mt-2 text-sm text-subtle">{role}</p>
                 </Card>
               </li>
             ))}

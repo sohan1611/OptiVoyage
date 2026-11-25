@@ -29,6 +29,7 @@ from optivoyage_api.schemas.analytics import (
 )
 from optivoyage_api.schemas.models import JobAccepted, PlanRequest
 from optivoyage_api.services.analytics import ReadCache, parameters, plan_response
+from optivoyage_api.services.free_profile import compute, require_paid
 from optivoyage_api.services.jobs import Commit, JobManager, Progress
 from optivoyage_api.services.plans import PlanCache
 
@@ -105,6 +106,7 @@ def create_frontier(
     body: FrontierRequest, context: Context, cache: Cache, jobs: Jobs, request: Request
 ) -> JobAccepted:
     """Queue risk/budget points after validating destination filters against the catalog."""
+    require_paid(request, "Portfolio frontiers", "Run one exact plan at a time instead.")
     if body.destination_ids is not None:
         unknown = set(body.destination_ids) - set(context.destinations["destination_id"])
         if unknown:
@@ -174,40 +176,49 @@ def get_frontier(frontier_id: ResourceId, cache: Cache) -> Frontier:
     "/risk/simulate",
     response_model=RiskReport,
     operation_id="simulateRisk",
-    responses=problem_responses(404, 422),
+    responses=problem_responses(404, 422, 503),
 )
 def simulate_risk(
     body: RiskRequest, context: Context, cache: Cache, request: Request
 ) -> RiskReport:
     """Simulate saved plan lines with an explicit seed, cached by all simulation inputs."""
-    plan = cache.get(body.plan_id)
-    if plan is None:
-        raise ProblemError(404, "Not Found", f"Unknown plan: {body.plan_id}")
-    catalogue = {stress.stress_id: stress for stress in list_stress_tests()}
-    ids = sorted(set(body.stress_ids or []))
-    for stress_id in ids:
-        if stress_id not in catalogue:
-            raise ProblemError(404, "Not Found", f"Unknown stress test: {stress_id}")
-    read_cache = cast(ReadCache, request.app.state.analytics_cache)
-    key = json.dumps(["risk", body.plan_id, body.n_scenarios, body.seed, ids])
-    result = read_cache.get(key)
-    if result is None:
-        lines = [
-            EnginePlanLine(
-                **line.model_dump(exclude={"reasons"}),
-                reasons=tuple(ReasonCode(reason.code, reason.label) for reason in line.reasons),
-            )
-            for line in plan.lines
-        ]
-        result = context.simulate_risk(
-            lines,
-            plan_id=plan.plan_id,
-            n_scenarios=body.n_scenarios,
-            seed=body.seed,
-            stresses=[catalogue[key] for key in ids],
+    if request.app.state.settings.profile == "free" and (
+        body.n_scenarios > 10_000 or body.stress_ids
+    ):
+        raise ProblemError(
+            503,
+            "Free demo limit",
+            "Risk simulations support at most 10,000 scenarios without stress overlays on free hosting.",
         )
-        read_cache.put(key, result)
-    return RiskReport.model_validate(result)
+    with compute(request):
+        plan = cache.get(body.plan_id)
+        if plan is None:
+            raise ProblemError(404, "Not Found", f"Unknown plan: {body.plan_id}")
+        catalogue = {stress.stress_id: stress for stress in list_stress_tests()}
+        ids = sorted(set(body.stress_ids or []))
+        for stress_id in ids:
+            if stress_id not in catalogue:
+                raise ProblemError(404, "Not Found", f"Unknown stress test: {stress_id}")
+        read_cache = cast(ReadCache, request.app.state.analytics_cache)
+        key = json.dumps(["risk", body.plan_id, body.n_scenarios, body.seed, ids])
+        result = read_cache.get(key)
+        if result is None:
+            lines = [
+                EnginePlanLine(
+                    **line.model_dump(exclude={"reasons"}),
+                    reasons=tuple(ReasonCode(reason.code, reason.label) for reason in line.reasons),
+                )
+                for line in plan.lines
+            ]
+            result = context.simulate_risk(
+                lines,
+                plan_id=plan.plan_id,
+                n_scenarios=body.n_scenarios,
+                seed=body.seed,
+                stresses=[catalogue[key] for key in ids],
+            )
+            read_cache.put(key, result)
+        return RiskReport.model_validate(result)
 
 
 @router.get(

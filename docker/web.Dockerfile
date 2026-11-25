@@ -8,6 +8,8 @@ COPY web/src ./web/src
 COPY web/public ./web/public
 COPY web/e2e ./web/e2e
 ENV VITE_API_MOCKS=false
+ARG VITE_API_BASE_URL=/api/v1
+ENV VITE_API_BASE_URL=$VITE_API_BASE_URL
 RUN pnpm -C web build
 
 FROM nginx:alpine

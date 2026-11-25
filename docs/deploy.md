@@ -1,0 +1,276 @@
+# Deploy the API and console
+
+The API runs as a Docker web service on Render; the Vite console runs on Vercel.
+The same `render.yaml` also includes a Render static-site alternative for the console.
+You need access to the private GitHub repository and permission to authorize the hosting
+providers' GitHub apps. No credentials belong in Git or in the browser build variables.
+
+## Resource choice and measurements
+
+The blueprint uses **Render Free (512 MB, 0.1 CPU), preset `tiny`, profile `free`**.
+Omitting `OPTIVOYAGE_PROFILE` selects the normal profile. The free image bakes its
+planning inputs and a genuine default backtest report. Fast/exact planning uses the
+original engine algorithms and lossless float64 inputs. Tests compare quantities,
+economics and risk reports exactly, excluding IDs, timestamps and computation durations.
+
+### Container baseline — 2026-11-25
+
+Docker 29.6, `--memory 2g --cpus 1`, baked artifacts, LightGBM, one job worker.
+These measurements precede the free-profile changes.
+
+| Preset | Phase | Wall s | Peak RSS MiB |
+| --- | --- | ---: | ---: |
+| tiny | Startup | 5.63 | 485.7 |
+| tiny | Fast plan | 0.05 | 477.5 |
+| tiny | Exact plan | 0.93 | 646.0 |
+| tiny | Risk, 10,000 scenarios | 0.16 | 686.7 |
+| tiny | Backtest, defaults | 14.52 | 663.1 |
+| small | Startup | 17.37 | 1047.4 |
+| small | Fast plan | 0.19 | 839.5 |
+| small | Exact plan | 2.38 | 1170.0 |
+| small | Risk, 10,000 scenarios | 0.22 | 1098.8 |
+| small | Backtest, defaults | 409.39 | 1504.5 |
+
+Baseline image builds: tiny **110 s / 1.51 GB**, small **119 s / 1.57 GB**.
+The baseline tiny workload cannot fit a 512 MB instance: startup is about 486 MiB
+and workloads peak around 687 MiB. Free and `0.5c-512mb` require the free profile.
+
+### In-process comparison — 2026-11-25
+
+Windows 11, signed Python 3.14.6, psutil 7.2.2, tiny artifacts, LightGBM,
+one job worker, `OMP_NUM_THREADS=1`, `OPENBLAS_NUM_THREADS=1`. Each profile used a
+fresh process; phases ran sequentially with warmed caches retained. Process RSS was
+sampled every 5 ms. Startup includes imports and lifespan readiness; training/baking
+is excluded. The normal column uses the current code, including lazy imports.
+
+| Phase | Normal wall s | Normal RSS MiB | Free wall s | Free RSS MiB |
+| --- | ---: | ---: | ---: | ---: |
+| Startup | 11.30 | 362.9 | 12.71 | 239.2 |
+| Fast plan | 0.06 | 347.1 | 0.33 | 240.0 |
+| Exact plan | 1.16 | 479.4 | 3.09 | 400.9 |
+| Risk, 10,000 scenarios | 0.17 | 443.5 | 0.45 | 336.0 |
+| Backtest | 24.30 | 436.7 | 0.02 | 268.9 |
+
+The free backtest phase reads the baked report and verifies a fresh job returns 503;
+it does not recompute the normal backtest. All five free host peaks were below 430 MiB.
+These are Windows host measurements, not Linux cgroup measurements or predictions of
+0.1-CPU latency. **Linux confirmation at 512 MB / 0.1 CPU remains required.** The harness
+fails if any free phase exceeds 430 MiB; the container must also finish without an OOM kill.
+
+Sequential import-time RSS deltas before optimization: LightGBM and dependencies
+**79.2 MiB**, pandas **59.8 MiB**, SHAP **46.6 MiB**, remaining API imports **31.6 MiB**,
+SQLAlchemy **13.6 MiB**, NumPy
+**11.8 MiB**, DuckDB **9.6 MiB**, pandera **8.5 MiB**, FastAPI **6.6 MiB**. These are
+order-dependent marginal working-set changes, not disjoint package sizes. The original
+retained training frame was **8.67 MiB**; free retains zero training rows. Savings come
+from skipping runtime feature construction, LightGBM/Prophet loading and SHAP. DuckDB
+and historical evaluation imports are deferred. The snapshot uses validated JSON and
+Parquet with engine/dataset identity checks, without executable pickle.
+
+### Free-profile limits
+
+- Only the tiny simulator preset with baked LightGBM forecasts is supported; named imports,
+  larger presets and runtime baseline selection are rejected.
+- Planning inputs and a full default backtest must be baked. Missing/mismatched inputs
+  stop startup with a rebuild instruction; there is no runtime training or data generation.
+- One server process, one job worker, one queued job. Fast plans, exact plans and risk
+  allocations share a gate; overlapping compute returns an actionable 503 problem.
+- Fresh backtests and multi-point frontiers return 503. Proof reads the report computed
+  during image build. Detailed per-item SHAP explanations also return 503; heatmaps,
+  opportunities, catalog, planning and evaluated model-bundle metrics remain available.
+  Model metrics require an evaluated bundle, as in the normal profile.
+- Risk supports at most 10,000 scenarios without stress overlays; larger/stressed requests
+  return 503 before simulation. Exact retains its original 256 optimization draws and
+  10,000 reference draws, preserving the normal profile's results.
+- Plan/session/analytics caches retain 5 / 2 / 4 entries. Python garbage collection runs
+  after computations, followed by `malloc_trim` on glibc Linux. `MALLOC_ARENA_MAX=2`
+  reduces native arena retention. SQLite state remains ephemeral on Render.
+
+### Reproduce and confirm capacity
+
+Baking needs more memory and CPU than the final free runtime. Apply the free limits only
+to the final container. Run from the repository root with Linux containers enabled:
+
+```powershell
+docker build -f docker/api.Dockerfile --build-arg OPTIVOYAGE_BAKE_PRESET=tiny `
+    --build-arg OPTIVOYAGE_PROFILE=free -t optivoyage-api:free .
+if ($LASTEXITCODE -ne 0) { throw "Image build failed" }
+Get-Content -Raw docker/measure_api.py | docker run --rm -i --memory 512m --cpus 0.1 `
+    -e OPTIVOYAGE_JOB_WORKERS=1 -e OPTIVOYAGE_JOB_QUEUE_CAPACITY=1 `
+    -e OMP_NUM_THREADS=1 -e OPENBLAS_NUM_THREADS=1 `
+    --entrypoint python optivoyage-api:free -
+if ($LASTEXITCODE -ne 0) { throw "Free capacity check failed" }
+```
+
+The container harness samples API process-tree RSS from `/proc` every 20 ms, excluding
+its controller. Cgroup accounting also includes shared pages and page cache; check Docker's
+OOM status and memory accounting alongside RSS. All data stays inside the disposable container.
+On POSIX shells, pipe `cat docker/measure_api.py` into the same command with backslash continuations.
+
+To reproduce host measurements, install psutil in the development environment and prepare
+artifacts under a temporary directory outside the repository:
+
+```powershell
+$profileRoot = Join-Path $env:TEMP 'ov-free-profile'
+uv pip install --python .venv/Scripts/python.exe psutil
+.venv/Scripts/python.exe -m optivoyage bootstrap --preset tiny --root $profileRoot
+.venv/Scripts/python.exe -m optivoyage_api.services.bootstrap --preset tiny --root $profileRoot --report-path "$profileRoot/free-backtest.json"
+.venv/Scripts/python.exe -m optivoyage_api.services.snapshot --root $profileRoot
+$env:OMP_NUM_THREADS = '1'
+$env:OPENBLAS_NUM_THREADS = '1'
+.venv/Scripts/python.exe docker/profile_api.py --root $profileRoot --profile normal
+.venv/Scripts/python.exe docker/profile_api.py --root $profileRoot --profile free
+```
+
+### Upgrade path
+
+For unrestricted computations, use **`1c-2g` + `small` + `normal`**: change both preset
+variables to `small`, set `OPTIVOYAGE_PROFILE=normal`, select `plan: 1c-2g`, and rebuild.
+These settings are commented beside `plan: free` in the blueprint. The small baseline peaks
+near **1.5 GiB** during a backtest; a full backtest takes about **7 minutes on one CPU**,
+with live progress streamed to the console. The paid 512 MB tier cannot fit the normal profile.
+Plan IDs are listed in the [Render compute reference](https://render.com/docs/blueprint-spec).
+
+## 1. Prepare the Vercel project, then deploy the API
+
+1. Sign in to Vercel and choose **Add New → Project → Import Git Repository**. Authorize
+   its GitHub app for this private repository (an organization owner may need to approve
+   access). Select `main`, set **Root Directory** to `web`, and select the **Vite** preset.
+   Keep build command `pnpm build` and output directory `dist`. The repository's
+   `packageManager` pins pnpm. Reserve the intended production domain, but deploy the
+   API before deploying the console. Use a stable production/custom domain for CORS.
+2. Sign in to Render, choose **New → Blueprint**, connect GitHub, and authorize its app
+   for the private repository. Select `main` and the root `render.yaml`. If an existing
+   service name is already taken, use a unique name consistently in the dashboard.
+3. Review the resources before applying the blueprint. The API uses Singapore and a
+   free instance; check the selected compute plan before creation. If Vercel is your
+   chosen frontend host, omit the `optivoyage-web` service from your deployment copy of
+   the blueprint. Keeping both is also supported, but requires both origins below.
+4. Set the prompted `OPTIVOYAGE_CORS_ORIGINS` to the exact intended frontend origin,
+   such as `https://optivoyage.vercel.app`. Multiple origins use commas:
+   `https://optivoyage.vercel.app,https://console.example.com`. Do not include `/api/v1`,
+   a trailing slash, route paths or quotes. Unlisted preview domains are not allowed;
+   add the exact preview origin if you need it. An empty value installs no CORS middleware.
+5. Apply the blueprint and wait for the API to become healthy. Copy its public HTTPS
+   URL, for example `https://optivoyage-api.onrender.com`. Open `/api/v1/health` and
+   `/api/docs` on that URL before moving on.
+
+The API environment is defined in the blueprint:
+
+| Variable | Default / purpose |
+| --- | --- |
+| `OPTIVOYAGE_ENVIRONMENT` | `prod` |
+| `OPTIVOYAGE_PRESET` | `tiny`; must match the baked preset |
+| `OPTIVOYAGE_BAKE_PRESET` | `tiny`; Render passes it as a Docker build argument |
+| `OPTIVOYAGE_PROFILE` | `free`; omit or use `normal` for unrestricted computations |
+| `OPTIVOYAGE_FORECASTER` | `lightgbm`; the free snapshot preserves the original model identity |
+| `OPTIVOYAGE_CORS_ORIGINS` | Comma-separated exact frontend origins |
+| `OPTIVOYAGE_ARTIFACTS_DIR` | `/data/artifacts`; contains the baked dataset and model |
+| `OPTIVOYAGE_DATABASE_URL` | `sqlite:////data/optivoyage.db`, ephemeral demo state |
+| `OPTIVOYAGE_JOB_WORKERS` / `OPTIVOYAGE_JOB_QUEUE_CAPACITY` | `1` / `1` in the free profile |
+| `OMP_NUM_THREADS` / `OPENBLAS_NUM_THREADS` | `1` / `1` |
+| `PORT` | Injected by Render; leave it unset manually. Defaults to `8000` locally |
+
+Do not set `OPTIVOYAGE_BAKED_PRESET`: the image records that internal value at build time.
+Render exposes service environment variables as [Docker build arguments](https://render.com/docs/docker).
+To switch presets, change both preset variables and **rebuild** the image; a runtime-only
+preset change fails with an actionable error. Empty `OPTIVOYAGE_BAKE_PRESET` keeps first-run
+bootstrap behavior for local use. The API uses a single server process; avoid adding
+multiple server workers because job progress is held in process memory.
+
+## 2. Deploy the Vercel console
+
+1. In the Vercel project's **Settings → Environment Variables**, add:
+   - `VITE_API_BASE_URL=https://YOUR-API.onrender.com/api/v1`
+   - `VITE_API_MOCKS=false`
+2. Apply these to Production and to any Preview environment that should call this API.
+   Confirm the API's CORS list includes the domain that will actually serve that build.
+3. Deploy `main`. `web/vercel.json` supplies the SPA fallback and immutable caching for
+   hashed `/assets/` files. See [Vercel's Vite guidance](https://vercel.com/docs/frameworks/frontend/vite).
+4. If Vercel assigns a different production domain than expected, copy its exact origin
+   into Render's CORS variable and deploy the API configuration again. Open the console,
+   generate a fast plan, then an exact plan. Browser Network tools should show JSON calls
+   and `/jobs/<id>/events` requests going directly to the Render API.
+
+These variables are compiled into the bundle. Changing `VITE_API_BASE_URL` requires a
+new web deployment; changing only an existing runtime environment does not update assets.
+If initial API health has not succeeded within three seconds, a non-blocking wake-up banner
+explains the possible minute-long cold start and disappears when the API becomes healthy.
+The default `/api/v1` keeps local nginx/Compose and end-to-end tests on the same origin.
+The console uses credential-free EventSource streams, with polling if a stream fails.
+
+## Render static-site alternative
+
+Keep the `optivoyage-web` service in `render.yaml`. Its root is `web`, publish directory
+is `dist`, and all client routes rewrite to `/index.html`. When prompted, set
+`VITE_API_BASE_URL` to the deployed API's HTTPS URL **including `/api/v1`**. Mocks are
+disabled in the blueprint. Set the API CORS list to the resulting static site's exact
+`https://...onrender.com` origin, then deploy. Region is set only on the API: static sites
+are served by a global CDN. Frontend variables still require a rebuild on this host.
+
+## Startup, persistence and redeployment
+
+A baked image contains the preset's dataset and registered model. Free images additionally
+contain lossless planning inputs and a default backtest report; free startup reads these
+without training, feature construction or tree loading. Normal startup reuses its model
+and builds the planning context once. Startup is not instantaneous. Missing or
+invalid baked artifacts stop startup and require a rebuild. No persistent disk is needed
+for the demo, and no Docker volume is declared by the image. Do not mount an empty host
+directory over `/data`, because it hides the baked files. Compose explicitly mounts its
+own named volume and keeps its existing persistence behavior; use the default unbaked
+Compose build for established volumes.
+
+Render's [free-plan documentation](https://render.com/docs/free) describes spin-down after
+15 idle minutes and roughly a minute to spin back up. Baked artifacts remain in the image
+across cold starts, while SQLite plans, simulation sessions, backtests and queued/running
+jobs are lost on restart, redeploy or free-plan spin-down. A browser with a stale job ID
+must submit a new job. For persistent demo results, configure external PostgreSQL using
+`postgresql+psycopg://...` in Render's dashboard; keep credentials there. Persistent storage
+and multiple API replicas require separate operational planning.
+
+Both services deploy from `main`; Render's `checksPass` trigger waits for CI to pass.
+Vercel deploys commits to its configured production branch. In the dashboards, use Render's
+**Manual Deploy → Deploy latest commit** or Vercel's **Redeploy** action for a manual rebuild.
+Use Render's **Save, rebuild, and deploy** after changing the bake preset. Runtime-only CORS
+changes can use **Save and deploy**. After changing frontend environment variables, redeploy
+the web build. Changing service settings alone does not require committing credentials.
+
+## Smoke tests
+
+Replace the example hostnames below. Run these after every deployment:
+
+```sh
+curl --fail https://YOUR-API.onrender.com/api/v1/health
+curl --fail https://YOUR-API.onrender.com/api/v1/meta
+curl --fail -X OPTIONS https://YOUR-API.onrender.com/api/v1/plans \
+  -H 'Origin: https://YOUR-WEB.vercel.app' \
+  -H 'Access-Control-Request-Method: POST' \
+  -H 'Access-Control-Request-Headers: content-type' -i
+curl --fail https://YOUR-API.onrender.com/api/v1/plans \
+  -H 'Content-Type: application/json' -d '{"budget":50000000,"mode":"exact"}'
+# Copy events_url from the accepted job response; do not invent a job ID.
+curl --fail -N https://YOUR-API.onrender.com/api/v1/jobs/JOB-ID/events \
+  -H 'Origin: https://YOUR-WEB.vercel.app' -i
+```
+
+Preflight and SSE should include `Access-Control-Allow-Origin` for the configured origin
+and no `Access-Control-Allow-Credentials` header. The SSE response has
+`Content-Type: text/event-stream`, `Cache-Control: no-cache` and `X-Accel-Buffering: no`.
+Open `https://YOUR-WEB.vercel.app/app/optimizer` directly and refresh to check SPA routing.
+In the console, complete fast/exact plans and a risk simulation. In the free profile, open
+Proof to read the baked comparison and verify that a fresh backtest shows the hosting limit.
+On the normal profile, complete a fresh backtest job as well. Check a
+hashed `/assets/` response for `Cache-Control: public, max-age=31536000, immutable`.
+
+For a local baked smoke run (also verifies a non-default port):
+
+```sh
+docker build -f docker/api.Dockerfile --build-arg OPTIVOYAGE_BAKE_PRESET=tiny --build-arg OPTIVOYAGE_PROFILE=free -t optivoyage-api:tiny .
+docker run --rm --name optivoyage-smoke -p 10000:10000 -e PORT=10000 optivoyage-api:tiny
+# In another terminal:
+curl --fail http://localhost:10000/api/v1/health
+# Stop the foreground container with Ctrl+C when finished.
+```
+
+CI deliberately builds the API without baking to keep the Docker job within its timeout.
+Production baking and the above workload measurements are separate checks.

@@ -73,15 +73,17 @@ PostgreSQL data and API artifacts persist in the named `postgres_data` and `api_
 
 Run `docker compose down` to stop the stack while keeping data. The included database credentials are for local development.
 
+## Cloud deployment
+
+Deploy the API on Render and the console on Vercel (or Render static hosting). Follow the [deployment guide](docs/deploy.md) for private-repository access, baked artifacts, environment variables, resource sizing and smoke tests.
+
 ## Technology
 
 Python 3.14 · pandas · NumPy · DuckDB · pandera · LightGBM · Prophet · SciPy/HiGHS · OR-Tools · FastAPI · SQLAlchemy · PostgreSQL · React 19 · TypeScript · Vite · Tailwind CSS · TanStack · ECharts · Docker.
 
 ## Team CodeSageX
 
-| Member | Focus |
-|---|---|
-| Sohan Mandal | ML and optimization |
-| Arkadyuti Kumar | Forecasting |
-| Samanway Chowdhury | Backend and data |
-| Soumyaraj Nandy | Frontend and experience |
+- Sohan Mandal
+- Arkadyuti Kumar
+- Samanway Chowdhury
+- Soumyaraj Nandy

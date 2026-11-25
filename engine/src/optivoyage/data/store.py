@@ -8,9 +8,8 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from time import perf_counter
-from typing import Self
+from typing import TYPE_CHECKING, Self
 
-import duckdb
 import pandas as pd
 
 from optivoyage import __version__
@@ -18,6 +17,9 @@ from optivoyage.config import SimulationConfig, config_hash, load_preset
 from optivoyage.contracts import validate as validate_table
 from optivoyage.twin.catalog import Catalog
 from optivoyage.twin.simulator import EVENT_WEEKS, TwinOutput, simulate
+
+if TYPE_CHECKING:
+    import duckdb
 
 CATALOG_TABLES = ("destinations", "suppliers", "products", "calendar_events")
 HIDDEN_TABLES = {"ground_truth_demand", "shocks", "availability", "product_params"} | {
@@ -37,8 +39,9 @@ def _complete(path: Path) -> bool:
     required = {
         "catalog": set(CATALOG_TABLES),
         "observed": set(EVENT_WEEKS),
-        "hidden": HIDDEN_TABLES,
     }
+    if manifest.get("dataset_type") != "imported":
+        required["hidden"] = HIDDEN_TABLES
     return all(
         set(counts.get(group, {})) == names
         and all((path / group / f"{name}.parquet").is_file() for name in names)
@@ -133,14 +136,23 @@ class DatasetStore:
     def open(
         cls, root: Path, key: str, *, allow_hidden: bool = False, validate: bool = True
     ) -> Self:
-        """Open a complete dataset below root/datasets by preset or 12-character hash."""
-        resolved = key if re.fullmatch(r"[0-9a-f]{12}", key) else config_hash(load_preset(key))
+        """Open a complete dataset below root/datasets by preset, hash or imported name."""
+        if not re.fullmatch(r"[a-z0-9]+(?:[-_][a-z0-9]+)*", key):
+            raise ValueError("Dataset must be a name containing lowercase letters, digits, - or _")
+        resolved = config_hash(load_preset(key)) if key in {"tiny", "small", "full"} else key
         path = root / "datasets" / resolved
         if not _complete(path):
             raise FileNotFoundError(f"Dataset {resolved} is missing or incomplete at {path}")
         manifest = json.loads((path / "manifest.json").read_text(encoding="utf-8"))
         config = SimulationConfig.model_validate(manifest["config"])
-        if config_hash(config) != resolved or manifest["config_hash"] != resolved:
+        imported = manifest.get("dataset_type") == "imported"
+        if imported and (
+            manifest.get("name") != resolved or manifest["config_hash"] != config_hash(config)
+        ):
+            raise ValueError(f"Imported dataset manifest does not match directory {resolved}")
+        if not imported and (
+            config_hash(config) != resolved or manifest["config_hash"] != resolved
+        ):
             raise ValueError(f"Dataset manifest config hash does not match directory {resolved}")
         return cls(path, manifest, config, allow_hidden, validate)
 
@@ -164,21 +176,27 @@ class DatasetStore:
             raise HiddenDataError("Open with allow_hidden=True for evaluation-only hidden data")
         if name not in HIDDEN_TABLES:
             raise ValueError(f"Unknown hidden table {name!r}")
+        if self.manifest.get("dataset_type") == "imported":
+            raise HiddenDataError(
+                "Imported datasets have no hidden simulation facts; live market simulation is synthetic-only"
+            )
         return self._read("hidden", name)
 
     def catalog(self) -> Catalog:
         """Return the four public dimension tables as a validated Catalog."""
         return Catalog(config=self.config, **{name: self.table(name) for name in CATALOG_TABLES})
 
-    def duckdb(self) -> duckdb.DuckDBPyConnection:
+    def duckdb(self) -> "duckdb.DuckDBPyConnection":
         """Return an in-memory SQL connection with namespaced, file-backed Parquet views.
 
         Hidden views are registered only with explicit opt-in. This is an accidental
         leakage guard, not a security sandbox against arbitrary user-authored SQL.
         """
+        import duckdb
+
         connection = duckdb.connect(":memory:")
         groups = {"catalog": CATALOG_TABLES, "observed": tuple(EVENT_WEEKS)}
-        if self.allow_hidden:
+        if self.allow_hidden and self.manifest.get("dataset_type") != "imported":
             groups["hidden"] = tuple(sorted(HIDDEN_TABLES))
         try:
             for group, names in groups.items():

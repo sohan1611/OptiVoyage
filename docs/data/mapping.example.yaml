@@ -1,0 +1,57 @@
+# Paths and globs are relative to this file. CSV headers not renamed here
+# must already use canonical column names. Every monetary value becomes INR.
+version: 1
+history_start: 2025-01-06
+as_of: 2026-11-20
+horizon_end: 2027-03-29
+seed: 7
+max_lead_weeks: 26
+tables:
+  destinations:
+    source: source/destinations.csv
+    rename: {city_id: destination_id, city_name: name}
+    constants:
+      # Compatibility metadata required by the strict public catalog contract.
+      seasonality_profile: beach_india
+      demand_index: 1.0
+      growth_rate: 0.0
+      price_level: 1.0
+  suppliers:
+    source: source/suppliers.parquet
+    rename: {vendor_id: supplier_id}
+  products:
+    source: source/products.csv
+    rename: {sku: product_id, product_type: kind, price_paise: base_rate}
+    constants: {min_units: 0, lot_size: 1}
+    value_maps:
+      kind: {HOTEL: hotel_room, AIR: flight_block}
+    scale: {base_rate: 0.01}
+  calendar_events:
+    source: source/events.csv
+    date_formats: {start_date: '%d/%m/%Y', end_date: '%d/%m/%Y'}
+  allotment_offers:
+    source: source/offers-*.parquet
+    rename: {cost_paise: unit_cost}
+    scale: {unit_cost: 0.01}
+  searches:
+    source: source/searches-*.csv
+    rename: {sku: product_id, week_of_search: search_week}
+    date_formats: {search_week: '%d/%m/%Y', stay_week: '%d/%m/%Y'}
+  bookings:
+    source: source/bookings-*.csv
+    rename: {sku: product_id, booked_on: booking_week, price_paise: avg_price}
+    date_formats: {booking_week: '%d/%m/%Y', stay_week: '%d/%m/%Y'}
+    scale: {avg_price: 0.01}
+  cancellations:
+    source: source/cancellations.csv
+    date_formats: {cancel_week: '%d/%m/%Y', stay_week: '%d/%m/%Y'}
+  rate_quotes:
+    source: source/quotes.parquet
+    rename: {quote_paise: market_rate}
+    scale: {market_rate: 0.01}
+  fx_rates:
+    source: source/fx.csv
+    date_formats: {week: '%d/%m/%Y'}
+  trend_index:
+    source: source/trends.csv
+    date_formats: {week: '%d/%m/%Y'}

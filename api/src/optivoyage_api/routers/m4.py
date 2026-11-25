@@ -5,7 +5,9 @@ from typing import Annotated, cast
 
 from fastapi import APIRouter, Depends, Request
 
-from optivoyage.backtest import run_backtest
+from optivoyage.backtest.models import BacktestReport as EngineReport
+from optivoyage.backtest.models import BacktestRequest as EngineRequest
+from optivoyage.data import DatasetStore
 from optivoyage.ops.models import AdvanceRequest as EngineAdvance
 from optivoyage.ops.models import SimActionRequest as EngineAction
 from optivoyage.ops.models import SimSessionRequest as EngineSessionRequest
@@ -26,8 +28,19 @@ from optivoyage_api.schemas.m4 import (
 )
 from optivoyage_api.schemas.models import JobAccepted
 from optivoyage_api.services.backtests import BacktestStore, effective_request
+from optivoyage_api.services.free_profile import require_paid
 from optivoyage_api.services.jobs import Commit, Progress
 from optivoyage_api.services.sessions import SessionStore
+
+
+def run_backtest(
+    store: DatasetStore, request: EngineRequest, *, progress: Progress
+) -> EngineReport:
+    """Load historical evaluation code only when a fresh comparison is requested."""
+    from optivoyage.backtest.runner import run_backtest as run
+
+    return run(store, request, progress=progress)
+
 
 router = APIRouter()
 
@@ -54,9 +67,10 @@ Sessions = Annotated[SessionStore, Depends(get_sessions)]
     responses=problem_responses(422, 503),
 )
 def create_backtest(
-    body: BacktestRequest, context: Context, jobs: Jobs, reports: Backtests
+    body: BacktestRequest, context: Context, jobs: Jobs, reports: Backtests, request: Request
 ) -> JobAccepted:
     """Validate seasons before queueing a cancellable engine comparison."""
+    require_paid(request, "Fresh backtests", "Use the precomputed comparison on the Proof screen.")
     effective = effective_request(body, context.store)
 
     def work(progress: Progress) -> Commit:

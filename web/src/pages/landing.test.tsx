@@ -83,6 +83,14 @@ describe('landing page', () => {
           screen.getByRole('heading', { level: 3, name }),
         ).toBeInTheDocument();
       }
+      const teamSection = screen.getByRole('region', {
+        name: 'The people behind the plan.',
+      });
+      expect(
+        within(teamSection).getAllByRole('heading', { level: 3 }),
+      ).toHaveLength(4);
+      for (const card of teamSection.querySelectorAll('li'))
+        expect(card.querySelector('p')).toBeNull();
       expect(screen.getByRole('banner')).toBeInTheDocument();
       expect(screen.getByRole('main')).toBeInTheDocument();
       expect(screen.getByRole('contentinfo')).toHaveTextContent(

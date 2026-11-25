@@ -6,7 +6,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass, field, replace
 from datetime import date
 from time import perf_counter
-from typing import Any, Literal, Self, cast
+from typing import TYPE_CHECKING, Any, Literal, Self, cast
 
 import numpy as np
 import pandas as pd
@@ -15,8 +15,6 @@ from numpy.typing import NDArray
 from optivoyage.data.store import DatasetStore
 from optivoyage.demand.baseline import QUANTILE_COLUMNS, Forecaster, SeasonalNaiveForecaster
 from optivoyage.demand.explain import explain_predictions, tree_explainer
-from optivoyage.demand.lgbm import LightGBMQuantileForecaster
-from optivoyage.demand.registry import load_latest, train_and_save
 from optivoyage.demand.remaining import (
     PickupProfile,
     estimate_remaining,
@@ -49,6 +47,24 @@ from optivoyage.scenarios import (
     QuantileMarginals,
     estimate_cancellation_rates,
 )
+
+if TYPE_CHECKING:
+    from optivoyage.demand.lgbm import LightGBMQuantileForecaster
+
+
+def load_latest(store: DatasetStore) -> "LightGBMQuantileForecaster | None":
+    """Load registered trees only when model-backed forecasting is requested."""
+    from optivoyage.demand.registry import load_latest as load
+
+    return load(store)
+
+
+def train_and_save(store: DatasetStore) -> "LightGBMQuantileForecaster":
+    """Load model training dependencies only for an explicit training fallback."""
+    from optivoyage.demand.registry import train_and_save as train
+
+    return train(store)
+
 
 logger = logging.getLogger(__name__)
 
@@ -302,6 +318,8 @@ class PlanningContext:
 
     def model_info(self) -> dict[str, str]:
         """Return the active model identity, using dataset provenance for the explicit baseline."""
+        from optivoyage.demand.lgbm import LightGBMQuantileForecaster
+
         if isinstance(self.forecaster, LightGBMQuantileForecaster):
             return {
                 "name": "lightgbm_quantile_cqr",
@@ -445,6 +463,8 @@ class PlanningContext:
             forecast["stay_week"].max() + pd.Timedelta(days=6),
         )
         drivers: list[dict[str, object]] = []
+        from optivoyage.demand.lgbm import LightGBMQuantileForecaster
+
         if isinstance(self.forecaster, LightGBMQuantileForecaster):
             explainer = self._explainers.get("q50")
             if explainer is None:

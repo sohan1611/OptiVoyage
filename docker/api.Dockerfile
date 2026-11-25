@@ -20,16 +20,27 @@ RUN apt-get update \
 WORKDIR /app
 COPY --from=build /app/.venv /app/.venv
 ENV PATH="/app/.venv/bin:$PATH" \
+    MALLOC_ARENA_MAX=2 \
     PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     OPTIVOYAGE_PRESET=small \
     OPTIVOYAGE_ARTIFACTS_DIR=/data/artifacts \
     OPTIVOYAGE_DATABASE_URL=sqlite:////data/optivoyage.db
-VOLUME ["/data"]
 USER optivoyage
+# Render exposes service environment variables as Docker build arguments.
+ARG OPTIVOYAGE_BAKE_PRESET=""
+ARG OPTIVOYAGE_PROFILE=normal
+ENV OPTIVOYAGE_BAKED_PRESET=$OPTIVOYAGE_BAKE_PRESET OPTIVOYAGE_PRESET=${OPTIVOYAGE_BAKE_PRESET:-small}
+RUN if [ -n "$OPTIVOYAGE_BAKE_PRESET" ]; then \
+      python -m optivoyage bootstrap --preset "$OPTIVOYAGE_BAKE_PRESET" --root "$OPTIVOYAGE_ARTIFACTS_DIR"; \
+    fi
+RUN if [ "$OPTIVOYAGE_PROFILE" = free ]; then \
+      test "$OPTIVOYAGE_BAKE_PRESET" = tiny \
+      && python -m optivoyage_api.services.bootstrap --preset tiny --root "$OPTIVOYAGE_ARTIFACTS_DIR" --report-path "$OPTIVOYAGE_ARTIFACTS_DIR/free-backtest.json" \
+      && python -m optivoyage_api.services.snapshot --root "$OPTIVOYAGE_ARTIFACTS_DIR"; \
+    fi
+ENV OPTIVOYAGE_PROFILE=$OPTIVOYAGE_PROFILE
 EXPOSE 8000
 HEALTHCHECK --interval=10s --timeout=5s --start-period=600s --retries=6 \
-    CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health', timeout=4).close()"
-# Bootstrap prepares the dataset and registers the forecaster on first boot,
-# then reuses it; the API itself never trains at startup.
-CMD ["sh", "-c", "python -m optivoyage bootstrap --preset \"$OPTIVOYAGE_PRESET\" --root \"$OPTIVOYAGE_ARTIFACTS_DIR\" && exec uvicorn optivoyage_api.main:create_app --factory --host 0.0.0.0 --port 8000"]
+    CMD python -c "import os, urllib.request; urllib.request.urlopen('http://127.0.0.1:' + os.environ.get('PORT', '8000') + '/api/v1/health', timeout=4).close()"
+CMD ["python", "-m", "optivoyage_api", "--bootstrap", "--host", "0.0.0.0"]

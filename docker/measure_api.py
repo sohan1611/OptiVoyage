@@ -84,6 +84,7 @@ class Sampler:
         self.lock = threading.Lock()
         self.stop = threading.Event()
         self.thread = threading.Thread(target=self.sample, daemon=True)
+        self.violations: list[str] = []
 
     def sample(self) -> None:
         while not self.stop.is_set():
@@ -104,8 +105,9 @@ class Sampler:
             f"| {os.environ['OPTIVOYAGE_PRESET']} | {phase} | {time.perf_counter() - started:.2f} | {peak / 1024:.1f} |",
             flush=True,
         )
-        if os.environ.get("OPTIVOYAGE_PROFILE") == "free" and peak / 1024 > 430:
-            raise RuntimeError(f"Free profile exceeded 430 MiB in {phase}: {peak / 1024:.1f} MiB")
+        ceiling = 400 if phase == "exact plan" else 430
+        if os.environ.get("OPTIVOYAGE_PROFILE") == "free" and peak / 1024 > ceiling:
+            self.violations.append(f"{phase}: {peak / 1024:.1f} MiB exceeds {ceiling} MiB")
         return result
 
 
@@ -176,6 +178,11 @@ def main() -> None:
             except subprocess.TimeoutExpired:
                 process.kill()
                 process.wait()
+    if sampler.violations:
+        print(
+            "Free profile memory limits exceeded: " + "; ".join(sampler.violations), file=sys.stderr
+        )
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":

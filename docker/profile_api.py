@@ -25,6 +25,7 @@ def main() -> None:
     peak = 0
     lock = threading.Lock()
     stop = threading.Event()
+    violations: list[str] = []
 
     def sample() -> None:
         nonlocal peak
@@ -52,8 +53,9 @@ def main() -> None:
             ),
             flush=True,
         )
-        if args.profile == "free" and measured / 1048576 > 430:
-            raise RuntimeError(f"Free profile exceeded 430 MiB during {phase}")
+        ceiling = 400 if phase == "exact plan" else 430
+        if args.profile == "free" and measured / 1048576 > ceiling:
+            violations.append(f"{phase}: {measured / 1048576:.1f} MiB exceeds {ceiling} MiB")
         return result
 
     sampler = threading.Thread(target=sample, daemon=True)
@@ -142,6 +144,9 @@ def main() -> None:
             client.__exit__(None, None, None)
         stop.set()
         sampler.join(timeout=2)
+    if violations:
+        print("Free profile memory limits exceeded: " + "; ".join(violations), file=sys.stderr)
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":

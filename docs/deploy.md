@@ -35,7 +35,23 @@ Baseline image builds: tiny **110 s / 1.51 GB**, small **119 s / 1.57 GB**.
 The baseline tiny workload cannot fit a 512 MB instance: startup is about 486 MiB
 and workloads peak around 687 MiB. Free and `0.5c-512mb` require the free profile.
 
-### In-process comparison — 2026-11-25
+### First free-image Linux check — 2026-11-25
+
+Docker 29.6, `--memory 512m --cpus 0.1`, tiny baked inputs, free profile,
+one worker and one queued job. This image preceded scenario-buffer reuse:
+
+| Phase | Wall s | Peak RSS MiB |
+| --- | ---: | ---: |
+| Startup | 44.60 | 283.2 |
+| Fast plan | 5.00 | 288.7 |
+| Exact plan | 20.49 | 486.7 |
+
+The old harness stopped at the exact-plan ceiling, so risk/backtest did not run.
+The earlier Windows exact result of 400.9 MiB did not predict Linux capacity safely.
+The revised image below still requires a fresh Linux run; its exact-plan target is
+**at most 400 MiB**, with 430 MiB ceilings for the other phases.
+
+### After scenario-buffer reuse: in-process comparison — 2026-11-25
 
 Windows 11, signed Python 3.14.6, psutil 7.2.2, tiny artifacts, LightGBM,
 one job worker, `OMP_NUM_THREADS=1`, `OPENBLAS_NUM_THREADS=1`. Each profile used a
@@ -45,17 +61,18 @@ is excluded. The normal column uses the current code, including lazy imports.
 
 | Phase | Normal wall s | Normal RSS MiB | Free wall s | Free RSS MiB |
 | --- | ---: | ---: | ---: | ---: |
-| Startup | 11.30 | 362.9 | 12.71 | 239.2 |
-| Fast plan | 0.06 | 347.1 | 0.33 | 240.0 |
-| Exact plan | 1.16 | 479.4 | 3.09 | 400.9 |
-| Risk, 10,000 scenarios | 0.17 | 443.5 | 0.45 | 336.0 |
-| Backtest | 24.30 | 436.7 | 0.02 | 268.9 |
+| Startup | 8.68 | 366.0 | 4.69 | 241.2 |
+| Fast plan | 0.09 | 347.8 | 0.13 | 243.8 |
+| Exact plan | 0.71 | 429.1 | 1.67 | 336.0 |
+| Risk, 10,000 scenarios | 0.12 | 405.4 | 0.23 | 298.9 |
+| Backtest | 13.79 | 426.4 | 0.01 | 264.2 |
 
 The free backtest phase reads the baked report and verifies a fresh job returns 503;
 it does not recompute the normal backtest. All five free host peaks were below 430 MiB.
 These are Windows host measurements, not Linux cgroup measurements or predictions of
 0.1-CPU latency. **Linux confirmation at 512 MB / 0.1 CPU remains required.** The harness
-fails if any free phase exceeds 430 MiB; the container must also finish without an OOM kill.
+prints all five phases, then exits nonzero if exact exceeds 400 MiB or another phase
+exceeds 430 MiB. The container must also finish without an OOM kill.
 
 Sequential import-time RSS deltas before optimization: LightGBM and dependencies
 **79.2 MiB**, pandas **59.8 MiB**, SHAP **46.6 MiB**, remaining API imports **31.6 MiB**,
@@ -66,6 +83,50 @@ retained training frame was **8.67 MiB**; free retains zero training rows. Savin
 from skipping runtime feature construction, LightGBM/Prophet loading and SHAP. DuckDB
 and historical evaluation imports are deferred. The snapshot uses validated JSON and
 Parquet with engine/dataset identity checks, without executable pickle.
+
+### Exact-plan allocation findings
+
+Tracing the same tiny inputs before/after the buffer changes found an initial sparse model of
+5,839 constraints × 5,823 variables, 119,073 nonzeros and **1.38 MiB** of CSC storage.
+There was one model build and one solver call. HiGHS/SciPy were already imported before
+the request; result arrays occupied only **46,584 bytes**. Dense scenario accounting,
+rather than a dense solver model or per-row Python records, dominated allocation.
+
+| Operation | Previous traced peak growth MiB | Revised traced peak growth MiB |
+| --- | ---: | ---: |
+| Align 10,000 reference draws | 89.8 | 27.3 |
+| Reference objective cut | 51.3 | 16.5 |
+| Finish solution / fallback guard | 51.3 | 14.4 |
+| Final evaluation | 115.5 | 40.1 |
+
+These are phase-relative tracemalloc peaks, not total RSS or additive package sizes.
+Reference inputs retained **51.3 MiB → 25.7 MiB**: already aligned demand/retention arrays
+are borrowed at their original precision instead of copied to float64. INR coefficients
+and all monetary calculations remain float64. Sales buffers become profit buffers after
+unit reductions; unsold-cost/lost-sales work uses one column at a time. Column-major
+money buffers preserve the previous summation order. Exact scenarios discard unused
+counterfactual gross demand; independent risk/stress generation still retains it.
+
+A revised direct-lifespan tracing run recorded these RSS values (the profiler itself
+adds overhead and does not include the separate HTTP test client):
+
+| Operation | Before MiB | Peak MiB | After MiB |
+| --- | ---: | ---: | ---: |
+| Sparse model build | 288.0 | 293.5 | 287.5 |
+| Native solve | 311.7 | 336.4 | 314.8 |
+| Finish solution | 319.9 | 333.8 | 321.0 |
+| Final evaluation | 287.3 | 326.2 | 287.9 |
+
+No exact-plan size cap was introduced: **256 optimization draws, 10,000 reference draws
+and 64 jointly reoptimized lines remain unchanged**. A captured pre-change exact result
+matches the revised result byte for byte after excluding timing; regression tests also
+compare original accounting, monetary reductions and sparse coefficients exactly.
+
+Free requests reclaim memory before scenario generation, before solving, after the solve
+returns and after computation. Reclamation includes garbage collection, Arrow's native
+pool (mimalloc on the measured host) and glibc `malloc_trim` on Linux. Arrow's allocator
+is separate from glibc, so trimming glibc alone does not release its unused pages. This
+adds cleanup work on free hosting; the normal profile does not run these cleanup hooks.
 
 ### Free-profile limits
 
@@ -82,8 +143,9 @@ Parquet with engine/dataset identity checks, without executable pickle.
 - Risk supports at most 10,000 scenarios without stress overlays; larger/stressed requests
   return 503 before simulation. Exact retains its original 256 optimization draws and
   10,000 reference draws, preserving the normal profile's results.
-- Plan/session/analytics caches retain 5 / 2 / 4 entries. Python garbage collection runs
-  after computations, followed by `malloc_trim` on glibc Linux. `MALLOC_ARENA_MAX=2`
+- Plan/session/analytics caches retain 5 / 2 / 4 entries. Garbage collection and Arrow pool
+  reclamation run between large phases and after computations, followed by `malloc_trim`
+  on glibc Linux. `MALLOC_ARENA_MAX=2`
   reduces native arena retention. SQLite state remains ephemeral on Render.
 
 ### Reproduce and confirm capacity
@@ -121,6 +183,20 @@ $env:OPENBLAS_NUM_THREADS = '1'
 .venv/Scripts/python.exe docker/profile_api.py --root $profileRoot --profile normal
 .venv/Scripts/python.exe docker/profile_api.py --root $profileRoot --profile free
 ```
+
+For detailed allocation tracing, run
+`python docker/profile_exact.py --root <prepared-root>`. It prints tracemalloc growth,
+top live allocation sites, matrix/result sizes and sampled RSS before/after each stage.
+Its Linux RSS reader uses `/proc` and needs no psutil or test-client dependency, so the
+same script can be piped into the image:
+
+```powershell
+Get-Content -Raw docker/profile_exact.py | docker run --rm -i --memory 512m --cpus 0.1 `
+    -e OMP_NUM_THREADS=1 -e OPENBLAS_NUM_THREADS=1 `
+    --entrypoint python optivoyage-api:free - --root /data/artifacts
+```
+
+Tracing changes the memory footprint; use `docker/measure_api.py` for the capacity verdict.
 
 ### Upgrade path
 

@@ -10,6 +10,7 @@ from optivoyage.scenarios import ScenarioSet
 
 type FloatArray = NDArray[np.float64]
 type IntArray = NDArray[np.int64]
+type ScenarioArray = NDArray[np.float32] | FloatArray
 
 
 @dataclass(frozen=True, slots=True)
@@ -27,10 +28,18 @@ class PortfolioData:
     destination_codes: IntArray
     suppliers: tuple[str, ...]
     supplier_codes: IntArray
-    demand: FloatArray
+    demand: ScenarioArray
     margin: FloatArray
     purchase: FloatArray
-    retention: FloatArray
+    retention: ScenarioArray
+
+
+def _scenario_columns(array: ScenarioArray, columns: IntArray) -> ScenarioArray:
+    """Borrow already aligned float scenarios; copy only a genuine column permutation/subset."""
+    aligned = array if np.array_equal(columns, np.arange(array.shape[1])) else array[:, columns]
+    if aligned.dtype not in (np.dtype(np.float32), np.dtype(np.float64)):
+        return np.asarray(aligned, dtype=np.float64)
+    return aligned
 
 
 def prepare_data(items: pd.DataFrame, scenarios: ScenarioSet) -> PortfolioData:
@@ -73,13 +82,13 @@ def prepare_data(items: pd.DataFrame, scenarios: ScenarioSet) -> PortfolioData:
         raise ValueError("Scenario arrays must have shape (S > 0, number of scenario item IDs)")
     if any(array.shape != shape for array in raw):
         raise ValueError("Demand, price and cost scenario arrays must have identical shapes")
-    demand, prices, costs = (np.asarray(array[:, columns], dtype=np.float64) for array in raw)
+    demand, prices, costs = (_scenario_columns(array, columns) for array in raw)
     if scenarios.sales_retention is not None and scenarios.sales_retention.shape != shape:
         raise ValueError("Scenario sales retention must have shape (S,N)")
     retention = (
         np.ones_like(demand)
         if scenarios.sales_retention is None
-        else np.asarray(scenarios.sales_retention[:, columns], dtype=np.float64)
+        else _scenario_columns(scenarios.sales_retention, columns)
     )
     if (
         retention.shape != demand.shape
@@ -93,8 +102,14 @@ def prepare_data(items: pd.DataFrame, scenarios: ScenarioSet) -> PortfolioData:
         items["destination_id"].astype(str), return_inverse=True
     )
     suppliers, supplier_codes = np.unique(items["supplier_id"].astype(str), return_inverse=True)
-    margin = price * prices - salvage
-    purchase = cost * costs - salvage
+    # Keep monetary coefficients column-major, matching the original reduction order.
+    # Multipliers/units may stay float32, but all currency arithmetic remains float64.
+    margin = np.empty(demand.shape, dtype=np.float64, order="F")
+    np.multiply(price, prices, out=margin, dtype=np.float64)
+    margin -= salvage
+    purchase = np.empty(demand.shape, dtype=np.float64, order="F")
+    np.multiply(cost, costs, out=purchase, dtype=np.float64)
+    purchase -= salvage
     if not np.isfinite(margin).all() or not np.isfinite(purchase).all():
         raise ValueError("Scenario-adjusted prices and costs must remain finite")
     return PortfolioData(
@@ -145,17 +160,41 @@ def validate_options(
         raise ValueError("gap must be finite and nonnegative")
 
 
+def scenario_sales(data: PortfolioData, quantities: ArrayLike) -> FloatArray:
+    """Return an owned S x N float64 sales buffer in units, withholding negative-margin sales."""
+    q = np.asarray(quantities, dtype=np.float64)
+    if q.shape != (len(data.item_ids),) or not np.isfinite(q).all() or (q < 0).any():
+        raise ValueError("quantities must be a finite nonnegative N-vector in item row order")
+    sales = np.empty(data.demand.shape, dtype=np.float64, order="F")
+    np.multiply(q, data.retention, out=sales, dtype=np.float64)
+    np.minimum(data.demand, sales, out=sales)
+    np.copyto(sales, 0.0, where=data.margin < 0)
+    return sales
+
+
+def profits_from_sales(data: PortfolioData, quantities: ArrayLike, sales: FloatArray) -> FloatArray:
+    """Overwrite an owned S x N sales buffer with float64 INR item profits, preserving row order."""
+    q = np.asarray(quantities, dtype=np.float64)
+    np.multiply(data.margin, sales, out=sales)
+    # One column-sized acquisition buffer replaces another full S x N temporary.
+    for column in range(len(q)):
+        sales[:, column] -= data.purchase[:, column] * q[column]
+    return sales
+
+
+def scenario_profit_matrix(data: PortfolioData, quantities: ArrayLike) -> FloatArray:
+    """Return S x N INR item profits using one owned work matrix and no retained sales matrix."""
+    return profits_from_sales(data, quantities, scenario_sales(data, quantities))
+
+
 def scenario_profits(data: PortfolioData, quantities: ArrayLike) -> tuple[FloatArray, FloatArray]:
-    """Return optimal sold units and item profits, both S x N, for fixed quantities.
+    """Return optimal sold units and INR profits, both S x N, without modifying scenario inputs.
 
     Recourse may withhold a sale when its scenario price is below salvage, as
     permitted by the sales upper bounds. Zero-margin units are sold on ties.
     """
-    q = np.asarray(quantities, dtype=np.float64)
-    if q.shape != (len(data.item_ids),) or not np.isfinite(q).all() or (q < 0).any():
-        raise ValueError("quantities must be a finite nonnegative N-vector in item row order")
-    sales = np.where(data.margin >= 0, np.minimum(data.demand, q * data.retention), 0.0)
-    profits = data.margin * sales - data.purchase * q
+    sales = scenario_sales(data, quantities)
+    profits = profits_from_sales(data, quantities, sales.copy(order="F"))
     return sales, profits
 
 
@@ -180,7 +219,7 @@ def risk_objective(
     data: PortfolioData, quantities: ArrayLike, risk_aversion: float, alpha: float
 ) -> float:
     """Evaluate mean INR profit minus risk_aversion times empirical loss CVaR."""
-    _, item_profits = scenario_profits(data, quantities)
+    item_profits = scenario_profit_matrix(data, quantities)
     profit = item_profits.sum(axis=1)
     return float(profit.mean()) - risk_aversion * loss_tail(-profit, alpha)[1]
 

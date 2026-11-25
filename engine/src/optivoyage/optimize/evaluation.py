@@ -6,7 +6,13 @@ import numpy as np
 import pandas as pd
 from numpy.typing import ArrayLike
 
-from optivoyage.optimize._portfolio import FloatArray, loss_tail, prepare_data, scenario_profits
+from optivoyage.optimize._portfolio import (
+    FloatArray,
+    loss_tail,
+    prepare_data,
+    profits_from_sales,
+    scenario_sales,
+)
 from optivoyage.scenarios import ScenarioSet
 
 
@@ -45,14 +51,30 @@ def evaluate_portfolio(
     hence sum to its CVaR. Recourse withholds sales priced below salvage.
     """
     data = prepare_data(items, scenarios)
-    sales, profits = scenario_profits(data, quantities)
+    sales = scenario_sales(data, quantities)
     q = np.asarray(quantities, dtype=np.float64)
-    total_profit = profits.sum(axis=1)
-    var, cvar, weights = loss_tail(-total_profit, 0.95)
     sold = sales.mean(axis=0)
     unsold = q - sold
-    unsold_cost = ((q - sales) * (data.purchase + data.salvage)).mean(axis=0)
-    lost = (data.demand - sales).mean(axis=0)
+    # Reduce contiguous columns in the same order as the original Fortran matrices,
+    # without materializing several reporting-size S x N temporary arrays.
+    unsold_cost = np.fromiter(
+        (
+            ((q[i] - sales[:, i]) * (data.purchase[:, i] + data.salvage[i])).mean()
+            for i in range(len(q))
+        ),
+        dtype=np.float64,
+        count=len(q),
+    )
+    lost = np.fromiter(
+        ((data.demand[:, i] - sales[:, i]).mean() for i in range(len(q))),
+        dtype=np.float64,
+        count=len(q),
+    )
+    # All unit-based reductions are complete: reuse the same matrix for INR profits.
+    profits = profits_from_sales(data, q, sales)
+    del sales
+    total_profit = profits.sum(axis=1)
+    var, cvar, weights = loss_tail(-total_profit, 0.95)
     per_item = pd.DataFrame(
         {
             "item_id": data.item_ids,

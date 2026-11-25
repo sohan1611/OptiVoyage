@@ -12,8 +12,12 @@ logger = logging.getLogger(__name__)
 
 
 def release_memory() -> None:
-    """Collect unreachable objects and return free glibc arenas to Linux after computation."""
+    """Release unreachable objects, Arrow's native pool and free glibc arenas after computation."""
     gc.collect()
+    # Parquet reads use Arrow's own allocator, which malloc_trim cannot reclaim.
+    import pyarrow as pa
+
+    pa.default_memory_pool().release_unused()
     if sys.platform == "linux":
         libc = ctypes.CDLL(None)
         trim = getattr(libc, "malloc_trim", None)

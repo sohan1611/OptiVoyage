@@ -18,7 +18,7 @@ from optivoyage.optimize._portfolio import (
     loss_tail,
     prepare_data,
     risk_objective,
-    scenario_profits,
+    scenario_profit_matrix,
     validate_options,
 )
 from optivoyage.optimize.distributions import QuantileDistributions
@@ -134,7 +134,7 @@ def _reference_cut(
     floor: float,
 ) -> _Model:
     """Add the exact expected-loss curve plus one valid weighted CVaR tail."""
-    item_profits = scenario_profits(data, quantities)[1]
+    item_profits = scenario_profit_matrix(data, quantities)
     profits = item_profits.sum(axis=1)
     weights = np.full(len(profits), 1 / len(profits))
     if risk_aversion:
@@ -210,7 +210,9 @@ def _build_model(
     above = margin * remainder
     # For integer x: min(D, lot*x) = lot*x - (lot-r)*(x-k)+ - r*(x-k-1)+.
     # Share each lot hinge across all scenarios, eliminating S*N sales variables.
-    base_loss = data.purchase * lots - margin * sales_lots + np.where(floor == 0, below, 0)
+    base_loss = np.asfortranarray(
+        data.purchase * lots - margin * sales_lots + np.where(floor == 0, below, 0)
+    )
     thresholds = np.concatenate([floor.ravel(), (floor + 1).ravel()])
     coefficients = np.concatenate([below.ravel(), above.ravel()])
     owners, draws = np.tile(cell_items, 2), np.tile(cell_scenarios, 2)

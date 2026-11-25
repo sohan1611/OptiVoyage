@@ -8,7 +8,8 @@ from fastapi import Request
 from optivoyage_api.errors import ProblemError
 from optivoyage_api.schemas.m4 import BacktestReport
 from optivoyage_api.services.backtests import BacktestStore
-from optivoyage_api.services.memory import ComputeGate
+from optivoyage_api.services.jobs import Progress
+from optivoyage_api.services.memory import ComputeGate, release_memory
 from optivoyage_api.settings import Settings
 
 
@@ -17,6 +18,19 @@ def compute(request: Request) -> AbstractContextManager[None]:
     if request.app.state.settings.profile == "free":
         return cast(ComputeGate, request.app.state.compute_gate)
     return nullcontext()
+
+
+def planning_progress(request: Request, progress: Progress) -> Progress:
+    """Release completed phase buffers before scenarios, solving and final evaluation on free hosts."""
+    if request.app.state.settings.profile != "free":
+        return progress
+
+    def report(value: float, message: str) -> None:
+        if value in (0.15, 0.3, 0.75):
+            release_memory()
+        progress(value, message)
+
+    return report
 
 
 def require_paid(request: Request, operation: str, alternative: str) -> None:

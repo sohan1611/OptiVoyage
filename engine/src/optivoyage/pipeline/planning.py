@@ -860,8 +860,10 @@ class PlanningContext:
         )
         inputs = self.scenario_inputs(items)
         progress(0.15, "Generating scenarios")
-        in_sample = inputs.draw(n_scenarios=256, seed=seed)
-        reporting = inputs.draw(n_scenarios=10_000, seed=seed + 1)
+        # Optimization/reporting use calibrated net demand; counterfactual gross units
+        # are needed only for independent cancellation stress simulations.
+        in_sample = replace(inputs.draw(n_scenarios=256, seed=seed), gross_demand=None)
+        reporting = replace(inputs.draw(n_scenarios=10_000, seed=seed + 1), gross_demand=None)
         free_item_ids = tuple(
             screen(
                 score_items(items, distributions=purchase_distributions(items)),

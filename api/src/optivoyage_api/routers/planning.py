@@ -27,7 +27,7 @@ from optivoyage_api.schemas.models import (
     ProductPage,
 )
 from optivoyage_api.services.analytics import parameters, plan_response
-from optivoyage_api.services.free_profile import compute
+from optivoyage_api.services.free_profile import compute, planning_progress
 from optivoyage_api.services.jobs import Commit, JobManager, Progress
 from optivoyage_api.services.plans import PlanCache
 
@@ -139,7 +139,9 @@ def create_plan(
 
         def work(progress: Progress) -> Commit:
             with compute(request):
-                result = context.make_exact_plan(parameters(body), seed=seed, progress=progress)
+                result = context.make_exact_plan(
+                    parameters(body), seed=seed, progress=planning_progress(request, progress)
+                )
             response = plan_response(body, result)
             progress(0.95, "Persisting")
 

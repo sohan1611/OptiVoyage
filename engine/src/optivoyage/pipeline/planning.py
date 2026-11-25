@@ -286,6 +286,15 @@ class PlanningContext:
         items["sales_retention"] = estimate_sales_retention(
             items, profiles, as_of=pd.Timestamp(store.config.as_of)
         )
+        from optivoyage.demand.booking_remaining import apply_booking_remaining
+
+        items = apply_booking_remaining(
+            store,
+            items,
+            decision=week_start(store.config.as_of),
+            seed=store.config.seed,
+            inclusive=False,
+        )
         reasons = tuple(
             reason_codes(
                 p50=row.q50,

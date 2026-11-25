@@ -13,7 +13,7 @@ import numpy as np
 import pandas as pd
 from numpy.typing import NDArray
 
-from optivoyage.backtest.models import BacktestResult, SeasonId, StrategyId
+from optivoyage.backtest.models import BacktestResult, Season, StrategyId
 from optivoyage.data.store import DatasetStore
 
 FloatArray = NDArray[np.float64]
@@ -78,7 +78,7 @@ def realized_outcomes(hidden: DatasetStore, items: pd.DataFrame) -> Realized:
 
 def realized_result(
     strategy: StrategyId,
-    season: SeasonId,
+    season: Season,
     items: pd.DataFrame,
     quantities: NDArray[np.int64],
     realized: Realized,

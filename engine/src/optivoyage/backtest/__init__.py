@@ -12,6 +12,7 @@ from optivoyage.backtest.models import (
     BacktestResult,
     BacktestSummary,
     SeasonId,
+    SeasonSpec,
     StrategyId,
 )
 from optivoyage.backtest.seasons import supported_seasons
@@ -22,6 +23,7 @@ __all__ = [
     "BacktestResult",
     "BacktestSummary",
     "SeasonId",
+    "SeasonSpec",
     "StrategyId",
     "run_backtest",
     "supported_seasons",

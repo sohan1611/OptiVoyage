@@ -13,6 +13,7 @@ from optivoyage.backtest import (
     BacktestReport,
     BacktestRequest,
     SeasonId,
+    SeasonSpec,
     StrategyId,
     run_backtest,
     supported_seasons,
@@ -35,6 +36,59 @@ from optivoyage.twin.simulator import EVENT_WEEKS, TwinOutput
 BUDGET = 50_000_000.0
 CONTRACT = Path(__file__).resolve().parents[3] / "docs" / "api" / "openapi-v1.yaml"
 DEST_SHARE, SUPPLIER_SHARE = 0.25, 0.2
+
+# Fixed-seed, INR (realized profit, spend) in StrategyId order, before custom windows.
+PRESET_OUTCOMES = {
+    "tiny": {
+        "summer_2026": (
+            (-2195596.9181999937, 35010345.27999969),
+            (-3299153.137725115, 38345104.3677525),
+            (1661359.9111077935, 11661797.89557907),
+            (1433560.3024440631, 9126101.126484703),
+            (3547515.928630989, 24030194.896423224),
+        ),
+    },
+    "small": {
+        "summer_2025": (
+            (5001988.645478077, 35641101.416125946),
+            (4536415.5886303075, 30077061.88407064),
+            (7127071.15242739, 49993477.39491929),
+            (7279243.815198727, 49996344.10246372),
+            (12707530.889453754, 49999555.91494033),
+        ),
+        "diwali_2025": (
+            (5981282.008960284, 42792313.66950377),
+            (6198627.187158503, 39479802.01776054),
+            (6807157.85606575, 49998882.86068002),
+            (7356135.434924193, 49997045.94621612),
+            (12116123.03512232, 49999148.58803433),
+        ),
+        "christmas_2025": (
+            (4413824.026423939, 39301021.11482071),
+            (3130562.400853321, 34517660.99113306),
+            (3148740.0752821863, 49999000.859218724),
+            (2321361.9682001993, 49965948.71010279),
+            (12166654.204535745, 49999582.02925494),
+        ),
+        "summer_2026": (
+            (5308269.447930299, 36436034.64042391),
+            (4466042.546186198, 28534454.90276389),
+            (8688431.501500174, 49990924.36005995),
+            (8848816.597765654, 49997562.99689725),
+            (13450693.82759127, 49998517.763062425),
+        ),
+    },
+}
+
+
+def _assert_preset_outcomes(report: BacktestReport, preset: str) -> None:
+    expected = PRESET_OUTCOMES[preset]
+    assert [season.value for season in report.request.seasons] == list(expected)
+    for row in report.results:
+        index = tuple(StrategyId).index(row.strategy)
+        profit, spend = expected[row.season.value][index]
+        assert row.realized_profit == pytest.approx(profit, rel=1e-8, abs=1e-5)
+        assert row.spend == pytest.approx(spend, rel=1e-8, abs=1e-5)
 
 
 @pytest.fixture(scope="module")
@@ -131,6 +185,10 @@ def test_determinism(
     assert run_backtest(store, request_).to_dict() == report.to_dict()
 
 
+def test_tiny_preset_numeric_regression(report: BacktestReport) -> None:
+    _assert_preset_outcomes(report, "tiny")
+
+
 def test_oracle_bounds_every_strategy_and_summary(report: BacktestReport) -> None:
     by_season: dict[SeasonId, dict[StrategyId, float]] = {}
     for row in report.results:
@@ -208,6 +266,44 @@ def test_point_in_time_quantiles_condition_on_pre_decision_bookings(context: Sea
         estimate_remaining(total, profiles, as_of=pd.Timestamp(context.snapshot.config.as_of)),
     )
     np.testing.assert_allclose(context.scenario_inputs().marginals.values, items[QUANTILE_COLUMNS])
+
+
+def test_named_destination_scope_and_region_label_invariance(
+    context: SeasonContext, store: DatasetStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    destination = str(context.items["destination_id"].iloc[0])
+    explicit = SeasonSpec(
+        "destination-peak",
+        context.window.weeks[0].date(),
+        context.window.weeks[-1].date(),
+        (destination,),
+    )
+    window = resolve_seasons(store, (explicit,))[0]
+    scoped = build_point_in_time(store, window, seed=7)
+    expected = context.items.loc[context.items["destination_id"].eq(destination)].reset_index(
+        drop=True
+    )
+    pd.testing.assert_frame_equal(scoped.items, expected)
+    original_table = DatasetStore.table
+
+    def renamed(self: DatasetStore, name: str) -> pd.DataFrame:
+        frame = original_table(self, name)
+        if name == "destinations":
+            frame["region"] = "label-" + frame["region"]
+        elif name == "calendar_events":
+            regional = frame["scope"].eq("region")
+            frame.loc[regional, "scope_value"] = "label-" + frame.loc[regional, "scope_value"]
+        return frame
+
+    monkeypatch.setattr(DatasetStore, "table", renamed)
+    renamed_context = build_point_in_time(store, window, seed=7)
+    pd.testing.assert_frame_equal(
+        renamed_context.items.drop(columns="region"), scoped.items.drop(columns="region")
+    )
+    original = scoped.scenario_inputs().draw(n_scenarios=128, seed=8)
+    relabeled = renamed_context.scenario_inputs().draw(n_scenarios=128, seed=8)
+    for column in ("demand", "price_multiplier", "cost_multiplier"):
+        np.testing.assert_array_equal(getattr(original, column), getattr(relabeled, column))
 
 
 def test_realized_demand_counts_post_decision_arrivals_for_every_strategy(
@@ -320,6 +416,7 @@ def test_small_preset_backtest(tmp_path: Path) -> None:
     )
     started = perf_counter()
     report = run_backtest(store, BacktestRequest(budget=BUDGET, seed=7, seasons=seasons))
+    _assert_preset_outcomes(report, "small")
     seconds = perf_counter() - started
     summary = {row.strategy: row for row in report.summary}
     for row in report.summary:

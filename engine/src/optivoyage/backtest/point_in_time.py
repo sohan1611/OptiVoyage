@@ -6,10 +6,12 @@ from dataclasses import dataclass
 import numpy as np
 import pandas as pd
 
+from optivoyage.backtest.models import SeasonSpec
 from optivoyage.backtest.seasons import SeasonWindow
 from optivoyage.data.store import DatasetStore
 from optivoyage.demand.backtest import _OriginStore
 from optivoyage.demand.baseline import QUANTILE_COLUMNS
+from optivoyage.demand.booking_remaining import apply_booking_remaining
 from optivoyage.demand.lgbm import LightGBMQuantileForecaster
 from optivoyage.demand.remaining import (
     estimate_remaining,
@@ -106,11 +108,15 @@ def build_point_in_time(store: DatasetStore, window: SeasonWindow, *, seed: int)
         & release.ge(window.decision_date)
         & economics["available_units"].gt(0)
     ]
+    if isinstance(window.season, SeasonSpec) and window.season.destination_ids:
+        economics = economics.loc[economics["destination_id"].isin(window.season.destination_ids)]
     items = economics.merge(
         forecast.rename(columns={"stay_week": "travel_week"}),
         on=["product_id", "travel_week"],
         validate="one_to_one",
     )
+    if items.empty:
+        raise ValueError(f"No visible supplier offers with quotes for season {window.season.value}")
     dims = snapshot.table("destinations")[["destination_id", "region", "dest_type", "currency"]]
     items = items.merge(dims, on="destination_id", validate="many_to_one")
     bookings = snapshot.table("bookings")
@@ -126,6 +132,9 @@ def build_point_in_time(store: DatasetStore, window: SeasonWindow, *, seed: int)
     )
     items["sales_retention"] = estimate_sales_retention(
         items, profiles, as_of=pd.Timestamp(snapshot.config.as_of)
+    )
+    items = apply_booking_remaining(
+        prediction_store, items, decision=window.decision_date, seed=seed
     )
     prior = bookings.assign(revenue=bookings["units"] * bookings["avg_price"])
     prior = prior.groupby(KEYS, as_index=False)[["units", "revenue"]].sum()

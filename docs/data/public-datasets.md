@@ -1,0 +1,603 @@
+# Public hotel observations
+
+The `hotels-public` import trains the existing LightGBM quantile forecaster on
+Portuguese hotel reservation observations. Procurement supply is simulated.
+The original dates are preserved. The registered forecast evaluation and all
+five buying strategies run on four eligible historical peak windows in
+2016–2017. Existing simulation presets retain their original six season IDs
+and window definitions.
+
+## Sources, licensing and download receipt
+
+**Hotel Booking Demand:** Nuno Antonio, Ana de Almeida and Luís Nunes,
+“Hotel booking demand datasets”, *Data in Brief* **22** (2019), 41–49,
+[doi:10.1016/j.dib.2018.11.126](https://doi.org/10.1016/j.dib.2018.11.126).
+The dataset is licensed under
+[Creative Commons Attribution 4.0](https://creativecommons.org/licenses/by/4.0/).
+The adaptation consists of filtering, expanding stays into room-nights,
+aggregating weeks, converting EUR to INR, and adding simulated procurement.
+Original observations are credited to the authors; this adaptation does not
+imply their endorsement.
+
+The approved distribution is the
+[TidyTuesday CSV](https://raw.githubusercontent.com/rfordatascience/tidytuesday/master/data/2020/2020-02-11/hotels.csv),
+whose [data dictionary](https://github.com/rfordatascience/tidytuesday/blob/master/data/2020/2020-02-11/readme.md)
+describes the reservation fields. It contains 119,390 reservations for an
+anonymous resort hotel in the Algarve and an anonymous city hotel in Lisbon,
+with arrival dates from 1 July 2015 to 31 August 2017.
+
+| Receipt | Value |
+| --- | --- |
+| Download date | 2026-11-25 |
+| Size | 16,855,599 bytes (16.86 MB, decimal) |
+| SHA-256 | `7c2ae42a7353905ea136e5c2287f17c92c5435826598bfbb8491c6f0c7b1fc06` |
+| Raw path | `artifacts/public-data/raw/hotel-bookings/hotels.csv` |
+| Receipts | `SOURCES.md` and `source.json` beside the CSV |
+
+The downloader only fetches that HTTPS URL, rejects redirects outside its raw
+GitHub host, and bounds the total raw directory to 300,000,000 bytes, including
+space reserved for receipts. Existing downloads are checked against their
+receipt. Raw content is read as data and is never executed.
+
+**US BTS T-100 Domestic Segment (All Carriers): skipped.** The
+[official download page](https://transtats.bts.gov/DL_SelectFields.aspx?gnoyr_VQ=GEE&QO_fu146_anzr=)
+was inspected on 2026-11-25. It presents interactive geography, year, period
+and field selectors, including a prezipped-file checkbox, rather than a direct
+annual data URL. No noninteractive annual download was obtained. The most
+recent complete calendar years would be 2024 and 2025. No alternate host or
+mirror was used; no T-100 bytes, flight adapter, flight import or flight report
+were produced. T-100 is a US federal public-domain source; cite the US
+Department of Transportation, Bureau of Transportation Statistics, TranStats,
+*T-100 Domestic Segment (All Carriers)* if that optional import is added later.
+Any weekly booking allocation and distance-based fares derived from it must
+be labelled partially synthetic; monthly passengers/seats do not provide
+booking dates or fares.
+
+## Observation conversion
+
+`python -m optivoyage.data.public.hotel_bookings` exposes `download` and
+`prepare`. The adapter emits canonical Parquets, `mapping.yaml`,
+`adr-statistics.parquet` and `provenance.json`. The checked-in mapping is
+[mappings/hotel-bookings.yaml](mappings/hotel-bookings.yaml); the contract is
+[dataset-schema.md](dataset-schema.md).
+
+- Destinations retain the location distinction: `algarve` and `lisbon`, country
+  Portugal, beach/city types, approximate regional coordinates and FAO/LIS
+  airport annotations. They do not identify the hotels' exact sites.
+- Products retain **hotel × original reserved room code**, for example
+  `algarve-a` and `lisbon-d`. Hotel/code pairs with fewer than **100 retained
+  reservations** are dropped, without merging. The threshold is applied after
+  invalid-price/zero-night/date filtering. `algarve-b`, `algarve-l` and
+  `lisbon-c` account for 20 dropped records in this run.
+- Each reservation is assumed to represent one room. Expand its recorded
+  weekend plus weekday nights into daily room-nights, assigning each night to
+  its own Monday stay week. A Sunday-to-Tuesday stay therefore contributes to
+  two different stay weeks. Guest counts are not multiplied into room units.
+- Infer the booking day as arrival date minus `lead_time` days. Aggregate
+  gross room-nights, including canceled reservations, by product, booking
+  Monday and stay Monday. Preserve the room-night-weighted observed ADR as
+  `avg_price`; counts are int64 and money is float64.
+- Cancellations are separate positive room-night counts for `is_canceled=1`,
+  dated by `reservation_status_date`. A cancellation applies to each reserved
+  stay night's week. Status changes after the observation cutoff are not
+  visible. Cancellations before booking exclude that reservation; cancellation
+  events after their stay week cannot fit the contract and are omitted and
+  counted, never moved to an earlier week. The latter count is zero here.
+- `rate_quotes` contains the same actual weighted ADR at each product ×
+  booking week × stay week, dated to the inferred booking week. This is a
+  **transaction-derived rate proxy**, not an independent market quote feed.
+  Full-stay-week mean, median, minimum and maximum ADR statistics are saved
+  separately and never backdated into earlier quote snapshots.
+- Every monetary field is INR, using the fixed assumption **1 EUR = ₹90**;
+  the contract's `currency=EUR` denotes exposure and does not convert amounts.
+  No historical FX series, price noise, missing-price fills or synthetic
+  reservation demand is introduced. Nonfinite, zero and negative ADR records
+  are excluded, so the positive-price subset is the modeled population.
+
+The clock is `history_start=2015-07-06`, `as_of=2017-08-27` (Sunday),
+`horizon_end=2017-09-04`. The initial partial arrival week is excluded. The
+engine treats the containing as-of Monday as a completed training week, so
+using Sunday 27 August includes the last complete arrival week, starting
+21 August, and keeps the incomplete 28 August week out of training/evaluation.
+Only bookings/status events on or before the explicit cutoff are observed.
+Previously booked future nights remain available through the horizon, but
+arrivals after 31 August are absent and future occupancy is incomplete.
+Nights outside the declared interval are excluded. The static mapping allows
+120 lead weeks; the generated mapping records the observed maximum of 105,
+which accommodates unusually early real reservations without clipping them.
+
+## Simulated supply and compatibility metadata
+
+Every assumption below is recorded with its value/formula in the canonical
+`provenance.json`. The evaluation command verifies canonical table hashes
+against the import manifest, copies this metadata to the imported dataset's
+`public-provenance.json`, and embeds it in the final report. The existing
+import manifest independently retains canonical source hashes, mapping,
+clock and row counts. Its format is unchanged.
+
+**Region placeholder:** `middle_east` is the schema-required shared region label for Portugal; renaming that label preserves results, while changing group membership can affect scenario correlation/CVaR and risk-aware allocations (each reported peak contains just one destination).
+
+| Table / columns | Assumption or derivation |
+| --- | --- |
+| `destinations.region` | `middle_east`, a required schema compatibility placeholder: there is no Europe enum. **Portugal is not in the Middle East.** Region analyses using this value are not geographic evidence. |
+| `destinations.seasonality_profile` | `europe_summer`, supported static metadata; learned seasonality uses observations. |
+| `destinations.demand_index`, `price_level`, `growth_rate`, `is_international`, `currency` | `1`, `1`, `0`, `true`, `EUR`; annotations, not measured demand drivers. IDs/names/types/coordinates/airports are location annotations. |
+| All `suppliers` columns | One synthetic supplier per hotel; location-derived ID and name, `kind=hotel_group`, `release_days=14`, `refund_share=0.50`, `payment_terms=prepaid`, `currency=EUR`. No real supplier identity or contract terms are available. |
+| `products.product_id`, `name`, `kind`, `destination_id`, `supplier_id` | Slugs and labels from hotel/reserved code; `kind=hotel_room`; references to the annotated location and synthetic supplier. |
+| `products.star_band`, `room_type`, `origin` | `4`, `standard`, null. Required compatibility values: stars and room quality are unknown. Original room codes remain in product IDs/names; no code is interpreted as a quality rank. |
+| `products.capacity` | `ceil(1.20 × maximum observed gross room-nights in a stay week)` per product, using the retained sample; a capacity proxy, not actual room stock. |
+| `products.base_rate`, `lot_size`, `min_units` | Room-night-weighted observed ADR × 90; `1`; `0`. Base-rate metadata is derived from the full retained sample. |
+| `allotment_offers.product_id`, `travel_week`, `offer_week`, `offer_id` | Synthetic candidate snapshots for observed product/stay pairs at leads `20,18,16,14,12,10,8,6,4,2` weeks, matching the Market Twin default timing. IDs combine product/travel/offer dates. |
+| `allotment_offers.unit_cost` | Latest observed ADR for the same product/stay at or before the offer snapshot × `0.75`, a fixed 25% wholesale margin. No future ADR is used to set an earlier offer's cost. |
+| `allotment_offers.available_units` | `max(1, floor(product.capacity × 0.30))`, a deterministic 30% offer share; snapshots are alternative capacities, not additive inventory. |
+| `allotment_offers.block_size`, `min_units`, `release_days`, `refund_share` | `1`, `0`, `14`, `0.50`. Availability and release/refund terms are all simulated. |
+
+There is no simulated offer probability, price variation or random selection.
+Seed 7 is explicit and passed through the importer/model pipeline. Offer
+snapshots without a visible positive real price are omitted (2,333 here).
+Searches, calendar events, trends and FX are typed empty tables with importer
+warnings. No hidden simulation tables are created.
+
+## Re-run from the repository root
+
+Use the signed project interpreter. These commands create new generated files
+only under the approved artifact directories. `prepare` refuses an existing
+output directory; for an independent repeat, choose a fresh output/root and
+use its generated mapping. Identical named imports reuse existing content;
+changed content requires a new name or root.
+
+```powershell
+.venv\Scripts\python.exe -m optivoyage.data.public.hotel_bookings download --downloaded-on 2026-11-25
+.venv\Scripts\python.exe -m optivoyage.data.public.hotel_bookings prepare
+.venv\Scripts\python.exe -m optivoyage data validate --mapping docs/data/mappings/hotel-bookings.yaml
+.venv\Scripts\python.exe -m optivoyage data import --mapping docs/data/mappings/hotel-bookings.yaml --name hotels-public --root artifacts/public-data/seasonal
+.venv\Scripts\python.exe -m optivoyage data list --root artifacts/public-data/seasonal
+.venv\Scripts\python.exe -m optivoyage bootstrap --dataset hotels-public --root artifacts/public-data/seasonal
+.venv\Scripts\python.exe -m optivoyage.data.public.evaluate --root artifacts/public-data/seasonal
+```
+
+The evaluation module reads the registered model's existing six-origin report
+and calls the existing seasonal comparison for every supported season. It
+writes `artifacts/reports/public-hotels.json`, including each realized result's
+`share_of_oracle` (a fraction; multiply by 100 for percent). When no completed
+season qualifies it records `status=unavailable` with an explicit history or
+coverage reason. A zero-profit oracle has an undefined per-season share,
+recorded as null rather than a fabricated percentage.
+
+The standalone strategy CLI supports imported datasets and repeatable explicit
+windows; ISO start/end dates are inclusive **Monday travel-week labels**.
+Without `--season`, imports use the calendar/peak discovery rule below;
+presets use exactly their existing identifiers, dates and decision clocks.
+
+```powershell
+.venv\Scripts\python.exe -m optivoyage backtest strategies --dataset hotels-public --root artifacts/public-data/seasonal --budget 48971157.53
+.venv\Scripts\python.exe -m optivoyage backtest strategies --dataset hotels-public --root artifacts/public-data/seasonal --budget 48971157.53 --season summer-2016:2016-08-22:2016-09-12 --season summer-2017:2017-07-31:2017-08-21
+```
+
+An explicit window covers the full catalog. Auto-discovered destination peaks
+restrict candidates to that destination. Both routes refit from strictly
+pre-decision observations and use the same five strategies, budget, lot bounds,
+availability and concentration caps. Optional `--output PATH` saves the raw
+standalone strategy report; the public evaluation command adds the accepted
+forecast/provenance and per-season oracle shares.
+
+For a fresh run on a machine where Prophet/Stan cannot execute, the portable
+training command is below. Run it after import and before bootstrap; bootstrap
+then reuses the registered LightGBM model. `--train` trains only when there is
+no usable registered model. Fourier and Prophet results can differ, so the
+report and model manifest identify the actual run.
+
+```powershell
+.venv\Scripts\python.exe -m optivoyage.data.public.evaluate --root artifacts/public-data/seasonal --train
+.venv\Scripts\python.exe -m optivoyage bootstrap --dataset hotels-public --root artifacts/public-data/seasonal
+```
+
+To repeat the same conversion without overwriting existing generated files:
+
+```powershell
+.venv\Scripts\python.exe -m optivoyage.data.public.hotel_bookings prepare --output artifacts/public-data/canonical/hotels-repeat
+.venv\Scripts\python.exe -m optivoyage data validate --mapping artifacts/public-data/canonical/hotels-repeat/mapping.yaml
+.venv\Scripts\python.exe -m optivoyage data import --mapping artifacts/public-data/canonical/hotels-repeat/mapping.yaml --name hotels-public --root artifacts/public-data/repeat
+.venv\Scripts\python.exe -m optivoyage bootstrap --dataset hotels-public --root artifacts/public-data/repeat
+.venv\Scripts\python.exe -m optivoyage.data.public.evaluate --root artifacts/public-data/repeat --canonical artifacts/public-data/canonical/hotels-repeat --output artifacts/reports/public-hotels-repeat.json
+```
+
+The static mapping intentionally uses a conservative 120-week lead limit;
+the generated mapping uses the exact maximum, so the two mapping fingerprints
+can differ although the canonical table bytes and modeled observations agree.
+
+## Measured run: 2026-11-25
+
+The current dataset is
+`artifacts/public-data/seasonal/datasets/hotels-public`, content hash
+`2cf205f96929c431ed567ec5d68725d0e0f3405dcaedcdf944e82fbb65f554a6`.
+The model is `b3f50470d109`, using LightGBM 4.7 and the actual Prophet
+seasonality backend for both destinations. Bootstrap completed with 24
+planning candidates. No compiled-package block prevented training.
+
+| Imported table / measure | Count |
+| --- | ---: |
+| Raw reservations | 119,390 |
+| Retained reservations before stay-interval clipping | 117,380 |
+| Gross room-nights | 404,999 |
+| Recorded canceled room-nights through cutoff | 153,393 |
+| Destinations / synthetic suppliers / products | 2 / 2 / 13 |
+| Weekly booking rows | 23,443 |
+| Weekly cancellation rows | 12,636 |
+| Transaction-derived quote rows | 23,443 |
+| Simulated offer rows | 12,057 |
+| Searches / events / trends / FX rows | 0 / 0 / 0 / 0 |
+
+Exclusions are sequential, so they do not double-count records: 1,960
+nonpositive/missing ADR records, 30 bookings made after the cutoff, and 20
+rare-room records. Zero-night, missing-room and cancellation-before-booking
+filters remove zero additional records in that order. Another 935 room-nights
+are outside the stay interval; reservations can straddle that boundary.
+
+Six eight-week-spaced forecast origins are 2016-10-17, 2016-12-12,
+2017-02-06, 2017-04-03, 2017-05-29 and 2017-07-24, for decision leads
+4/8/12 weeks. The pooled evaluation contains 1,716 product/stay/lead/origin
+rows, with repeated items across folds as defined by the existing evaluator.
+
+| Forecaster | WAPE | P10–P90 coverage | Evaluation rows |
+| --- | ---: | ---: | ---: |
+| LightGBM quantiles + conformal calibration | 15.92% | 79.84% | 1,716 |
+| Seasonal naive | 61.68% | 86.19% | 1,716 |
+| Eight-week moving average | 34.67% | 84.50% | 1,716 |
+
+These ratios score the engine's observable reconstructed **gross** completed
+room-night target. They are not demand or profit measurements against hidden
+unconstrained truth. Search exposure is absent and the synthetic capacity
+exceeds observed peaks, so the reconstruction generally retains observed
+accepted demand. Ground-truth metrics remain null in the JSON report.
+
+The dataset-scaled budget is **₹48,971,157.53 per strategy/season**, calculated
+as `0.50 × 4 × 0.75 × median completed-week gross observed revenue`: half
+of four median weeks' gross demand at the assumed wholesale cost ratio.
+The scale uses the full retained sample and is a scenario assumption.
+
+Imported datasets use dated/scoped `calendar_events` when present. Otherwise,
+for each destination and year, enumerate contiguous **four-week** windows and
+choose the largest gross booking-unit total in the corresponding window
+**52 weeks earlier**; ties choose the earliest date. Prior-year demand is
+already completed before the eight-week buying decision. No target-year demand
+magnitude chooses the window. Coverage filters require an observed row for
+each destination/week in both windows, a full prior year within declared
+history, at least 26 history weeks before the decision, and all travel outcomes
+completed by the source cutoff. These coverage checks use the final source's
+availability and therefore still condition the benchmark's sample selection.
+
+Calendar/explicit windows obey the same date/history gates; event dates are
+normalized to their containing Mondays and event destination/region scopes
+restrict candidates. The hotel import has no calendar events, so the fallback
+selects the following four seasons. Travel bounds below are Monday labels;
+the last stay week includes the following Sunday.
+
+| Season | Travel Mondays (inclusive) | Decision Monday | Destination |
+| --- | --- | --- | --- |
+| `peak-algarve-2016` | 2016-08-22 – 2016-09-12 | 2016-06-27 | Algarve |
+| `peak-lisbon-2016` | 2016-09-12 – 2016-10-03 | 2016-07-18 | Lisbon |
+| `peak-lisbon-2017` | 2017-06-12 – 2017-07-03 | 2017-04-17 | Lisbon |
+| `peak-algarve-2017` | 2017-07-31 – 2017-08-21 | 2017-06-05 | Algarve |
+
+Every strategy receives the same ₹48,971,157.53 budget per window, a 25%
+destination spend cap and a 20% supplier cap. Each scoped window contains one
+hotel and synthetic supplier, making the effective supplier ceiling
+₹9,794,231.51; unused budget is permitted. Fits use Fourier seasonality, one
+CPU thread, seed 7 and strictly pre-decision observations. OptiVoyage uses
+256 optimization scenarios and the existing 0.5 risk aversion; independent
+10,000-scenario draws estimate reported loss CVaR. Realized profit uses actual
+post-decision accepted bookings minus recorded cancellations, clipped at zero,
+actual room-night ADR, and the existing simulated refund/resale salvage rules.
+
+The following two tables retain the original decision-chain benchmark, before
+the net-arrival correction described below. The current JSON preserves these
+results under `strategy_backtest_before`; `strategy_backtest` contains the
+corrected run.
+
+| Season | Strategy | Original realized profit (INR) | % of season oracle |
+| --- | --- | ---: | ---: |
+| Algarve 2016 | `naive_last_year` | 1,170,001.95 | 34.05% |
+| Algarve 2016 | `proportional` | 992,950.84 | 28.90% |
+| Algarve 2016 | `newsvendor_greedy` | 1,032,648.50 | 30.06% |
+| Algarve 2016 | `optivoyage` | 1,314,513.48 | 38.26% |
+| Algarve 2016 | `oracle` | 3,435,639.03 | 100.00% |
+| Lisbon 2016 | `naive_last_year` | 4,328,834.87 | 72.42% |
+| Lisbon 2016 | `proportional` | 4,128,746.57 | 69.07% |
+| Lisbon 2016 | `newsvendor_greedy` | 2,012,650.61 | 33.67% |
+| Lisbon 2016 | `optivoyage` | 3,081,782.65 | 51.56% |
+| Lisbon 2016 | `oracle` | 5,977,247.95 | 100.00% |
+| Lisbon 2017 | `naive_last_year` | 1,177,316.58 | 37.23% |
+| Lisbon 2017 | `proportional` | 1,160,441.56 | 36.70% |
+| Lisbon 2017 | `newsvendor_greedy` | -1,152,207.17 | -36.43% |
+| Lisbon 2017 | `optivoyage` | -538,531.83 | -17.03% |
+| Lisbon 2017 | `oracle` | 3,162,365.19 | 100.00% |
+| Algarve 2017 | `naive_last_year` | 1,849,666.85 | 57.50% |
+| Algarve 2017 | `proportional` | 1,994,685.82 | 62.01% |
+| Algarve 2017 | `newsvendor_greedy` | 646,665.48 | 20.10% |
+| Algarve 2017 | `optivoyage` | 793,776.80 | 24.68% |
+| Algarve 2017 | `oracle` | 3,216,804.94 | 100.00% |
+
+| Strategy | Total realized profit (INR) | % of total oracle |
+| --- | ---: | ---: |
+| `naive_last_year` | 8,525,820.25 | 53.99% |
+| `proportional` | 8,276,824.79 | 52.41% |
+| `newsvendor_greedy` | 2,539,757.42 | 16.08% |
+| `optivoyage` | 4,651,541.09 | 29.45% |
+| `oracle` | 15,792,057.11 | 100.00% |
+
+Historical buying outperforms the forecast-based strategies in the original
+run. Better gross-demand WAPE does not establish better remaining-inventory
+profit: cancellations, price assumptions and simulated supply/salvage also
+affect the decision. The original negative Lisbon 2017 profits are preserved
+alongside the corrected positive results. All spend/ROI/sell-through/unsold/
+lost-sales/CVaR fields remain in JSON.
+
+Earlier generated exploratory output under `artifacts/public-data/datasets/`
+and `canonical/hotels/` uses an incomplete final observation week and is
+superseded. The earlier `complete-weeks` import became inaccessible in a later
+filesystem session. Re-importing the same canonical bytes under `seasonal`
+preserved the content hash, model version and forecast metrics exactly. The
+report and commands above select `seasonal` and `hotels-complete` explicitly.
+
+## Decision-chain diagnosis and correction
+
+The 15.92% WAPE is a **gross completed-demand** forecast score on six different
+rolling origins. It does not score the net demand still arriving after an
+eight-week buying decision, nor the earliest summer 2016 buying origin. The
+original pickup adapter calibrated ratios against seasonal/trailing gross
+proxies and then applied those ratios to LightGBM forecasts. Those bases have
+different errors; the resulting remaining-demand estimates were badly biased
+on this transaction-only source, particularly on individual reserved codes.
+
+The diagnosis saves **every product/travel-week/strategy row**, including all
+seven point-in-time quantiles, net on-books, actual subsequent gross/net units,
+actual ADR, assumed price, cost, retention, offered inventory, quantities,
+over-/under-buying, sales contribution and unsold loss:
+
+- `artifacts/reports/public-hotels-decision-before.json` and `.parquet` retain
+  the original implementation's audit, captured before changing decisions.
+- `artifacts/reports/public-hotels-decision-after.json` and `.parquet` retain
+  the corrected audit. These contain the same source hash and buying windows.
+- `artifacts/reports/public-hotels-capacity-ablation.json` isolates removal of
+  the extra booking-survival capacity haircut, keeping old forecasts/prices.
+
+The post-decision net target is the existing benchmark definition: accepted
+arrivals at/after the decision minus cancellation events in that window,
+clipped at zero **per product/week**. Cancellations can belong to older
+reservations, so net/gross below is not a newly acquired cohort's survival
+probability. Aggregated canonical tables do not preserve reservation links.
+
+| Season | Actual net / subsequent gross units | Remaining median: before → after | Remaining WAPE: before → after | P10–P90 coverage: before → after |
+| --- | ---: | ---: | ---: | ---: |
+| Algarve 2016 | 760 / 1,651 | 2,824 → 474 | 279.85% → 66.44% | 70.37% → 88.89% |
+| Lisbon 2016 | 1,657 / 3,819 | 2,913 → 749 | 109.05% → 65.13% | 75.00% → 85.00% |
+| Lisbon 2017 | 865 / 2,656 | 4,404 → 549 | 410.29% → 40.35% | 47.83% → 86.96% |
+| Algarve 2017 | 860 / 2,194 | 2,337 → 610 | 176.15% → 41.86% | 67.86% → 75.00% |
+
+For example, original Algarve 2016 room D had a remaining median of 1,127
+against 107 realized net units, while room A had 334 realized units but only
+218 purchased. Lisbon 2017 room E had a median of 546 against 29 realized,
+and 138 of its 167 purchased units went unsold. Algarve 2017 room C had a
+median of 435 against just 2 realized units, leaving 43 of 45 purchases unsold.
+The error changes the allocation mix, rather than merely scaling total spend.
+
+Realized profit decomposes exactly into
+`sold × (actual ADR − buy cost) − unsold × (buy cost − salvage)`.
+The original OptiVoyage-minus-last-year gaps below separate those two terms;
+money is INR lakh and positive values favor OptiVoyage.
+
+| Season | Sold-unit contribution gap | Unsold-loss saving | Total profit gap |
+| --- | ---: | ---: | ---: |
+| Algarve 2016 | +0.43 | +1.01 | +1.45 |
+| Lisbon 2016 | −9.46 | −3.01 | −12.47 |
+| Lisbon 2017 | −9.12 | −8.04 | −17.16 |
+| Algarve 2017 | −5.22 | −5.34 | −10.56 |
+
+Prices are a secondary error. On the original OptiVoyage portfolio's sold
+units, assumed prices exceeded actual ADR by 8.1% in Algarve 2016 and 18.5%
+in Algarve 2017, were 2.0% below actual ADR in Lisbon 2016, and 2.2% above in
+Lisbon 2017. Purchase-weighted buy cost versus sales-weighted actual ADR was
+₹11,620/₹16,486, ₹7,671/₹11,438, ₹9,761/₹12,538 and ₹13,678/₹19,029
+respectively. Weights differ because unsold purchases have no realized sale.
+No purchased positive-demand row had cost above realized price in the first
+three windows; 32 purchased units did in Algarve 2017. Costs therefore do not
+explain the broad losses by themselves: profitable oracle portfolios exist in
+all four windows under the identical simulated offers and constraints.
+
+The nominal ₹489.71 lakh budget has an effective **₹97.94 lakh** supplier cap
+in each single-destination window. Original OptiVoyage spent ₹97.66–97.90
+lakh, nearly exhausting that effective limit. Neither the 25% synthetic
+margin, 120% peak-capacity proxy, 30% allotment share, offer timing, selling
+markup, salvage rules nor risk aversion was changed to improve the results.
+This keeps before/after comparisons on exactly the same inventory and prices.
+
+### General engine changes
+
+Reservation-only datasets now train seven LightGBM/conformal quantiles
+**directly on post-decision net arrivals**, using the planner's realized unit
+definition. They use completed pre-decision cohorts, an earlier validation
+split and the last eight completed weeks for uncertainty calibration. Product
+identity distinguishes anonymous reserved codes without inventing quality.
+No current-season realized demand or price enters fitting or selection.
+
+Historical predictors exclude their decision week's transactions when the
+buying decision is at the start of that week. This avoids training with part
+of the very pickup being predicted. Live weekly planning instead treats its
+as-of bucket as observed and predicts strictly subsequent arrivals. Tests
+cover both cutoff conventions, cancellations of older reservations and
+perturbation of all post-decision outcomes.
+
+To check tree extrapolation, a second candidate scales labels by visible net
+on-books plus the trailing eight-week gross mean (floored at one unit). A
+strictly earlier origin scores raw/scaled candidates on eight completed weeks
+using count-unit pinball loss; then the selected specification is refitted.
+That validation selects **raw counts in all four hotel windows**. Scale/model
+selection never sees the current windows' profits, so the scaled candidate
+was not forced into use to improve this benchmark.
+
+Net arrivals already deduct cancellations. Reservation-only planning now
+limits sales by the physical units purchased, without additionally shrinking
+that reusable inventory by a market-cohort survival estimate. The original
+mean retention haircuts were 0.817, 0.694, 0.690 and 0.816, but the evaluator
+scores `min(net arrivals, purchased units)`. Removing only this mismatch with
+the old forecasts increases total profit merely from ₹46.52 to ₹46.97 lakh
+and still loses ₹3.24 lakh in Lisbon 2017. It is not the main explanation;
+the forecast target mismatch dominates. Actual blocked/unrecoverable inventory
+would need explicit operational evidence before adding a second capacity loss.
+
+Search-supported datasets retain their existing censoring-aware pickup and
+cohort-retention path. This is a data-availability rule, independent of dataset
+names, geography or evaluation seasons. Consequently the existing preset
+decisions can be checked against the same fixed numeric regressions.
+
+### Before/after outcomes
+
+Money is INR lakh. Last-year, proportional and oracle results are unchanged.
+
+| Season | Last-year profit | Greedy before → after | OptiVoyage before → after | OptiVoyage after / oracle |
+| --- | ---: | ---: | ---: | ---: |
+| Algarve 2016 | 11.70 | 10.33 → 13.35 | 13.15 → 9.52 | 27.72% |
+| Lisbon 2016 | 43.29 | 20.13 → 32.22 | 30.82 → 16.96 | 28.38% |
+| Lisbon 2017 | 11.77 | −11.52 → 13.91 | −5.39 → 4.09 | 12.94% |
+| Algarve 2017 | 18.50 | 6.47 → 23.12 | 7.94 → 21.20 | 65.89% |
+| **Total** | **85.26** | **25.40 → 82.60** | **46.52 → 51.78** | **32.79%** |
+
+| Season | OptiVoyage units bought: before → after | Unsold: before → after | New sold / unfilled net units | New spend (INR lakh) |
+| --- | ---: | ---: | ---: | ---: |
+| Algarve 2016 | 842 → 326 | 328 → 89 | 237 / 523 | 39.98 |
+| Lisbon 2016 | 1,276 → 505 | 294 → 40 | 465 / 1,192 | 39.65 |
+| Lisbon 2017 | 1,003 → 144 | 518 → 8 | 136 / 729 | 15.29 |
+| Algarve 2017 | 714 → 646 | 356 → 170 | 476 / 384 | 90.16 |
+
+Unfilled units above count every candidate row, including products with zero
+purchases; the API-compatible `lost_sales_units` field counts stocked rows
+only. Across all seasons, purchases fall from 3,835 to 1,621 and unsold units
+from 1,496 to 307. The remaining gap is predominantly conservative buying and
+foregone sales, with much of the effective budget left unused.
+
+The corrected model also assigns substantially more downside to the historical
+portfolio than to the risk-aware portfolio. These are **forecast-model loss
+CVaR estimates**, not observed tail-risk measurements from four seasons; a
+negative loss CVaR means even the sampled worst tail is profitable.
+
+| Season | Last-year modeled loss CVaR (INR lakh) | OptiVoyage modeled loss CVaR (INR lakh) |
+| --- | ---: | ---: |
+| Algarve 2016 | 25.79 | 3.91 |
+| Lisbon 2016 | 25.66 | 5.62 |
+| Lisbon 2017 | 35.38 | 2.58 |
+| Algarve 2017 | 6.48 | −2.30 |
+
+This explains the optimizer's abstention under the unchanged risk penalty,
+but does not establish that these downside estimates are calibrated. A
+profit-only comparison and an unvalidated modeled-risk comparison cannot
+substitute for more paired, out-of-sample decision outcomes.
+
+**The full acceptance target is not met.** Every corrected season is positive,
+but mean OptiVoyage profit is ₹12.94 lakh versus last-year's ₹21.31 lakh.
+The corrected greedy policy is much closer at ₹20.65 lakh, but this does not
+justify dropping the specified risk penalty or relabelling the benchmark as
+OptiVoyage. Net-arrival histories are short and noisy, paired net-demand tail
+dependencies are not calibrated, and price/salvage/cost exposure still uses
+assumptions. Credible further improvement needs more comparable completed
+cohorts, paired out-of-sample net-demand residuals, reservation-linked
+cancellations, independent price observations and real supplier/release/refund
+terms. These results do not prove the target impossible; they show it was
+not achieved under the stated unchanged assumptions. No risk or supply
+parameters were optimized against these four realized seasons.
+
+| Preset / season | OptiVoyage before (INR lakh) | After (INR lakh) |
+| --- | ---: | ---: |
+| tiny / summer 2026 | 14.34 | 14.34 |
+| small / summer 2025 | 72.79 | 72.79 |
+| small / Diwali 2025 | 73.56 | 73.56 |
+| small / Christmas 2025 | 23.21 | 23.21 |
+| small / summer 2026 | 88.49 | 88.49 |
+
+The numeric regressions compare both spend and profit for **all five
+strategies**, not just these rounded OptiVoyage values.
+
+Re-run the current diagnosis and corrected report with:
+
+```powershell
+.venv\Scripts\python.exe -m optivoyage.data.public.diagnose --output artifacts/reports/public-hotels-decision-after.json
+.venv\Scripts\python.exe -m optivoyage.data.public.evaluate --root artifacts/public-data/seasonal
+.venv\Scripts\python.exe -m ruff check engine
+.venv\Scripts\python.exe -m ruff format --check engine
+.venv\Scripts\python.exe -m pytest -q -m "not slow" engine/tests
+.venv\Scripts\python.exe -m pytest -q -m slow engine/tests/backtest
+```
+
+The original audit is historical evidence and should not be overwritten by a
+run of the corrected implementation. Repeated public report runs retain the
+original `strategy_backtest_before` section when the source hash is unchanged.
+
+## Limitations and verification
+
+Portugal's two properties do not establish transfer performance for India,
+other hotels or flights. There are only about two years of seasonal history;
+Prophet warns that some fold fits have fewer than 730 days. Reservation ADR
+and room codes are final extracts, so booking-time price/code availability
+is an assumption if later amendments occurred. Synthetic supplier terms,
+room quality and region labels cannot support real procurement claims.
+
+The rare-product selection, peak capacity and base-rate metadata use the full
+retained sample, including observations after early fold decisions. Although
+offer costs and event features use visible timestamps, this retrospective
+catalog construction can leak scale/selection into rolling results. Treat
+the results as an adapter demonstration, not a fully prospective benchmark.
+
+Accepted reservations are censored by unknown hotel availability: rejected
+or lost demand is absent. Dropping invalid/zero ADR excludes some otherwise
+real demand. Missing search logs and inferred capacity cannot identify true
+sell-outs. Missing future arrivals, last-status snapshots and absent events
+or FX impose additional limits. Live market simulation needs hidden synthetic
+tables and is unavailable for this import.
+
+Offline tests use tiny reservation-shaped samples, exercise week-crossing
+room-nights, weighted money conservation, cancellation timestamps, rarity,
+cutoffs, visible-price supply, deterministic Parquet output, download budgets
+and source receipts, plus the real validate/import path. No network is used
+in tests.
+
+```powershell
+.venv\Scripts\python.exe -m ruff check engine/src/optivoyage/data/public engine/tests/data/public
+.venv\Scripts\python.exe -m ruff format --check engine/src/optivoyage/data/public engine/tests/data/public
+.venv\Scripts\python.exe -m mypy --no-incremental engine/src/optivoyage/data/public
+.venv\Scripts\python.exe -m pytest -q engine/tests/data/public
+.venv\Scripts\python.exe -m pytest -q -m "not slow" engine/tests/data
+.venv\Scripts\python.exe -m pytest -q -m "not slow" engine/tests/backtest engine/tests/data
+.venv\Scripts\python.exe -m pytest -q -m slow engine/tests/backtest
+```
+
+If the shared pytest temporary directory is inaccessible, use a fresh
+`--basetemp "$env:TEMP\ov-public-<unique-suffix>"` outside the repository.
+Never reuse a directory holding other files: pytest clears its explicit
+temporary root.
+
+## Measured run: 2026-11-26 (risk levels and holiday calendars)
+
+Same four seasons (windows replayed with `--season NAME:START:END:DESTINATION`), budget ₹4.90 Cr per season, seed 7, decision 8 weeks before travel. Profit in ₹ lakh; CVaR 95 is the plan's own modeled tail loss (positive = loss).
+
+| Strategy | Algarve 2016 | Lisbon 2016 | Lisbon 2017 | Algarve 2017 | Total | Unsold | Lost sales | Mean CVaR 95 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Last year | 11.70 | 43.29 | 11.77 | 18.50 | 85.26 | 968 | 1,077 | 23.33 |
+| Proportional | 9.93 | 41.29 | 11.60 | 19.95 | 82.77 | 1,113 | 1,075 | 23.63 |
+| Newsvendor greedy | 13.35 | 32.22 | 13.91 | 23.12 | 82.60 | 565 | 1,797 | 12.55 |
+| **OptiVoyage, risk 0** | **14.10** | 31.26 | **14.90** | **23.23** | 83.49 | 534 | 1,801 | **12.32** |
+| OptiVoyage, risk 0.25 | 12.74 | 23.57 | 7.48 | 23.37 | 67.16 | 350 | 2,297 | 6.16 |
+| OptiVoyage, risk 0.5 | 9.52 | 16.96 | 4.09 | 21.20 | 51.77 | 307 | 2,725 | 2.45 |
+| Oracle | 34.36 | 59.77 | 31.62 | 32.17 | 157.92 | 0 | 57 | 0.00 |
+
+Conclusion: at risk aversion 0, OptiVoyage earns within 2% of "buy last year's volume" in total, beats it in three of four seasons, and carries about half its modeled tail loss (₹12.3 vs ₹23.3 lakh). Raising risk aversion buys less, cutting unsold rooms and tail loss further at a clear profit cost. For stable hotel demand, risk 0 to 0.25 is the sensible range; the frontier screen lets the buyer choose.
+
+### Round 2: holiday calendars (rolled back)
+
+`python -m optivoyage.data.public.hotel_bookings prepare --with-calendar` adds Portuguese national holidays, Lisbon (district 11) and Faro (district 08) municipal holidays, and Monday/Friday long weekends as `calendar_events` (dates from python-holidays 0.109). India festivals for 2015–2027 (Diwali, Holi, Dussehra, Eid al-Fitr, Christmas and national days) are in `engine/src/optivoyage/data/public/calendars/india_festivals.csv` for India datasets; Diwali and Holi dates were checked against the published dates.
+
+| Run | Gross WAPE | Lead 4 / 8 / 12 WAPE | P10–P90 coverage | OptiVoyage total profit, risk 0 |
+|---|---:|---:|---:|---:|
+| Without calendar | 17.20% | 14.4 / 17.1 / 18.3% | 80.7% | 83.49 L |
+| With calendar | 18.84% | 16.8 / 18.4 / 19.9% | 80.6% | 83.68 L |
+
+Holidays made forecasts worse at every lead and left profit flat (within noise), so the calendar stays opt-in and off by default for this dataset. Likely reason: two years of history give each holiday one or two training examples, and these hotels' demand is driven more by season than by single holidays. Re-test when longer histories or India data arrive.

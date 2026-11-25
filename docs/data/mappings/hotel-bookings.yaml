@@ -1,0 +1,24 @@
+# Canonical room-night observations emitted by python -m optivoyage.data.public.hotel_bookings.
+# Monetary columns have already been converted from observed EUR ADR at 90 INR/EUR.
+# All supply terms are simulated; see ../public-datasets.md and the generated provenance.json.
+version: 1
+history_start: 2015-07-06
+as_of: 2017-08-27
+horizon_end: 2017-09-04
+seed: 7
+max_lead_weeks: 120
+tables:
+  destinations:
+    source: ../../../artifacts/public-data/canonical/hotels-complete/destinations.parquet
+  suppliers:
+    source: ../../../artifacts/public-data/canonical/hotels-complete/suppliers.parquet
+  products:
+    source: ../../../artifacts/public-data/canonical/hotels-complete/products.parquet
+  allotment_offers:
+    source: ../../../artifacts/public-data/canonical/hotels-complete/allotment_offers.parquet
+  bookings:
+    source: ../../../artifacts/public-data/canonical/hotels-complete/bookings.parquet
+  cancellations:
+    source: ../../../artifacts/public-data/canonical/hotels-complete/cancellations.parquet
+  rate_quotes:
+    source: ../../../artifacts/public-data/canonical/hotels-complete/rate_quotes.parquet

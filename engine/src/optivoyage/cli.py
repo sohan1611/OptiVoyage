@@ -1,6 +1,7 @@
 """Command-line diagnostics for the engine workspace."""
 
 import importlib
+import json
 import logging
 import os
 import platform
@@ -440,22 +441,45 @@ app.add_typer(backtest_app, name="backtest")
 
 @backtest_app.command("strategies")
 def backtest_strategies(
-    preset: str = typer.Option("small"),
+    preset: str | None = typer.Option(None, help="Simulation preset; defaults to small."),
+    dataset: str | None = typer.Option(
+        None, help="Imported dataset name; exclusive with --preset."
+    ),
+    season: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--season", help="Repeat NAME:START:END with inclusive ISO Monday travel dates."
+        ),
+    ] = None,
     root: Annotated[Path, typer.Option()] = Path("artifacts"),
     budget: float = typer.Option(50_000_000, help="Maximum spend per strategy and season, INR."),
     risk_aversion: float = typer.Option(0.5),
     seed: int = typer.Option(7),
+    output: Annotated[Path | None, typer.Option(help="Optional JSON report path.")] = None,
 ) -> None:
     """Run every supported season with point-in-time refits and print realized results."""
     from optivoyage.backtest import BacktestRequest, run_backtest, supported_seasons
-    from optivoyage.data import ensure_dataset
+    from optivoyage.backtest.models import StrategyId
+    from optivoyage.backtest.seasons import parse_season
+    from optivoyage.data import DatasetStore, ensure_dataset
 
     console = Console()
-    store = ensure_dataset(preset, root)
-    seasons = supported_seasons(store)
+    if preset is not None and dataset is not None:
+        raise typer.BadParameter("Use only one of --dataset and --preset")
+    try:
+        store = (
+            DatasetStore.open(root, dataset) if dataset else ensure_dataset(preset or "small", root)
+        )
+        if dataset and store.manifest.get("dataset_type") != "imported":
+            raise ValueError("--dataset must name an imported dataset")
+        seasons = (
+            tuple(parse_season(value) for value in season) if season else supported_seasons(store)
+        )
+    except (OSError, ValueError) as exc:
+        raise typer.BadParameter(str(exc)) from exc
     if not seasons:
         raise typer.BadParameter(
-            "This preset has no season with a full prior year", param_hint="--preset"
+            "This dataset has no completed season with a full prior year", param_hint="--season"
         )
     started = perf_counter()
     report = run_backtest(
@@ -463,7 +487,14 @@ def backtest_strategies(
         BacktestRequest(budget=budget, seed=seed, seasons=seasons, risk_aversion=risk_aversion),
         progress=lambda value, message: console.print(f"[dim]{value:5.0%} {message}[/dim]"),
     )
-    results = Table("Season", "Strategy", "Spend (INR)", "Profit (INR)", "ROI", "Sell-through")
+    oracle = {
+        row.season.value: row.realized_profit
+        for row in report.results
+        if row.strategy is StrategyId.ORACLE
+    }
+    results = Table(
+        "Season", "Strategy", "Spend (INR)", "Profit (INR)", "ROI", "Sell-through", "% oracle"
+    )
     for row in report.results:
         results.add_row(
             row.season.value,
@@ -472,6 +503,9 @@ def backtest_strategies(
             f"{row.realized_profit:,.0f}",
             f"{row.realized_roi:.1%}",
             f"{row.sell_through:.1%}",
+            f"{row.realized_profit / oracle[row.season.value]:.1%}"
+            if oracle[row.season.value] > 0
+            else "n/a",
         )
     console.print(results)
     summary = Table("Strategy", "Total profit (INR)", "Mean ROI", "Worst season", "Share of oracle")
@@ -487,3 +521,8 @@ def backtest_strategies(
     console.print(
         f"Seasons: {', '.join(s.value for s in seasons)}; {perf_counter() - started:.1f}s"
     )
+    if output is not None:
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_text(
+            json.dumps(report.to_dict(), indent=2, allow_nan=False) + "\n", encoding="utf-8"
+        )

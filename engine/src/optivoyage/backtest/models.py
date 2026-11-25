@@ -1,7 +1,8 @@
 """Frozen seasonal strategy contracts; money is INR and ratios are dimensionless."""
 
+import re
 from dataclasses import asdict, dataclass
-from datetime import datetime
+from datetime import date, datetime
 from enum import StrEnum
 from math import isfinite
 
@@ -24,13 +25,56 @@ class SeasonId(StrEnum):
 
 
 @dataclass(frozen=True, slots=True)
+class SeasonSpec:
+    """Named inclusive Monday travel bounds, optionally limited to destination IDs.
+
+    Dates retain their original years. Empty destination_ids means the entire
+    catalog; the decision is eight weeks before start. Names are unique slugs
+    and cannot shadow the legacy preset season identifiers.
+    """
+
+    name: str
+    start: date
+    end: date
+    destination_ids: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        if not re.fullmatch(r"[a-z0-9]+(?:[-_][a-z0-9]+)*", self.name) or self.name in SeasonId:
+            raise ValueError("Season name must be a lowercase slug distinct from preset seasons")
+        if self.start > self.end or self.start.weekday() != 0 or self.end.weekday() != 0:
+            raise ValueError("Season start/end must be ordered inclusive Monday dates")
+        if len(set(self.destination_ids)) != len(self.destination_ids) or any(
+            not re.fullmatch(r"[a-z0-9]+(?:[-_][a-z0-9]+)*", value)
+            for value in self.destination_ids
+        ):
+            raise ValueError("Season destination IDs must be unique lowercase slugs")
+
+    @property
+    def value(self) -> str:
+        """Return the stable season identifier shared with legacy string enums."""
+        return self.name
+
+    def to_dict(self) -> dict[str, object]:
+        """Return original inclusive travel dates and destination scope for a JSON report."""
+        return {
+            "name": self.name,
+            "start": self.start.isoformat(),
+            "end": self.end.isoformat(),
+            "destination_ids": list(self.destination_ids),
+        }
+
+
+type Season = SeasonId | SeasonSpec
+
+
+@dataclass(frozen=True, slots=True)
 class BacktestRequest:
     """Maximum INR spend per season, explicit seed and requested strategy/season IDs."""
 
     budget: float
     seed: int
     strategies: tuple[StrategyId, ...] = tuple(StrategyId)
-    seasons: tuple[SeasonId, ...] = tuple(SeasonId)
+    seasons: tuple[Season, ...] = tuple(SeasonId)
     risk_aversion: float = 0.5
 
     def __post_init__(self) -> None:
@@ -45,23 +89,29 @@ class BacktestRequest:
         if not isfinite(self.risk_aversion) or self.risk_aversion < 0:
             raise ValueError("risk_aversion must be finite and nonnegative")
         strategies = tuple(StrategyId(value) for value in self.strategies)
-        seasons = tuple(SeasonId(value) for value in self.seasons)
+        seasons = tuple(
+            value if isinstance(value, SeasonSpec) else SeasonId(value) for value in self.seasons
+        )
         if not strategies or len(set(strategies)) != len(strategies):
             raise ValueError("strategies must be nonempty and unique")
-        if not seasons or len(set(seasons)) != len(seasons):
+        if not seasons or len({value.value for value in seasons}) != len(seasons):
             raise ValueError("seasons must be nonempty and unique")
         object.__setattr__(self, "strategies", strategies)
         object.__setattr__(self, "seasons", seasons)
 
     def to_dict(self) -> dict[str, object]:
         """Return JSON-ready fields with arrays and string enum values."""
-        return {
+        payload: dict[str, object] = {
             "budget": float(self.budget),
             "seed": self.seed,
             "strategies": [value.value for value in self.strategies],
             "seasons": [value.value for value in self.seasons],
             "risk_aversion": float(self.risk_aversion),
         }
+        windows = [value.to_dict() for value in self.seasons if isinstance(value, SeasonSpec)]
+        if windows:
+            payload["season_windows"] = windows
+        return payload
 
 
 @dataclass(frozen=True, slots=True)
@@ -69,7 +119,7 @@ class BacktestResult:
     """One realized portfolio: gross unsold acquisition cost and loss-tail CVaR in INR."""
 
     strategy: StrategyId
-    season: SeasonId
+    season: Season
     spend: float
     realized_profit: float
     realized_roi: float

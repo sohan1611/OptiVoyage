@@ -29,6 +29,10 @@ logger = logging.getLogger(__name__)
 KEYS = ["product_id", "stay_week"]
 
 
+class NoSeasonOffersError(ValueError):
+    """The decision and travel dates are valid but no eligible supply is visible."""
+
+
 @dataclass(frozen=True, slots=True)
 class SeasonContext:
     """Observed-only candidate rows, fitted forecast and scenario inputs in item order."""
@@ -83,8 +87,8 @@ def build_point_in_time(store: DatasetStore, window: SeasonWindow, *, seed: int)
         allow_hidden=False,
         validate=store.validate,
     )
-    leads = tuple(sorted({4, 8, 12, *(8 + offset for offset in range(len(window.weeks)))}))
-    features = build_modeling_table(snapshot, decision_leads=leads)
+    window_leads = {(week - window.decision_date).days // 7 for week in window.weeks}
+    leads = tuple(sorted({4, 8, 12} | window_leads))
     # The general builder only materializes decisions through its as-of Monday.
     # Rebuild prediction rows with the true decision clock; event reads stay strict.
     prediction_store = _DecisionStore(
@@ -94,13 +98,6 @@ def build_point_in_time(store: DatasetStore, window: SeasonWindow, *, seed: int)
         allow_hidden=False,
         validate=snapshot.validate,
     )
-    prediction_features = build_modeling_table(prediction_store, decision_leads=leads)
-    future = prediction_features.frame.loc[
-        prediction_features.frame["stay_week"].isin(window.weeks)
-        & prediction_features.frame["decision_week"].eq(window.decision_date)
-    ].copy()
-    model = LightGBMQuantileForecaster(seed=seed, backend="fourier", n_jobs=1).fit(features)
-    forecast = model.predict(future)
     economics = build_economics(prediction_store)
     release = economics["travel_week"] - pd.to_timedelta(economics["release_days"], unit="D")
     economics = economics.loc[
@@ -110,13 +107,25 @@ def build_point_in_time(store: DatasetStore, window: SeasonWindow, *, seed: int)
     ]
     if isinstance(window.season, SeasonSpec) and window.season.destination_ids:
         economics = economics.loc[economics["destination_id"].isin(window.season.destination_ids)]
+    if economics.empty:
+        raise NoSeasonOffersError(
+            f"No visible supplier offers with quotes for season {window.season.value}"
+        )
+    features = build_modeling_table(snapshot, decision_leads=leads)
+    prediction_features = build_modeling_table(prediction_store, decision_leads=leads)
+    future = prediction_features.frame.loc[
+        prediction_features.frame["stay_week"].isin(window.weeks)
+        & prediction_features.frame["decision_week"].eq(window.decision_date)
+    ].copy()
+    model = LightGBMQuantileForecaster(seed=seed, backend="fourier", n_jobs=1).fit(features)
+    forecast = model.predict(future)
     items = economics.merge(
         forecast.rename(columns={"stay_week": "travel_week"}),
         on=["product_id", "travel_week"],
         validate="one_to_one",
     )
     if items.empty:
-        raise ValueError(f"No visible supplier offers with quotes for season {window.season.value}")
+        raise ValueError(f"No forecast rows for visible offers in season {window.season.value}")
     dims = snapshot.table("destinations")[["destination_id", "region", "dest_type", "currency"]]
     items = items.merge(dims, on="destination_id", validate="many_to_one")
     bookings = snapshot.table("bookings")
@@ -126,7 +135,10 @@ def build_point_in_time(store: DatasetStore, window: SeasonWindow, *, seed: int)
         snapshot.table("cancellations"),
         as_of=window.decision_date,
     )
-    profiles = fit_pickup_profiles(snapshot, max_lead=snapshot.config.dynamics.max_lead_weeks)
+    # The pickup profile is indexed from the last visible week, one before the decision.
+    profiles = fit_pickup_profiles(
+        snapshot, max_lead=max(snapshot.config.dynamics.max_lead_weeks, max(window_leads) + 1)
+    )
     items[QUANTILE_COLUMNS] = estimate_remaining(
         items, profiles, as_of=pd.Timestamp(snapshot.config.as_of)
     )

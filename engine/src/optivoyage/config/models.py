@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from optivoyage.domain.enums import RoomType
 
 NEUTRAL_FLIGHT_MONTHLY_MULTIPLIERS = (1.0,) * 12
+EMPIRICAL_HOTEL_MAX_LEAD_WEEKS = 52
 # DGCA India, Jan 2019-Oct 2026 excluding 2020-21. Divide complete-year monthly
 # indices (2019, 2022-25) by the seed-7 small twin's 2024-26 monthly indices.
 # See docs/data/mappings/dgca.md for the annual-mean method and source receipts.
@@ -44,6 +45,7 @@ class DynamicsConfig(BaseModel):
     lead_mean_weeks_city: float = Field(default=2.5, gt=0)
     lead_shape: float = Field(default=2.0, gt=0)
     peak_lead_stretch: float = Field(default=1.4, gt=0)
+    hotel_lead_profile: Literal["gamma", "empirical"] = "gamma"
     conv_ref_range: tuple[float, float] = (0.02, 0.06)
     price_elasticity: float = Field(default=-5.0, lt=0)
     markup_range: tuple[float, float] = (1.04, 1.15)
@@ -60,6 +62,7 @@ class DynamicsConfig(BaseModel):
     early_bird_discount: float = Field(default=0.0, ge=0, lt=1)
     rate_noise_sigma: float = Field(default=0.04, ge=0)
     offer_leads: tuple[int, ...] = (20, 18, 16, 14, 12, 10, 8, 6, 4, 2)
+    hotel_offer_leads: tuple[int, ...] | None = None
     offer_probability_peak: float = Field(default=0.7, ge=0, le=1)
     offer_probability_offpeak: float = Field(default=0.45, ge=0, le=1)
     peak_discount_cut: float = Field(default=0.005, ge=0)
@@ -91,6 +94,18 @@ class DynamicsConfig(BaseModel):
         ),
     )
 
+    @property
+    def hotel_max_lead_weeks(self) -> int:
+        """Last modeled hotel lead, in weeks."""
+        if self.hotel_lead_profile == "empirical":
+            return EMPIRICAL_HOTEL_MAX_LEAD_WEEKS
+        return self.max_lead_weeks
+
+    @property
+    def effective_hotel_offer_leads(self) -> tuple[int, ...]:
+        """Use the shared offer schedule when there is no hotel override."""
+        return self.offer_leads if self.hotel_offer_leads is None else self.hotel_offer_leads
+
     @model_validator(mode="after")
     def validate_discount(self) -> Self:
         """Require ordered ranges and valid offer leads for the weekly dynamics."""
@@ -116,6 +131,11 @@ class DynamicsConfig(BaseModel):
             lead < 0 or lead > self.max_lead_weeks for lead in self.offer_leads
         ):
             raise ValueError("offer_leads must be distinct leads in 0..max_lead_weeks")
+        hotel_leads = self.effective_hotel_offer_leads
+        if len(set(hotel_leads)) != len(hotel_leads) or any(
+            not 0 <= lead <= self.hotel_max_lead_weeks for lead in hotel_leads
+        ):
+            raise ValueError("hotel_offer_leads must be distinct leads in 0..hotel_max_lead_weeks")
         if self.booking_pressure_soft >= self.booking_pressure_firm:
             raise ValueError("booking_pressure_soft must be below booking_pressure_firm")
         if self.late_offer_probability_soft < self.late_offer_probability_firm:

@@ -66,6 +66,14 @@ class SeasonSpec:
 
 type Season = SeasonId | SeasonSpec
 
+DEFAULT_DECISION_LEAD_WEEKS = 8
+
+
+def validate_decision_lead(value: int) -> None:
+    """Require a positive whole number of weeks before the first stay."""
+    if type(value) is not int or value < 1:
+        raise ValueError("decision_lead_weeks must be a positive integer")
+
 
 @dataclass(frozen=True, slots=True)
 class BacktestRequest:
@@ -76,6 +84,7 @@ class BacktestRequest:
     strategies: tuple[StrategyId, ...] = tuple(StrategyId)
     seasons: tuple[Season, ...] = tuple(SeasonId)
     risk_aversion: float = 0.5
+    decision_lead_weeks: int = DEFAULT_DECISION_LEAD_WEEKS
 
     def __post_init__(self) -> None:
         if (
@@ -88,6 +97,7 @@ class BacktestRequest:
             raise ValueError("seed must be a nonnegative integer")
         if not isfinite(self.risk_aversion) or self.risk_aversion < 0:
             raise ValueError("risk_aversion must be finite and nonnegative")
+        validate_decision_lead(self.decision_lead_weeks)
         strategies = tuple(StrategyId(value) for value in self.strategies)
         seasons = tuple(
             value if isinstance(value, SeasonSpec) else SeasonId(value) for value in self.seasons
@@ -111,6 +121,8 @@ class BacktestRequest:
         windows = [value.to_dict() for value in self.seasons if isinstance(value, SeasonSpec)]
         if windows:
             payload["season_windows"] = windows
+        if self.decision_lead_weeks != DEFAULT_DECISION_LEAD_WEEKS:
+            payload["decision_lead_weeks"] = self.decision_lead_weeks
         return payload
 
 

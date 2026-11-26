@@ -1,5 +1,6 @@
 """Seasonal strategy backtests: contract, determinism, feasibility, accounting, leakage."""
 
+import json
 import shutil
 from pathlib import Path
 from time import perf_counter
@@ -8,6 +9,7 @@ import numpy as np
 import pandas as pd
 import pytest
 import yaml
+from typer.testing import CliRunner
 
 from optivoyage.backtest import (
     BacktestReport,
@@ -26,11 +28,13 @@ from optivoyage.backtest.evaluate import (
 )
 from optivoyage.backtest.point_in_time import SeasonContext, build_point_in_time
 from optivoyage.backtest.runner import decide
-from optivoyage.backtest.seasons import resolve_seasons
+from optivoyage.backtest.seasons import _peak_seasons, resolve_seasons
+from optivoyage.cli import app
 from optivoyage.data import ensure_dataset
 from optivoyage.data.store import DatasetStore, write_dataset
 from optivoyage.demand.baseline import QUANTILE_COLUMNS
 from optivoyage.demand.remaining import estimate_remaining, fit_pickup_profiles, net_on_books
+from optivoyage.domain.time import week_start
 from optivoyage.twin.simulator import EVENT_WEEKS, TwinOutput
 
 BUDGET = 50_000_000.0
@@ -118,6 +122,87 @@ def report(store: DatasetStore, request_: BacktestRequest) -> BacktestReport:
 def context(store: DatasetStore) -> SeasonContext:
     window = resolve_seasons(store, (SeasonId.SUMMER_2026,))[0]
     return build_point_in_time(store, window, seed=7)
+
+
+def test_earlier_decision_updates_window_refit_and_supply(
+    store: DatasetStore, request_: BacktestRequest
+) -> None:
+    season = (SeasonId.SUMMER_2026,)
+    assert "decision_lead_weeks" not in request_.to_dict()
+    baseline = resolve_seasons(store, season)[0]
+    request = BacktestRequest(budget=BUDGET, seed=7, seasons=season, decision_lead_weeks=16)
+    assert request.to_dict()["decision_lead_weeks"] == 16
+    window = resolve_seasons(store, season, decision_lead_weeks=request.decision_lead_weeks)[0]
+    assert window.weeks == baseline.weeks
+    assert baseline.decision_date - window.decision_date == pd.Timedelta(weeks=8)
+
+    context = build_point_in_time(store, window, seed=request.seed)
+    assert set(context.features.frame["decision_lead"]) == {4, 8, 12} | set(
+        range(16, 16 + len(window.weeks))
+    )
+    assert (context.items["decision_week"] == window.decision_date).all()
+    assert (context.items["offer_week"] < window.decision_date).all()
+    assert pd.Timestamp(context.snapshot.config.as_of) == window.decision_date - pd.Timedelta(
+        weeks=1
+    )
+
+
+def test_decision_lead_filters_data_driven_windows(store: DatasetStore) -> None:
+    initial = _peak_seasons(store)
+    earlier = _peak_seasons(store, decision_lead_weeks=30)
+    assert initial
+    assert earlier
+    first = week_start(store.config.history_start)
+    threshold = first + pd.Timedelta(weeks=30 + 26)
+    assert any(pd.Timestamp(season.start) < threshold for season in initial)
+    assert all(pd.Timestamp(season.start) >= threshold for season in earlier)
+    assert all(
+        window.decision_date >= first + pd.Timedelta(weeks=26)
+        for window in resolve_seasons(store, earlier, decision_lead_weeks=30)
+    )
+    with pytest.raises(ValueError, match="Unavailable seasons"):
+        resolve_seasons(store, initial, decision_lead_weeks=30)
+
+
+def test_opening_week_without_visible_supply_has_zero_spend(
+    store: DatasetStore, root: Path, tmp_path: Path
+) -> None:
+    report = run_backtest(
+        store,
+        BacktestRequest(
+            budget=BUDGET,
+            seed=7,
+            seasons=(SeasonId.SUMMER_2026,),
+            decision_lead_weeks=20,
+        ),
+    )
+    assert {row.strategy for row in report.results} == set(StrategyId)
+    assert all(row.spend == row.realized_profit == 0 for row in report.results)
+    assert all(row.share_of_oracle == 0 for row in report.summary)
+    output = tmp_path / "backtest.json"
+    cli_result = CliRunner().invoke(
+        app,
+        [
+            "backtest",
+            "strategies",
+            "--preset",
+            "tiny",
+            "--root",
+            str(root),
+            "--decision-lead-weeks",
+            "20",
+            "--output",
+            str(output),
+        ],
+    )
+    assert cli_result.exit_code == 0, cli_result.output
+    assert json.loads(output.read_text(encoding="utf-8")) == report.to_dict()
+
+
+@pytest.mark.parametrize("lead", [0, -1, True, 2.5])
+def test_decision_lead_must_be_positive_integer(lead: int) -> None:
+    with pytest.raises(ValueError, match="decision_lead_weeks"):
+        BacktestRequest(budget=BUDGET, seed=7, decision_lead_weeks=lead)
 
 
 def _decisions(context: SeasonContext, realized: Realized | None = None) -> dict[str, np.ndarray]:

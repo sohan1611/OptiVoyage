@@ -27,6 +27,17 @@ class DemandSurface:
     lead_scale: FloatArray
     lead_normalizer: FloatArray
 
+    def select_products(self, selected: npt.NDArray[np.bool_]) -> "DemandSurface":
+        """Select product rows across every stay week."""
+        return DemandSurface(
+            self.seasonality[selected],
+            self.events[selected],
+            self.expected[selected],
+            self.intensity[selected],
+            self.lead_scale[selected],
+            self.lead_normalizer[selected],
+        )
+
 
 def product_parameters(catalog: Catalog, rng: np.random.Generator) -> pd.DataFrame:
     """Draw one hidden parameter row per product; lead means are in weeks, rates fractional."""

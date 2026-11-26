@@ -21,13 +21,18 @@ from optivoyage.backtest.evaluate import (
     realized_result,
 )
 from optivoyage.backtest.models import (
+    DEFAULT_DECISION_LEAD_WEEKS,
     BacktestReport,
     BacktestRequest,
     BacktestResult,
     BacktestSummary,
     StrategyId,
 )
-from optivoyage.backtest.point_in_time import SeasonContext, build_point_in_time
+from optivoyage.backtest.point_in_time import (
+    NoSeasonOffersError,
+    SeasonContext,
+    build_point_in_time,
+)
 from optivoyage.backtest.seasons import resolve_seasons
 from optivoyage.data.store import DatasetStore
 from optivoyage.optimize.evaluation import evaluate_portfolio
@@ -85,7 +90,9 @@ def run_backtest(
     Raises ``ValueError`` naming every requested season the dataset cannot support.
     ``progress(value, message)`` is called at phase boundaries and may raise to cancel.
     """
-    windows = resolve_seasons(store, request.seasons)
+    windows = resolve_seasons(
+        store, request.seasons, decision_lead_weeks=request.decision_lead_weeks
+    )
     hidden = evaluation_store(store)
     computed = [s for s in StrategyId if s in request.strategies or s is StrategyId.ORACLE]
     results: list[BacktestResult] = []
@@ -94,7 +101,30 @@ def run_backtest(
     step = 0
     for window in windows:
         progress(step / steps, f"Refitting forecasts for {window.season.value}")
-        context = build_point_in_time(store, window, seed=request.seed)
+        try:
+            context = build_point_in_time(store, window, seed=request.seed)
+        except NoSeasonOffersError:
+            if request.decision_lead_weeks == DEFAULT_DECISION_LEAD_WEEKS:
+                raise
+            # A decision before any eligible offer buys nothing, even with perfect foresight.
+            oracle_profit[window.season.value] = 0.0
+            results.extend(
+                BacktestResult(
+                    strategy=strategy,
+                    season=window.season,
+                    spend=0.0,
+                    realized_profit=0.0,
+                    realized_roi=0.0,
+                    sell_through=0.0,
+                    unsold_units=0,
+                    unsold_cost=0.0,
+                    lost_sales_units=0,
+                    cvar_95=None if strategy is StrategyId.ORACLE else 0.0,
+                )
+                for strategy in request.strategies
+            )
+            step += len(computed) + 1
+            continue
         step += 1
         realized = realized_outcomes(hidden, context.items)
         reporting = context.scenario_inputs().draw(n_scenarios=10_000, seed=request.seed + 1)

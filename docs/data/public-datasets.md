@@ -1577,3 +1577,151 @@ proportional. In the four small fixed windows, OptiVoyage went from
 ₹93.20 lakh ahead of proportional to ₹9.02 lakh behind it while the oracle
 declined by ₹6.49 lakh. These losses trigger the hold on applying the
 hotel timing.
+
+#### Earlier decision with realistic hotel pace
+
+This comparison holds the production presets fixed. A uses gamma hotel
+timing and the standard 20–2-week offer schedule. B uses the empirical
+gross profiles above with the same schedule. C uses those profiles and
+hotel offers at 26, 24, 22, 20, …, 2 weeks. All three use seed 7, ₹5 crore
+per season and risk aversion 0.5. Data-driven windows use one four-week
+prior-year peak per destination and year. Fixed windows use the four
+standard small-preset windows and the one supported tiny-preset window.
+
+The decision date is the first travel Monday minus the selected lead.
+Each stay week in the window has its own forecast lead from that same
+date. The backtest uses events strictly before the decision Monday for
+both demand and supply, consistent with the eight-week run. A standard
+20-week schedule therefore has no eligible offer at a 20-week decision,
+and the 26-week schedule has none at a 26-week decision. All strategies
+buy zero in those cases, including the oracle. The oracle share is
+undefined when oracle profit is zero.
+
+Adding hotel offer dates preserves the common supplier selection and
+initial capacity and discount draws. The existing capacity decay and
+discount progress use the hotel schedule's own index and first lead.
+Snapshots are alternative allocations of the same inventory, so the
+new dates do not add capacity. The presets' capacity decay is 1.0.
+Flight offers and booking facts use the original draws and schedule.
+
+The decision on-books share divides hotel bookings minus cancellations
+strictly before each decision by final net hotel nights in the same
+travel windows. It includes hotels without an eligible offer. The
+pre-offer share pools completed hotel stays, counting gross bookings
+strictly before the configured opening lead. Forecast WAPE and P10–P90
+coverage use a Fourier LightGBM rolling-origin evaluation, pooling
+predictions at the exact tested lead across the six folds.
+
+For the default equivalence check, the original and updated tiny runs
+generated 23 dataset files in separate temporary roots under the same
+fixed manifest clock, with generation duration left null on both sides.
+Every corresponding file had the same SHA-256 and both dataset IDs
+were `2b08ea4481d0`. The default Windows CLI strategy JSON also matched
+byte for byte with SHA-256
+`ea485c03e5d0c856dfdf53af5835a374fe1e691159bcdca2d44cbe8d405d8ad3`.
+
+The longer forecast horizon increased WAPE. With the standard offer
+schedule, moving from 8 to 20 weeks increased small-preset WAPE from
+10.19% to 19.39% under gamma timing and from 5.58% to 7.69% under
+empirical timing. The earlier empirical pickups supplied more observed
+hotel booking information at the longer horizons. This accuracy
+improvement describes total demand. Portfolio profit depends on the
+remaining sellable demand, prices and visible allotment inventory.
+
+With empirical timing and standard offers, moving from eight to sixteen
+weeks decreased the small data-driven hotel on-books share from 68.35%
+to 48.65%. OptiVoyage's mean sell-through rose from 81.59% to 95.18% and
+profit rose from ₹47.18 lakh to ₹133.21 lakh. The larger remaining market
+also helped the history strategies. Proportional went from a ₹5.69 lakh
+loss to ₹254.47 lakh profit, widening OptiVoyage's deficit to the best
+history strategy at sixteen weeks. Extending the hotel schedule enabled
+purchases at twenty weeks, when the flight offer schedule still supplied
+no eligible inventory. That mixed scope yielded less OptiVoyage profit
+and a smaller oracle share than the sixteen-week empirical run.
+
+On tiny, the selected sixteen-week empirical run reached 10.51% of
+oracle versus 21.23% at the current eight-week gamma baseline and 20.09%
+at sixteen weeks with gamma timing. Its WAPE improved to 11.98% from
+20.39% at the same lead under gamma timing.
+
+**Small data-driven windows.** Profit in ₹ lakh with share of oracle in parentheses.
+
+| Run | Windows | Last year | Proportional | Newsvendor | OptiVoyage | Oracle |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| A 8 | 24 | 348.75 (57.72%) | 348.24 (57.64%) | 255.14 (42.23%) | 236.47 (39.14%) | 604.18 (100.00%) |
+| A 12 | 24 | 403.02 (61.67%) | 403.73 (61.78%) | 437.38 (66.93%) | 354.89 (54.31%) | 653.48 (100.00%) |
+| A 16 | 24 | 386.48 (60.42%) | 393.20 (61.47%) | 440.85 (68.92%) | 328.77 (51.40%) | 639.69 (100.00%) |
+| A 20 | 24 | 0.00 (n/a) | 0.00 (n/a) | 0.00 (n/a) | 0.00 (n/a) | 0.00 (n/a) |
+| B 8 | 24 | -13.33 (-2.72%) | -5.69 (-1.16%) | 24.82 (5.06%) | 47.18 (9.63%) | 490.03 (100.00%) |
+| B 12 | 24 | 149.43 (26.30%) | 155.14 (27.31%) | 155.79 (27.42%) | 116.53 (20.51%) | 568.18 (100.00%) |
+| B 16 | 24 | 245.30 (41.84%) | 254.47 (43.41%) | 212.36 (36.23%) | 133.21 (22.72%) | 586.21 (100.00%) |
+| B 20 | 24 | 0.00 (n/a) | 0.00 (n/a) | 0.00 (n/a) | 0.00 (n/a) | 0.00 (n/a) |
+| C 20 | 24 | 294.56 (53.50%) | 302.66 (54.97%) | 181.88 (33.04%) | 108.79 (19.76%) | 550.58 (100.00%) |
+| C 26 | 24 | 0.00 (n/a) | 0.00 (n/a) | 0.00 (n/a) | 0.00 (n/a) | 0.00 (n/a) |
+
+**Small fixed windows.** Same units.
+
+| Run | Windows | Last year | Proportional | Newsvendor | OptiVoyage | Oracle |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| A 8 | 4 | 202.63 (40.15%) | 179.39 (35.55%) | 262.55 (52.02%) | 272.59 (54.01%) | 504.66 (100.00%) |
+| A 12 | 4 | 203.58 (40.46%) | 188.38 (37.44%) | 295.15 (58.66%) | 313.64 (62.34%) | 503.15 (100.00%) |
+| A 16 | 4 | 222.01 (43.14%) | 217.21 (42.21%) | 324.77 (63.11%) | 329.50 (64.03%) | 514.58 (100.00%) |
+| A 20 | 4 | 0.00 (n/a) | 0.00 (n/a) | 0.00 (n/a) | 0.00 (n/a) | 0.00 (n/a) |
+| B 8 | 4 | 118.32 (23.75%) | 134.22 (26.94%) | 124.70 (25.03%) | 125.20 (25.13%) | 498.17 (100.00%) |
+| B 12 | 4 | 178.98 (37.02%) | 168.72 (34.90%) | 225.00 (46.54%) | 203.20 (42.03%) | 483.44 (100.00%) |
+| B 16 | 4 | 177.10 (37.49%) | 193.10 (40.88%) | 230.75 (48.85%) | 234.01 (49.54%) | 472.37 (100.00%) |
+| B 20 | 4 | 0.00 (n/a) | 0.00 (n/a) | 0.00 (n/a) | 0.00 (n/a) | 0.00 (n/a) |
+| C 20 | 4 | 222.93 (48.83%) | 240.53 (52.68%) | 266.86 (58.45%) | 238.78 (52.30%) | 456.57 (100.00%) |
+| C 26 | 4 | 0.00 (n/a) | 0.00 (n/a) | 0.00 (n/a) | 0.00 (n/a) | 0.00 (n/a) |
+
+Spend, mean sell-through and on-books share are data-driven / fixed. Forecast metrics are pooled across rolling origins at each run's lead.
+
+| Run | Spend, ₹ lakh | Sell-through | Hotel net on books | Gross before first offer | WAPE | P10–P90 coverage |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| A 8 | 2,170.79 / 1,998.70 | 91.80% / 93.45% | 39.38% / 27.35% | 2.26% | 10.19% | 83.05% |
+| A 12 | 2,245.96 / 1,999.88 | 98.26% / 98.56% | 19.59% / 13.09% | 2.26% | 13.81% | 79.08% |
+| A 16 | 2,048.62 / 1,999.76 | 99.94% / 99.38% | 8.76% / 5.68% | 2.26% | 16.39% | 77.98% |
+| A 20 | 0.00 / 0.00 | 0.00% / 0.00% | 3.18% / 1.94% | 2.26% | 19.39% | 77.89% |
+| B 8 | 947.65 / 1,770.59 | 81.59% / 81.71% | 68.35% / 70.04% | 36.26% | 5.58% | 82.88% |
+| B 12 | 919.61 / 1,917.93 | 92.84% / 88.83% | 58.13% / 60.18% | 36.26% | 6.33% | 81.02% |
+| B 16 | 920.67 / 1,842.62 | 95.18% / 92.64% | 48.65% / 50.67% | 36.26% | 7.03% | 80.14% |
+| B 20 | 0.00 / 0.00 | 0.00% / 0.00% | 39.66% / 40.78% | 36.26% | 7.69% | 79.79% |
+| C 20 | 641.83 / 1,587.87 | 97.02% / 97.44% | 39.66% / 40.78% | 24.52% | 7.77% | 79.63% |
+| C 26 | 0.00 / 0.00 | 0.00% / 0.00% | 26.98% / 27.37% | 24.52% | 9.17% | 80.46% |
+
+**Tiny sanity check for B 16.** Data-driven outcomes.
+
+| Run | Windows | Last year | Proportional | Newsvendor | OptiVoyage | Oracle |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| A 8 | 5 | -63.23 (-218.92%) | -69.09 (-239.21%) | 9.02 (31.24%) | 6.13 (21.23%) | 28.88 (100.00%) |
+| A 16 | 5 | -18.74 (-54.14%) | -22.49 (-64.97%) | 13.56 (39.18%) | 6.96 (20.09%) | 34.62 (100.00%) |
+| B 16 | 5 | -59.55 (-221.05%) | -63.90 (-237.20%) | 4.92 (18.28%) | 2.83 (10.51%) | 26.94 (100.00%) |
+
+Tiny fixed-window outcomes.
+
+| Run | Windows | Last year | Proportional | Newsvendor | OptiVoyage | Oracle |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| A 8 | 1 | -20.43 (-56.01%) | -31.08 (-85.18%) | 15.82 (43.36%) | 14.58 (39.96%) | 36.49 (100.00%) |
+| A 16 | 1 | 6.76 (20.75%) | -5.81 (-17.82%) | 12.79 (39.23%) | 10.85 (33.29%) | 32.60 (100.00%) |
+| B 16 | 1 | -44.69 (-296.72%) | -72.87 (-483.75%) | 3.90 (25.87%) | 4.06 (26.93%) | 15.06 (100.00%) |
+
+| Run | Spend, ₹ lakh | Sell-through | Hotel net on books | Gross before first offer | WAPE | P10–P90 coverage |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| A 8 | 56.90 / 101.02 | 94.00% / 97.34% | 33.15% / 21.97% | 2.12% | 14.65% | 82.12% |
+| A 16 | 42.54 / 76.81 | 99.65% / 100.00% | 7.73% / 3.82% | 2.12% | 20.39% | 77.58% |
+| B 16 | 23.36 / 44.98 | 97.82% / 90.88% | 42.80% / 57.65% | 36.81% | 11.98% | 80.50% |
+
+**Decision rule for B 16.**
+
+| Check | Measured | Required | Result |
+| --- | ---: | ---: | ---: |
+| Share of oracle | 22.72% | At least 36.14% | Fail |
+| Gap to best history | −₹121.26 lakh | At least −₹64.43 lakh | Fail |
+| Gap to newsvendor | −13.50 pp | At least −3.00 pp | Fail |
+| Forecast WAPE | 7.03% | Below 15.00% | Pass |
+
+Keep the production defaults.
+
+The full matrix fit the 25-minute limit per small setting. Per-season
+results, pooled metrics and the default-equivalence digests are in
+`artifacts/reports/hotel-pace-decision-lead.json`.

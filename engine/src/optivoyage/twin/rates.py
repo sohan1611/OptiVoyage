@@ -1,6 +1,7 @@
 """Market quotes, TBO relative prices and supplier offer series."""
 
 import numpy as np
+import numpy.typing as npt
 import pandas as pd
 from scipy.special import expit
 
@@ -81,6 +82,9 @@ def allotment_offers(
     quotes: dict[int, FloatArray],
     rng: np.random.Generator,
     booking_pressure: dict[int, FloatArray],
+    *,
+    offer_leads: tuple[int, ...] | None = None,
+    record_products: npt.NDArray[np.bool_] | None = None,
 ) -> pd.DataFrame:
     """Emit alternative lot-rounded offer snapshots, with sparser, deeper soft late inventory.
 
@@ -88,7 +92,7 @@ def allotment_offers(
     never read. Supplier limits are alternative allocations, not additive units.
     """
     dynamics, products = catalog.config.dynamics, catalog.products
-    leads = sorted(dynamics.offer_leads, reverse=True)
+    leads = sorted(dynamics.offer_leads if offer_leads is None else offer_leads, reverse=True)
     peak = surface.seasonality * surface.events >= 1.2
     selected = rng.random(peak.shape) < np.where(
         peak, dynamics.offer_probability_peak, dynamics.offer_probability_offpeak
@@ -110,6 +114,8 @@ def allotment_offers(
             offered = rng.random(peak.shape) < probability
         else:
             offered = selected
+        if record_products is not None:
+            offered = offered & record_products[:, None]
         p, w = np.nonzero(offered)
         progress = (leads[0] - lead) / max(1, leads[0])
         effective = (

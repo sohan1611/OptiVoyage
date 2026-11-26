@@ -5,7 +5,13 @@ import pandas as pd
 import pytest
 from pydantic import ValidationError
 
-from optivoyage.config import SimulationConfig, config_hash, load_preset
+from optivoyage.config import (
+    DynamicsConfig,
+    SimulationConfig,
+    config_hash,
+    dataset_config,
+    load_preset,
+)
 from optivoyage.domain.models import Destination
 from optivoyage.domain.time import week_start, weeks_between
 from optivoyage.twin.catalog import DESTINATIONS
@@ -55,6 +61,38 @@ def test_hash_stable_and_sensitive() -> None:
         )
     payload["dynamics"]["shock_rate_per_year"] = 2.0
     assert config_hash(config) != config_hash(SimulationConfig.model_validate(payload))
+
+
+def test_hotel_timing_defaults_and_fingerprints() -> None:
+    config = load_preset("tiny")
+    assert config.dynamics.hotel_lead_profile == "gamma"
+    assert config.dynamics.effective_hotel_offer_leads == config.dynamics.offer_leads
+    assert config_hash(config) == "2b08ea4481d0"
+    assert SimulationConfig.model_validate(dataset_config(config)) == config
+    empirical = SimulationConfig.model_validate(
+        config.model_dump()
+        | {"dynamics": config.dynamics.model_dump() | {"hotel_lead_profile": "empirical"}}
+    )
+    assert empirical.dynamics.hotel_max_lead_weeks == 52
+    assert empirical.dynamics.max_lead_weeks == 26
+    assert config_hash(empirical) != config_hash(config)
+    assert SimulationConfig.model_validate(dataset_config(empirical)) == empirical
+
+
+@pytest.mark.parametrize(
+    ("profile", "leads"),
+    [("gamma", (28, 20)), ("empirical", (53, 20)), ("empirical", (-1,)), ("gamma", (20, 20))],
+)
+def test_invalid_hotel_offer_schedule(profile: str, leads: tuple[int, ...]) -> None:
+    with pytest.raises(ValidationError, match="hotel_offer_leads"):
+        DynamicsConfig.model_validate({"hotel_lead_profile": profile, "hotel_offer_leads": leads})
+
+
+def test_hotel_offer_schedule_has_independent_limit() -> None:
+    dynamics = DynamicsConfig(hotel_lead_profile="empirical", hotel_offer_leads=(52, 26, 20, 8))
+    assert dynamics.effective_hotel_offer_leads == (52, 26, 20, 8)
+    assert dynamics.offer_leads == DynamicsConfig().offer_leads
+    assert DynamicsConfig(hotel_offer_leads=()).effective_hotel_offer_leads == ()
 
 
 @pytest.mark.parametrize(

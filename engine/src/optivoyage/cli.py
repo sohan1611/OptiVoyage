@@ -455,6 +455,9 @@ def backtest_strategies(
     budget: float = typer.Option(50_000_000, help="Maximum spend per strategy and season, INR."),
     risk_aversion: float = typer.Option(0.5),
     seed: int = typer.Option(7),
+    decision_lead_weeks: int = typer.Option(
+        8, min=1, help="Weeks before the first travel Monday to make the decision."
+    ),
     output: Annotated[Path | None, typer.Option(help="Optional JSON report path.")] = None,
 ) -> None:
     """Run every supported season with point-in-time refits and print realized results."""
@@ -473,7 +476,9 @@ def backtest_strategies(
         if dataset and store.manifest.get("dataset_type") != "imported":
             raise ValueError("--dataset must name an imported dataset")
         seasons = (
-            tuple(parse_season(value) for value in season) if season else supported_seasons(store)
+            tuple(parse_season(value) for value in season)
+            if season
+            else supported_seasons(store, decision_lead_weeks=decision_lead_weeks)
         )
     except (OSError, ValueError) as exc:
         raise typer.BadParameter(str(exc)) from exc
@@ -484,7 +489,13 @@ def backtest_strategies(
     started = perf_counter()
     report = run_backtest(
         store,
-        BacktestRequest(budget=budget, seed=seed, seasons=seasons, risk_aversion=risk_aversion),
+        BacktestRequest(
+            budget=budget,
+            seed=seed,
+            seasons=seasons,
+            risk_aversion=risk_aversion,
+            decision_lead_weeks=decision_lead_weeks,
+        ),
         progress=lambda value, message: console.print(f"[dim]{value:5.0%} {message}[/dim]"),
     )
     oracle = {

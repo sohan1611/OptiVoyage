@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Self
 import pandas as pd
 
 from optivoyage import __version__
-from optivoyage.config import SimulationConfig, config_hash, load_preset
+from optivoyage.config import SimulationConfig, config_hash, dataset_config, load_preset
 from optivoyage.contracts import validate as validate_table
 from optivoyage.twin.catalog import Catalog
 from optivoyage.twin.simulator import EVENT_WEEKS, TwinOutput, simulate
@@ -88,7 +88,7 @@ def write_dataset(
         config = output.config
         manifest = {
             "preset": config.name,
-            "config": config.model_dump(mode="json"),
+            "config": dataset_config(config),
             "config_hash": key,
             "seed": config.seed,
             "as_of": config.as_of.isoformat(),

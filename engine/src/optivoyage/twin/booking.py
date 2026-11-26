@@ -78,8 +78,12 @@ def simulate_bookings(
     availability: IntArray,
     quote_fx: FloatArray,
     streams: BookingStreams,
+    *,
+    lead_weights: FloatArray | None = None,
+    offer_leads: tuple[int, ...] | None = None,
+    record_products: npt.NDArray[np.bool_] | None = None,
 ) -> BookingResult:
-    """Simulate descending leads over all items, retaining pre-history facts and INR prices."""
+    """Simulate descending leads while optionally materializing only selected product rows."""
     dynamics, products = catalog.config.dynamics, catalog.products
     shape = surface.expected.shape
     net = np.zeros(shape, dtype=np.int64)
@@ -88,14 +92,18 @@ def simulate_bookings(
     frames: dict[str, list[pd.DataFrame]] = {
         name: [] for name in ("searches", "bookings", "cancellations", "rate_quotes")
     }
-    ids = np.repeat(products["product_id"].to_numpy(), len(weeks))
-    stays = np.tile(weeks.to_numpy(), len(products))
+    recorded = slice(None) if record_products is None else record_products
+    ids = np.repeat(products["product_id"].to_numpy()[recorded], len(weeks))
+    stays = np.tile(weeks.to_numpy(), len(ids) // len(weeks))
     base_rates = products["base_rate"].to_numpy(dtype=np.float64)
     conv_ref = parameters["conv_ref"].to_numpy(dtype=np.float64)[:, None]
     offer_quotes: dict[int, FloatArray] = {}
     offer_pressure: dict[int, FloatArray] = {}
     booked_share = np.zeros(shape, dtype=np.float64)
-    for lead in range(dynamics.max_lead_weeks, -1, -1):
+    max_lead = dynamics.max_lead_weeks if lead_weights is None else len(lead_weights) - 1
+    schedule = dynamics.offer_leads if offer_leads is None else offer_leads
+    quote_offset = quote_fx.shape[1] - len(weeks)
+    for lead in range(max_lead, -1, -1):
         # A full-occupancy prior prevents sparse early exposure from implying distress.
         # Only opening on-books and the elapsed booking profile inform this lead.
         expected_on_books = availability * booked_share + dynamics.booking_pressure_prior_units
@@ -105,13 +113,18 @@ def simulate_bookings(
             out=np.ones(shape, dtype=np.float64),
             where=expected_on_books > 0.01,
         )
-        fx = quote_fx[:, np.arange(len(weeks)) + dynamics.max_lead_weeks - lead]
+        start = quote_offset - lead
+        fx = quote_fx[:, start : start + len(weeks)]
         rates = market_rates(base_rates, surface, lead, fx, dynamics, streams.rates, pressure)
-        if lead in dynamics.offer_leads:
+        if lead in schedule:
             offer_quotes[lead] = rates
             offer_pressure[lead] = pressure
         prices, conversion = selling_prices(rates, parameters, streams.selling)
-        probability = lead_probability(surface, lead, dynamics)
+        probability = (
+            lead_probability(surface, lead, dynamics)
+            if lead_weights is None
+            else lead_weights[lead]
+        )
         mass = surface.intensity * probability
         searches = np.asarray(streams.searches.poisson(mass / conv_ref), dtype=np.int64)
         accepted, cancelled, sold_out, potential, net = booking_step(
@@ -136,8 +149,8 @@ def simulate_bookings(
                     "product_id": ids,
                     "search_week": event,
                     "stay_week": stays,
-                    "searches": searches.ravel(),
-                    "sold_out_searches": sold_out.ravel(),
+                    "searches": searches[recorded].ravel(),
+                    "sold_out_searches": sold_out[recorded].ravel(),
                 }
             )
         )
@@ -147,19 +160,20 @@ def simulate_bookings(
                     "product_id": ids,
                     "booking_week": event,
                     "stay_week": stays,
-                    "units": accepted.ravel(),
-                    "avg_price": prices.ravel(),
+                    "units": accepted[recorded].ravel(),
+                    "avg_price": prices[recorded].ravel(),
                 }
             )
         )
-        positive = cancelled.ravel() > 0
+        cancelled_units = cancelled[recorded].ravel()
+        positive = cancelled_units > 0
         frames["cancellations"].append(
             pd.DataFrame(
                 {
                     "product_id": ids[positive],
                     "cancel_week": event[positive],
                     "stay_week": stays[positive],
-                    "units": cancelled.ravel()[positive],
+                    "units": cancelled_units[positive],
                 }
             )
         )
@@ -169,7 +183,7 @@ def simulate_bookings(
                     "product_id": ids,
                     "quote_week": event,
                     "stay_week": stays,
-                    "market_rate": rates.ravel(),
+                    "market_rate": rates[recorded].ravel(),
                 }
             )
         )

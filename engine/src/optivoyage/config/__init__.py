@@ -13,7 +13,7 @@ from optivoyage.config.models import (
     SimulationConfig,
 )
 
-__all__ = ["DynamicsConfig", "SimulationConfig", "config_hash", "load_preset"]
+__all__ = ["DynamicsConfig", "SimulationConfig", "config_hash", "dataset_config", "load_preset"]
 
 
 def load_preset(name: str) -> SimulationConfig:
@@ -28,11 +28,23 @@ def load_preset(name: str) -> SimulationConfig:
     return SimulationConfig.model_validate(data)
 
 
+def dataset_config(config: SimulationConfig) -> dict[str, object]:
+    """Serialize dataset settings while keeping the legacy representation for defaults."""
+    data = config.model_dump(mode="json")
+    if config.dynamics.hotel_lead_profile == "gamma":
+        del data["dynamics"]["hotel_lead_profile"]
+    if config.dynamics.hotel_offer_leads is None:
+        del data["dynamics"]["hotel_offer_leads"]
+    return data
+
+
 def config_hash(config: SimulationConfig) -> str:
     """Return the 12-character SHA-256 prefix of the canonical simulation configuration."""
-    data = config.model_dump(mode="json")
+    data = dataset_config(config)
     if config.dynamics.domestic_flight_monthly_multipliers == NEUTRAL_FLIGHT_MONTHLY_MULTIPLIERS:
         # Preserve dataset and import fingerprints written before the neutral field existed.
-        del data["dynamics"]["domestic_flight_monthly_multipliers"]
+        dynamics = data["dynamics"]
+        assert isinstance(dynamics, dict)
+        del dynamics["domestic_flight_monthly_multipliers"]
     payload = json.dumps(data, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:12]

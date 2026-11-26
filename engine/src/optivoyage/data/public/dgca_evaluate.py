@@ -10,12 +10,27 @@ import numpy as np
 import pandas as pd
 import typer
 
+from optivoyage.data.public.openflights import (
+    FEATURE_COLUMNS as OPENFLIGHTS_FEATURES,
+)
+from optivoyage.data.public.openflights import (
+    SOURCE_FILES as OPENFLIGHTS_SOURCE_FILES,
+)
+from optivoyage.data.public.openflights import (
+    RouteFeatures,
+    dgca_route_features,
+    download_openflights,
+    load_catalog,
+)
+from optivoyage.data.public.sources import source_fingerprint
 from optivoyage.demand.conformal import HorizonCalibration
 from optivoyage.demand.diagnostics import interval_diagnostics
 from optivoyage.demand.lgbm import MODEL_DEFAULTS
 
 app = typer.Typer(help="Download, prepare and evaluate official monthly domestic passenger data.")
 CALENDAR = Path(__file__).with_name("calendars") / "india_festivals.csv"
+OPENFLIGHTS_ROOT = Path("artifacts/public-data/openflights")
+OPENFLIGHTS_REPORT = Path("artifacts/reports/public-openflights.json")
 FEATURES = [
     "horizon",
     "target_month",
@@ -131,17 +146,17 @@ def monthly_examples(panel: pd.DataFrame, calendar: pd.DataFrame) -> pd.DataFram
 
 
 def score(predictions: pd.DataFrame) -> dict[str, float | int | None]:
-    """Return passenger-weighted absolute error ratio and row-weighted P10-P90 coverage."""
+    """Return P50 WAPE, signed bias relative to actual volume, and row-weighted coverage."""
     actual = predictions["actual"].to_numpy(float)
     if not len(actual) or not np.isfinite(actual).all() or (actual < 0).any():
         raise ValueError("Scoring requires finite nonnegative observed targets")
     denominator = float(actual.sum())
+    error = predictions["p50"].to_numpy(float) - actual
     return {
         "rows": len(actual),
         "passengers": denominator,
-        "wape": float(np.abs(predictions["p50"].to_numpy(float) - actual).sum()) / denominator
-        if denominator
-        else None,
+        "wape": float(np.abs(error).sum()) / denominator if denominator else None,
+        "bias": float(error.sum()) / denominator if denominator else None,
         "coverage_p10_p90": float(
             ((actual >= predictions["p10"]) & (actual <= predictions["p90"])).mean()
         ),
@@ -178,12 +193,15 @@ def calibration_split(training: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFram
 def rolling_evaluate(
     examples: pd.DataFrame,
     options: EvaluationOptions = EvaluationOptions(),
+    *,
+    openflights: RouteFeatures | None = None,
 ) -> tuple[pd.DataFrame, dict[str, object]]:
     """Fit expanding pooled log-demand quantiles and baselines on identical version-aware monthly origins.
 
     Historical labels must be available by the fit decision. Baseline intervals
     use earlier observed log residuals only. No test-fold residual calibrates its
-    own interval. The two calendar configurations share folds, rows and settings.
+    own interval. Opting into OpenFlights compares two no-calendar tree models
+    on exactly the same folds, rows and calibration settings.
     """
     if options.stride < 1 or options.rounds < 1 or options.seed < 0:
         raise ValueError("Require positive stride/rounds and nonnegative seed")
@@ -194,6 +212,21 @@ def rolling_evaluate(
     audit: list[dict[str, object]] = []
     skipped: list[dict[str, object]] = []
     festival_columns = [c for c in examples if c.startswith("festival_")]
+    models = {"lightgbm": FEATURES}
+    baselines: tuple[str, ...] = ("seasonal_naive", "moving_average")
+    prediction_columns = ["series", "origin_month", "month", "horizon", "passengers"]
+    if openflights is None:
+        models["lightgbm_festivals"] = FEATURES + festival_columns
+    else:
+        examples = examples.merge(
+            openflights.frame[["series", *OPENFLIGHTS_FEATURES]],
+            on="series",
+            how="left",
+            validate="many_to_one",
+        )
+        models["lightgbm_openflights"] = [*FEATURES, *OPENFLIGHTS_FEATURES]
+        baselines = ()
+        prediction_columns.append("history_count")
     for origin in origins:
         decision = origin + pd.offsets.MonthBegin(1) - pd.Timedelta(nanoseconds=1)
         training = examples.loc[
@@ -245,8 +278,7 @@ def rolling_evaluate(
                 "calibration_groups": calibration_audit,
             }
         )
-        for festivals in (False, True):
-            columns = FEATURES + (festival_columns if festivals else [])
+        for model_name, columns in models.items():
             train = _matrix(training, columns, levels)
             test = _matrix(testing, columns, levels)
             params = MODEL_DEFAULTS | {
@@ -285,9 +317,7 @@ def rolling_evaluate(
                     np.asarray(auxiliary.predict(calibration_matrix, num_threads=1), dtype=float)
                     + calibration_rows["log_base"].to_numpy(float)
                 )
-            result = testing[["series", "origin_month", "month", "horizon", "passengers"]].rename(
-                columns={"passengers": "actual"}
-            )
+            result = testing[prediction_columns].rename(columns={"passengers": "actual"})
             result[["p10", "p50", "p90"]] = np.sort(np.column_stack(values), axis=1)
             interval_calibration = HorizonCalibration.fit(
                 np.maximum(np.sort(np.column_stack(calibration_values), axis=1), 0),
@@ -305,7 +335,7 @@ def rolling_evaluate(
                 0,
             )
             result[["p10", "p90"]] = corrected[:, [0, 2]]
-            result["model"] = "lightgbm_festivals" if festivals else "lightgbm"
+            result["model"] = model_name
             calibration_audit.append(
                 {
                     "model": result["model"].iloc[0],
@@ -315,10 +345,8 @@ def rolling_evaluate(
                 }
             )
             rows.append(result)
-        for baseline in ("seasonal_naive", "moving_average"):
-            result = testing[["series", "origin_month", "month", "horizon", "passengers"]].rename(
-                columns={"passengers": "actual"}
-            )
+        for baseline in baselines:
+            result = testing[prediction_columns].rename(columns={"passengers": "actual"})
             result["p50"] = testing[baseline]
             for horizon in (1, 2, 3):
                 calibration = training.loc[training["horizon"].eq(horizon)]
@@ -347,6 +375,9 @@ def rolling_evaluate(
             "by_horizon": {str(h): score(g) for h, g in frame.groupby("horizon")},
             "interval_diagnostics": interval_diagnostics(frame.assign(date=frame["month"])),
         }
+        if openflights is not None:
+            cold_start = frame.loc[frame["history_count"].lt(12)]
+            model_metrics["cold_start"] = score(cold_start) if not cold_start.empty else None
         if str(model).startswith("lightgbm"):
             raw = frame.drop(columns=["p10", "p50", "p90"]).rename(
                 columns={"raw_p10": "p10", "raw_p50": "p50", "raw_p90": "p90"}
@@ -365,7 +396,9 @@ def rolling_evaluate(
         "baseline_intervals": "Empirical 10th/90th log residuals on earlier version-available training examples, separately by horizon.",
         "calibration": "Auxiliary trees fit before every calibration decision; six most recent completed, version-visible target months estimate signed finite-sample central-80% log CQR corrections by horizon and fixed predicted-scale decade (minimum 100 rows), falling back to horizon then pooled. Production trees/P50 unchanged. No evaluation residual is used to calibrate its own forecast; no settings selected on evaluation folds.",
         "model": f"Pooled direct monthly LightGBM quantiles, existing MODEL_DEFAULTS; log1p demand offset by visible recent demand; {options.rounds} fixed rounds, 31 leaves, no held-out tuning. Weekly entry point is incompatible with monthly observations.",
-        "calendar_selection": "Calendar ablation is exploratory; keep only on lower pooled WAPE on identical rows. Reusing these folds for selection is not an independent validation of the selected feature set.",
+        "calendar_selection": "Calendar ablation is exploratory; keep only on lower pooled WAPE on identical rows. Reusing these folds for selection is not an independent validation of the selected feature set."
+        if openflights is None
+        else "Festival features are disabled for both OpenFlights comparison arms.",
     }
 
 
@@ -492,20 +525,75 @@ def scoring_scope(
     }
 
 
+def evaluate_openflights(
+    canonical: Path,
+    catalog_root: Path,
+    output: Path,
+    options: EvaluationOptions = EvaluationOptions(),
+) -> dict[str, object]:
+    """Refit the original and enriched monthly models and write the paired comparison."""
+    panel_path = canonical / "city_pairs.parquet"
+    panel = pd.read_parquet(panel_path)
+    catalog = load_catalog(catalog_root)
+    features = dgca_route_features(panel, catalog)
+    examples = monthly_examples(panel, pd.read_csv(CALENDAR))
+    predictions, report = rolling_evaluate(examples, options, openflights=features)
+    scored = predictions.loc[predictions["model"].eq("lightgbm") & predictions["actual"].notna()]
+    metrics = cast(dict[str, dict[str, float | None]], report["metrics"])
+    baseline_wape = metrics["lightgbm"]["wape"]
+    new_wape = metrics["lightgbm_openflights"]["wape"]
+    coverage = metrics["lightgbm_openflights"]["coverage_p10_p90"]
+    if baseline_wape is None or new_wape is None or coverage is None:
+        raise ValueError("OpenFlights selection requires scored passenger volume and coverage")
+    report["openflights"] = {
+        "catalog_sources": {
+            name: source_fingerprint(catalog_root / name) for name in OPENFLIGHTS_SOURCE_FILES
+        },
+        "dgca_source": {"file": panel_path.name, **source_fingerprint(panel_path)},
+        "indian_airports": len(catalog.airports),
+        "indian_airports_with_iata": int(catalog.airports["iata"].notna().sum()),
+        "domestic_directional_nonstop_pairs": len(catalog.routes),
+        "features": OPENFLIGHTS_FEATURES,
+        "all_routes": features.match_report(),
+        "scored_routes": features.match_report(pd.Index(scored["series"].unique())),
+        "cold_start": "Fewer than 12 observed non-COVID months known at the decision, on scored rows.",
+        "bias": "Sum of predicted median minus actual passengers divided by total actual passengers.",
+        "wape_improvement_percentage_points": (baseline_wape - new_wape) * 100,
+        "minimum_wape_improvement_percentage_points": 0.3,
+        "coverage_band": [0.76, 0.84],
+        "keep_openflights": new_wape <= baseline_wape - 0.003 and 0.76 <= coverage <= 0.84,
+    }
+    catalog.airports.to_csv(catalog_root / "indian_airports.csv", index=False)
+    catalog.routes.to_csv(catalog_root / "domestic_routes.csv", index=False)
+    features.frame.to_csv(catalog_root / "dgca_route_features.csv", index=False)
+    predictions.to_parquet(catalog_root / "predictions.parquet", index=False)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text(json.dumps(report, indent=2, allow_nan=False) + "\n", encoding="utf-8")
+    return report
+
+
 @app.command()
 def main(
     raw: Path = Path("artifacts/public-data/raw/dgca"),
     canonical: Path = Path("artifacts/public-data/canonical/dgca"),
     output: Path = Path("artifacts/public-data/reports/dgca"),
     download_on: str | None = None,
+    openflights: bool = False,
 ) -> None:
-    """Optionally download on an explicit date, then prepare and evaluate monthly real observations."""
+    """Prepare/evaluate DGCA, or opt into an OpenFlights comparison using the existing panel."""
     from datetime import date
 
     from rich.console import Console
 
     from optivoyage.data.public.dgca import prepare
     from optivoyage.data.public.dgca_sources import download, record_availability
+
+    if openflights:
+        if download_on:
+            download_openflights(OPENFLIGHTS_ROOT, downloaded_on=date.fromisoformat(download_on))
+        result = evaluate_openflights(canonical, OPENFLIGHTS_ROOT, OPENFLIGHTS_REPORT)
+        Console().print(result["openflights"])
+        return
 
     if download_on:
         download(raw, downloaded_on=date.fromisoformat(download_on))

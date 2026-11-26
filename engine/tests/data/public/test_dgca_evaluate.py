@@ -13,6 +13,7 @@ from optivoyage.data.public.dgca_evaluate import (
     rolling_evaluate,
     score,
 )
+from optivoyage.data.public.openflights import FEATURE_COLUMNS, RouteFeatures
 
 
 def sample() -> tuple[pd.DataFrame, pd.DataFrame]:
@@ -123,9 +124,40 @@ def test_evaluation_outcomes_cannot_calibrate_their_own_forecasts() -> None:
 def test_metrics_and_complete_year_index() -> None:
     values = pd.DataFrame({"actual": [10, 30], "p10": [8, 25], "p50": [8, 32], "p90": [12, 35]})
     assert score(values)["wape"] == 0.1
+    assert score(values)["bias"] == 0.0
     assert score(values)["coverage_p10_p90"] == 1.0
     panel, _ = sample()
     index = monthly_index(panel)
     assert len(index) == 12
     assert index.mean() == pytest.approx(1)
     assert index.max() > index.min()
+
+
+def test_openflights_opt_in_preserves_baseline_predictions_and_rows() -> None:
+    panel, calendar = sample()
+    recent = panel.loc[panel["month"].ge("2023-09-01")].assign(series="RECENT")
+    examples = monthly_examples(pd.concat([panel, recent]), calendar)
+    options = EvaluationOptions(start="2023-12", end="2023-12", rounds=5)
+    route_features = RouteFeatures(
+        pd.DataFrame({"series": ["DELHI-MUMBAI"], **dict.fromkeys(FEATURE_COLUMNS, 1.0)})
+    )
+    original, _ = rolling_evaluate(examples, options)
+    paired, report = rolling_evaluate(examples, options, openflights=route_features)
+    assert set(paired["model"]) == {"lightgbm", "lightgbm_openflights"}
+    paired_baseline = paired.loc[paired["model"].eq("lightgbm")]
+    pd.testing.assert_frame_equal(
+        original.loc[original["model"].eq("lightgbm")],
+        paired_baseline.drop(columns="history_count"),
+    )
+    keys = ["series", "origin_month", "month", "horizon", "actual", "history_count"]
+    pd.testing.assert_frame_equal(
+        paired_baseline[keys].reset_index(drop=True),
+        paired.loc[paired["model"].eq("lightgbm_openflights"), keys].reset_index(drop=True),
+    )
+    metrics = report["metrics"]
+    assert isinstance(metrics, dict)
+    for model in ("lightgbm", "lightgbm_openflights"):
+        assert metrics[model]["cold_start"]["rows"] == 3
+        assert set(metrics[model]["by_horizon"]) == {"1", "2", "3"}
+        assert "bias" in metrics[model]
+        assert set(metrics[model]["interval_diagnostics"]["by_horizon"]) == {"1", "2", "3"}

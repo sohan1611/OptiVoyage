@@ -1034,3 +1034,81 @@ for preset in ("tiny", "small"):
             )
 '@ | .venv\Scripts\python.exe - "$measurementRoot"
 ```
+
+## Round 4: OpenFlights domestic route catalog
+
+The [OpenFlights Airport Database and OpenFlights/Airline Route Mapper Route Database](https://openflights.org/data)
+are published under the [Open Database License 1.0](https://opendatacommons.org/licenses/odbl/1-0/),
+with individual contents under the [Database Contents License](https://opendatacommons.org/licenses/dbcl/1-0/).
+Downloaded both files on **2026-11-26** into `artifacts/public-data/openflights/`.
+The directory contains `SOURCES.md` and a JSON receipt per file with the URL,
+retrieval date, bytes, SHA-256, license and attribution.
+
+| Source | Bytes | SHA-256 |
+| --- | ---: | --- |
+| [airports.dat](https://raw.githubusercontent.com/jpatokal/openflights/master/data/airports.dat) | 1,127,225 | `9387cdb38df5bd664da823f8ccb69fdd9b33a1888f5b7cca09c34a3cd9ff59f9` |
+| [routes.dat](https://raw.githubusercontent.com/jpatokal/openflights/master/data/routes.dat) | 2,377,148 | `bd373706238134f619c624c606dccc74c05c2582a977c489c81de501735f2390` |
+
+The catalog contains **148 Indian airports** (121 with IATA codes) and **379
+distinct directional domestic nonstop IATA pairs**. Airport and city names
+are matched by normalized spelling or an explicit alias. Bare Goa and Rajkot
+are ambiguous where DGCA reports different airports under those names. They
+remain unresolved, as do separately named airports missing from the snapshot.
+The feature join preserves each original DGCA series key and all evaluation
+rows.
+
+The five inputs are great-circle distance in km, distinct operating airlines
+per direction (excluding marketed codeshares), unique domestic nonstop
+neighbors at each endpoint, and a flag for pairs linking two of BLR, BOM,
+CCU, DEL, HYD and MAA. When both airports resolve, an unlisted route has zero
+operating airlines in the snapshot. An unresolved airport's attributes are
+missing. OpenFlights stopped receiving route updates in **June 2014**. The
+carrier counts and hub degrees describe that historical network and the
+airport lookup uses the downloaded snapshot.
+
+| DGCA directional series | Both endpoints mapped | Direction in the route snapshot |
+| --- | ---: | ---: |
+| All non-self series (3,700) | 2,814 (76.05%) | 507 (13.70%) |
+| Series with at least one scored row (2,000) | 1,548 (77.40%) | 481 (24.05%) |
+
+The full list of 54 unmatched names, including Goa (Mopa), Rajkot
+International Airport and Mumbai (Navi Mumbai), is in
+`artifacts/reports/public-openflights.json` under `openflights.all_routes.unmatched_names`.
+
+The comparison refits both no-festival LightGBM models on the same canonical
+DGCA data, eligible origins, 1–3-month horizons and version-aware COVID
+exclusions as Round 3. Both use seed 7, 150 rounds, one thread and the same
+six-month, horizon/scale conformal calibration protocol. WAPE and signed
+bias are passenger-weighted. Positive bias is overprediction. Coverage is
+row-weighted. Cold-start rows have fewer than 12 known non-COVID monthly
+observations at the decision. Reusing the Round 3 folds makes the comparison
+an ablation on those folds.
+
+The baseline reproduces all 32,532 prior P50 forecasts exactly across the
+eight eligible origins. Both models score the same 26,806 published observations.
+
+| Slice | Scored rows | WAPE baseline → OpenFlights | Calibrated P10–P90 coverage baseline → OpenFlights | Bias baseline → OpenFlights |
+| --- | ---: | ---: | ---: | ---: |
+| All | 26,806 | 15.89% → 15.91% | 79.50% → 79.48% | +2.40% → +2.30% |
+| 1 month | 9,036 | 14.96% → 15.00% | 79.97% → 79.66% | +2.60% → +2.51% |
+| 2 months | 8,876 | 16.62% → 16.68% | 78.86% → 79.06% | +1.33% → +1.30% |
+| 3 months | 8,894 | 16.07% → 16.03% | 79.67% → 79.72% | +3.31% → +3.12% |
+| Cold start (<12 months) | 3,860 | 26.72% → 26.98% | 72.33% → 72.12% | +15.98% → +16.39% |
+
+**Decision.** Keep the adapter and catalog, with the features off by default
+and available via `--openflights`. Pooled coverage meets the 76–84% band,
+while pooled WAPE rises by 0.0167 percentage points. Adoption required
+a decrease of at least 0.30 percentage points.
+
+To replay against the existing canonical DGCA observations, run from the
+repository root. The download option reuses both OpenFlights files after
+validating their receipts.
+
+```powershell
+.venv\Scripts\python.exe -m optivoyage.data.public.dgca_evaluate --openflights --download-on 2026-11-26
+```
+
+The run writes parsed airports and routes, the DGCA feature join and paired
+predictions under `artifacts/public-data/openflights/`. The JSON report at
+`artifacts/reports/public-openflights.json` includes per-origin calibration
+details, source hashes and the selection result.

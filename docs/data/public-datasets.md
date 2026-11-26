@@ -1249,3 +1249,181 @@ The comparison writes the Parquet and `artifacts/reports/public-db1b.json`.
 .venv\Scripts\python.exe -m optivoyage.data.public.db1b download --downloaded-on 2026-11-26
 .venv\Scripts\python.exe -m optivoyage.data.public.db1b_evaluate
 ```
+
+## Round 6 — Inside Airbnb calendar pickup
+
+Downloaded all four public calendar snapshots for Bangkok, Singapore and
+London on **2026-11-26**. Inside Airbnb publishes the data under
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Credit **Inside
+Airbnb** for the source calendars and listings summaries.
+[Inside Airbnb archive](https://insideairbnb.com/get-the-data/).
+
+| City | Snapshot | Calendar bytes | Listings summary bytes |
+| --- | --- | ---: | ---: |
+| Bangkok | 2025-12-28 | 25,993,407 | 5,340,808 |
+| Bangkok | 2026-03-30 | 13,772,435 | 3,071,988 |
+| Bangkok | 2026-06-29 | 25,955,190 | 5,771,627 |
+| Bangkok | 2026-09-22 | 26,243,775 | 5,649,960 |
+| Singapore | 2025-12-29 | 3,099,921 | 680,751 |
+| Singapore | 2026-03-30 | 1,020,540 | 241,335 |
+| Singapore | 2026-06-29 | 2,684,783 | 608,770 |
+| Singapore | 2026-09-23 | 2,685,997 | 605,307 |
+| London | 2025-12-13 | 87,038,525 | 16,185,467 |
+| London | 2026-03-21 | 48,739,362 | 9,557,019 |
+| London | 2026-06-19 | 82,435,981 | 16,046,567 |
+| London | 2026-09-17 | 81,630,947 | 15,620,858 |
+| **Total** | **12 snapshots** | **401,300,863** | **79,380,457** |
+
+The 480,681,320-byte download is below the 1.5 GB cap. Each file has a receipt
+with its source URL, city, snapshot date, download date, bytes, SHA-256,
+license and attribution in `artifacts/public-data/inside-airbnb/`.
+Listing coverage varies substantially across snapshots. The March publisher
+summaries have 16,444 Bangkok listings, 1,192 Singapore listings and 53,734
+London listings, compared with 31,069, 3,247 and 92,799 in June, respectively.
+
+The adapter reads the gzip calendars in 250,000-row chunks and uses the
+smaller listings summaries for `last_review`. A listing needs a review within
+the 12 calendar months through the scrape date and at least one open night in
+its observed future horizon (lead days 0–365, allowing for the scrape date
+and listing calendar start to differ). Listings with missing or future
+review dates, missing calendars or wholly unavailable calendars are excluded.
+The daily aggregate divides unavailable listing nights by eligible listings
+with a calendar row for that stay. A missing row contributes to neither
+count. The aggregate has 4,386 city–stay–scrape rows. Both comparisons require
+calendar rows for at least 90% of the scrape's eligible listings on each side
+of a pair, leaving 4,339 daily rows eligible for pairing. This screens
+partially observed dates near the scrape boundary. The flags mix reservations,
+host blocks and possible reopenings and give an occupancy proxy.
+[Inside Airbnb data assumptions](https://insideairbnb.com/data-assumptions/).
+
+### Calendar pace and hotel comparisons
+
+For each sampled stay date, use the nearest eligible scrape on or before
+the stay and at most 28 days away as the endpoint. Match each earlier
+scrape to that endpoint on listing ID and stay date, with eligibility and
+observed flags required on both sides. The ratio sums earlier unavailable
+nights and divides by endpoint unavailable nights in the same pairs. The
+still-unavailable share counts the intersection instead. The 440 pairs span
+217 distinct city–stay dates. Different lead buckets include different stays
+and may compare to different endpoint leads. Quarterly sampling gives no
+matched pace estimate inside 84 days except the endpoint itself.
+
+Generate the current small twin (seed 7, hash `d60a6a7f19bc`) in a temporary
+directory. Its 96 hotel products yield 2,216,668 completed net room nights
+through the latest completed stay week. Sum bookings minus cancellations
+visible at each weekly lead and compare both points at the calendar's lead
+days rounded down to weeks. The original `hotels-public` CSV underlying
+Round 1 supplies 435,594 realized room nights from noncancelled reservations.
+Use the recorded reservation lead plus the night offset for its daily curve.
+Both comparators use the same stay quarter and lead pair as the calendar, with
+weights given by endpoint unavailable nights. These sources cover different
+markets, inventory types and years.
+
+| Earlier lead (days) | Pairs | Calendar ratio | Still unavailable | Small twin | Hotels-public |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 84–111 | 150 | 52.70% | 42.41% | 10.25% | 54.36% |
+| 112–139 | 67 | 66.25% | 46.47% | 8.14% | 55.01% |
+| 168–195 | 65 | 51.88% | 34.28% | 0.07% | 28.41% |
+| 196–223 | 82 | 65.02% | 44.27% | 0.00% | 25.96% |
+| 252–279 | 17 | 74.78% | 40.61% | 0.00% | 13.92% |
+| 280–307 | 59 | 85.61% | 52.10% | 0.00% | 12.11% |
+
+At 84–111 days, the calendar ratios by stay quarter are as follows. There
+were no eligible Q1 pairs in this bucket after the daily coverage screen.
+
+| City | Q2 | Q3 | Q4 |
+| --- | ---: | ---: | ---: |
+| Bangkok | 35.1% (17) | 36.3% (23) | 41.5% (18) |
+| Singapore | 30.8% (19) | 26.9% (23) | 47.4% (18) |
+| London | 58.9% (4) | 58.9% (20) | 63.3% (8) |
+
+Removing pairs that involve a March scrape leaves 64 pairs in that bucket
+and yields 50.14% for Inside Airbnb, 11.67% for the twin and 49.31% for the
+Portuguese hotels. The gap therefore persists without the March coverage
+change. At the longest leads the gap between the two calendar measures and
+the hotel transactions is consistent with host blocks and changing calendar
+availability. The calendar ratios provide weak evidence for booking
+behavior at those leads. The independent hotel bookings support earlier
+pickup than the twin through the common lead range.
+
+### Forecasting later calendar occupancy
+
+Predict the occupancy proxy at the next quarterly scrape for the same city
+and stays up to 83 days after the target scrape. Each predictor uses its
+origin scrape's citywide aggregate and observed history. Eligibility is
+recomputed independently at each scrape, so a change in citywide
+occupancy can include changes in listing mix. Historical transitions must
+have been observable at the origin, have earlier stay dates than the target
+scrape, and share the same city and earlier lead bucket. The December-to-March
+transitions provide the first training data. March-to-June and
+June-to-September furnish the six scored origins across the three cities.
+
+Additive pickup adds the historical mean occupancy change. Multiplicative
+pickup uses the historical ratio of target to origin mean occupancy. The
+engine comparison calls `pickup_estimate` with origin listing count as the
+scale, historical mean target occupancy as the total prior, and historical
+mean origin-to-target share capped at one. It adds the predicted nonnegative
+pickup to the origin count. It uses unit prior strength at the first scored
+origin and fits the blend on the earlier point-in-time errors for the second.
+The quarterly panel supplies no independent origin for ratio-quantile
+calibration, so the comparison uses the blend's point forecast. All
+predictions are bounded to 0–100% occupancy.
+
+WAPE is the sum of absolute errors divided by the sum of absolute actuals,
+with equal weight for each city–stay forecast. Bias uses signed errors,
+with a positive value indicating overprediction. The first table scores
+later occupancy. The second scores net remaining change, using absolute
+observed changes as the denominator so reopenings cannot cancel pickup.
+Each cell gives WAPE / bias.
+
+| Earlier lead (days) | Forecasts | Engine pickup | Additive | Multiplicative |
+| --- | ---: | ---: | ---: | ---: |
+| All | 477 | 15.38% / −6.80% | 21.81% / −13.41% | 20.13% / −9.82% |
+| 84–111 | 112 | 18.17% / −3.92% | 16.45% / −0.35% | 20.52% / +1.48% |
+| 112–139 | 168 | 14.73% / −11.43% | 22.85% / −18.80% | 19.12% / −15.37% |
+| 140–167 | 168 | 13.06% / −5.83% | 27.77% / −22.81% | 21.95% / −17.26% |
+| 168–195 | 29 | 11.73% / +1.42% | 21.31% / −20.29% | 13.87% / −12.86% |
+
+| Earlier lead (days) | Engine pickup | Additive | Multiplicative |
+| --- | ---: | ---: | ---: |
+| All | 46.35% / −20.49% | 65.74% / −40.42% | 60.67% / −29.61% |
+| 84–111 | 35.35% / −7.62% | 32.01% / −0.69% | 39.93% / +2.89% |
+| 112–139 | 47.94% / −37.20% | 74.35% / −61.16% | 62.21% / −49.99% |
+| 140–167 | 86.49% / −38.62% | 183.94% / −151.09% | 145.36% / −114.34% |
+| 168–195 | 94.05% / +11.37% | 170.95% / −162.74% | 111.29% / −103.11% |
+
+**Decision — measured; proposals pending.** Keep the adapter and
+measurements. The published twin, pricing, demand code and presets retain
+their current parameters.
+
+- Test an additive alternative for completed hotel booking cohorts at 12–15
+  weeks. Use the mean post-decision net arrivals, floored at zero, from at
+  least eight completed cohorts for the same product and lead bucket.
+  Fall back to the destination hotel mean at the same sample floor, then
+  to the blend. Use the alternative where an independent rolling-origin
+  comparison beats the existing blend on WAPE without worsening absolute
+  bias. The calendar analogue gains 1.72 percentage
+  points of later-occupancy WAPE in that bucket. The gain came from London
+  and Singapore, while Bangkok favored the blend. The expected effect is
+  less underprediction at that lead where additive pickup validates. There
+  is no production gain estimate from this sample.
+- Test a hotel-only empirical lead distribution in an experimental twin
+  configuration. Convert the Round 1 room-night booking leads to whole
+  weeks, fold the tail beyond 26 weeks into week 26, normalize within each
+  stay quarter and use those weights for hotel lead allocation in place of
+  the gamma weights. Keep total hotel demand intensity, flight weights and
+  offer generation fixed for the comparison. Expect more on-the-books
+  hotel nights at 12–15 weeks and a smaller share of demand arriving after
+  those decisions. Check the realized net curve and horizon-level
+  spending and profit before considering a preset change.
+
+To reproduce from the repository root, run the download and evaluation in
+that order. Downloads reuse files after receipt verification. The evaluation
+writes daily, matched-pace and prediction Parquets in the source directory
+and the city/quarter/lead and city/origin breakdowns to
+`artifacts/reports/public-inside-airbnb.json`.
+
+```powershell
+.venv\Scripts\python.exe -B -m optivoyage.data.public.inside_airbnb --downloaded-on 2026-11-26
+.venv\Scripts\python.exe -B -m optivoyage.data.public.inside_airbnb_evaluate
+```

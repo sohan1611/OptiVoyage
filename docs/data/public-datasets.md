@@ -1725,3 +1725,161 @@ Keep the production defaults.
 The full matrix fit the 25-minute limit per small setting. Per-season
 results, pooled metrics and the default-equivalence digests are in
 `artifacts/reports/hotel-pace-decision-lead.json`.
+
+#### Purchase volume under realistic hotel pace
+
+The seasonal backtest uses the completed booking and cancellation ledgers
+at the evaluation clock. It counts accepted units on or after the decision
+Monday, subtracts cancellations dated in that same period, and floors the
+result at zero per product and stay week. The cancellation ledger has no
+booking-cohort link, so this is change in the net book. It can include
+cancellations of reservations made earlier. Bookings already on hand and
+unmet searches supply no sales. Units sell at the weighted average price
+of post-decision bookings when that price covers salvage, with sales
+capped at purchased units. The evaluation store has hidden access enabled.
+This calculation reads the booking and cancellation ledgers through the
+evaluation store's observed-table interface. Their post-decision events
+were unavailable to the decision.
+
+The point-in-time forecaster estimates unconstrained total demand. The
+backtest replaces the total quantiles with net remaining-demand quantiles
+using the median total, bookings visible through the previous Monday and
+historical pickup profiles. OptiVoyage samples 256 draws of those net
+arrivals and optimizes mean profit minus 0.5 times loss CVaR at 95%.
+Newsvendor uses the remaining quantiles directly. The history rules use
+last year's aggregate units or revenue to choose purchase quantities.
+The oracle knows both realized net pickups and realized prices.
+
+Incremental net pickup is the appropriate target when existing reservations
+already have inventory assigned. Including them again credits a new purchase
+for previously committed sales. If a new allotment replaces already sourced
+supply, that is a separate cost-saving decision. A cohort assignment would
+be needed to distinguish cancellations of new reservations from cancellations
+of older ones.
+
+The optimizer also models a separate loss of filled-block capacity when
+customers cancel too late to replace. Its scenario sales are capped at
+estimated retention times the purchase quantity. The settled backtest
+allows the full purchased capacity against the net book. This is a
+difference in capacity assumptions even though the net-arrival horizon
+matches. The public ledger does not identify which allotment sold each
+reservation or which cancelled rooms or seats could be resold.
+
+**Small data-driven windows.** Each case has 24 windows, a ₹5 crore budget per window, seed 7 and risk aversion 0.5.
+
+Unit counts cover each window's eligible offers. Lost is the backtest KPI on stocked items. Unmet is sellable units left unsold across all eligible rows. Currency is in ₹ lakh.
+
+| Case | Strategy | Kind | Bought | Sellable | Sold | Unsold | Lost | Unmet | Spend | Profit |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| A8 | Last year | Hotel | 30,220 | 60,200 | 29,110 | 1,110 | 30,606 | 31,090 | 2,430.12 | 321.65 |
+| A8 | Last year | Flight | 1,630 | 5,296 | 1,595 | 35 | 1,607 | 3,701 | 201.65 | 27.10 |
+| A8 | Proportional | Hotel | 30,285 | 60,200 | 29,138 | 1,147 | 30,350 | 31,062 | 2,429.20 | 322.75 |
+| A8 | Proportional | Flight | 1,670 | 5,296 | 1,619 | 51 | 1,688 | 3,677 | 200.75 | 25.49 |
+| A8 | Newsvendor | Hotel | 29,660 | 60,200 | 25,928 | 3,732 | 20,364 | 34,272 | 2,414.15 | 208.87 |
+| A8 | Newsvendor | Flight | 2,290 | 5,296 | 2,220 | 70 | 1,747 | 3,076 | 359.67 | 46.27 |
+| A8 | OptiVoyage | Hotel | 23,450 | 60,200 | 21,355 | 2,095 | 27,220 | 38,845 | 1,893.03 | 204.91 |
+| A8 | OptiVoyage | Flight | 1,740 | 5,296 | 1,666 | 74 | 1,925 | 3,630 | 277.76 | 31.57 |
+| A8 | Oracle | Hotel | 31,075 | 60,200 | 31,069 | 6 | 3,251 | 29,131 | 2,535.08 | 518.44 |
+| A8 | Oracle | Flight | 2,940 | 5,296 | 2,938 | 2 | 378 | 2,358 | 429.83 | 85.74 |
+| B16 | Last year | Hotel | 31,400 | 47,055 | 26,831 | 4,569 | 19,610 | 20,224 | 2,420.53 | 215.81 |
+| B16 | Last year | Flight | 1,820 | 7,649 | 1,803 | 17 | 2,927 | 5,846 | 191.68 | 29.48 |
+| B16 | Proportional | Hotel | 31,370 | 47,055 | 27,020 | 4,350 | 19,421 | 20,035 | 2,427.81 | 224.05 |
+| B16 | Proportional | Flight | 1,950 | 7,649 | 1,927 | 23 | 2,840 | 5,722 | 204.22 | 30.42 |
+| B16 | Newsvendor | Hotel | 16,800 | 47,055 | 14,645 | 2,155 | 21,436 | 32,410 | 1,348.03 | 138.31 |
+| B16 | Newsvendor | Flight | 2,970 | 7,649 | 2,946 | 24 | 2,906 | 4,703 | 499.35 | 74.05 |
+| B16 | OptiVoyage | Hotel | 8,410 | 47,055 | 7,886 | 524 | 21,256 | 39,169 | 665.82 | 93.80 |
+| B16 | OptiVoyage | Flight | 1,710 | 7,649 | 1,710 | 0 | 2,693 | 5,939 | 254.84 | 39.41 |
+| B16 | Oracle | Hotel | 28,525 | 47,055 | 28,517 | 8 | 2,676 | 18,538 | 2,355.63 | 479.24 |
+| B16 | Oracle | Flight | 4,250 | 7,649 | 4,238 | 12 | 322 | 3,411 | 560.46 | 106.97 |
+
+**Planning demand vs realized sellable demand.** Numbers in the demand columns are averages per eligible product and stay-week item. Median WAPE here scores net sellable demand on the selected windows.
+
+| Case | Kind | Items | Scenario P50 | Scenario mean | Realized | Median WAPE | Capacity retention | Planned retail, ₹ | Realized retail, ₹ | Offer cost, ₹ |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| A8 | Hotel | 508 | 161.33 | 188.07 | 118.50 | 57.41% | 92.11% | 9,069 | 9,762 | 8,406 |
+| A8 | Flight | 138 | 46.97 | 54.57 | 38.38 | 42.15% | 92.32% | 16,465 | 17,673 | 15,180 |
+| B16 | Hotel | 496 | 116.82 | 140.20 | 94.87 | 57.80% | 90.16% | 9,433 | 10,269 | 8,796 |
+| B16 | Flight | 138 | 57.76 | 65.76 | 55.43 | 25.96% | 90.90% | 18,175 | 19,435 | 16,961 |
+
+Price and cost averages use realized sellable units as weights across the same items.
+
+**Constraint diagnostic.** For each eligible item, test an additional lot when stocked or the first legal order when unstocked. This test holds every other quantity fixed. A profit flip is a positive expected gain that becomes nonpositive after the change in portfolio loss CVaR.
+
+| Measure | A8 | B16 |
+| --- | ---: | ---: |
+| Eligible items | 646 | 634 |
+| Items stocked | 490 | 353 |
+| Stocked at offer cap | 1 | 0 |
+| Stocked at lot-rounded minimum | 90 | 117 |
+| Opening minimum exceeds offer | 0 | 0 |
+| Unstocked with scenario P50 below minimum | 8 | 1 |
+| Unstocked with realized sellable units at least minimum | 146 | 262 |
+| Blocked by total budget | 0 | 0 |
+| Blocked by destination cap | 81 | 0 |
+| Blocked by supplier cap | 0 | 0 |
+| Feasible next orders | 564 | 634 |
+| Feasible with nonpositive mean gain | 138 | 213 |
+| Feasible positive mean gain that flips under CVaR | 417 | 420 |
+| Feasible with positive risk-adjusted gain | 9 | 1 |
+| Scenario item prices below salvage | 0 | 0 |
+
+**Ablations.** Each row changes one input or objective term and keeps the original realized accounting and case oracle. Profit, spend and worst window are in ₹ lakh. Sell-through is the mean over windows.
+
+| Case | Run | Profit | Oracle share | Spend | Sell-through | Loss windows | Worst window |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| A8 | Baseline | 236.47 | 39.14% | 2,170.79 | 91.80% | 1 | -22.22 |
+| A8 | Realized demand only | 443.28 | 73.37% | 2,954.42 | 95.38% | 0 | 11.39 |
+| A8 | Risk aversion 0 | 259.77 | 42.99% | 2,744.75 | 88.42% | 4 | -29.96 |
+| A8 | Constant forecast median | 131.77 | 21.81% | 2,996.70 | 77.58% | 7 | -32.69 |
+| A8 | Realized retail price only | 333.51 | 55.20% | 2,777.50 | 90.37% | 1 | -27.62 |
+| A8 | Fully reusable capacity | 264.86 | 43.84% | 2,606.14 | 90.76% | 1 | -26.15 |
+| B16 | Baseline | 133.21 | 22.72% | 920.67 | 95.18% | 0 | 0.95 |
+| B16 | Realized demand only | 386.53 | 65.94% | 2,636.64 | 94.07% | 0 | 3.98 |
+| B16 | Risk aversion 0 | 200.12 | 34.14% | 1,709.82 | 91.24% | 1 | -3.11 |
+| B16 | Constant forecast median | 106.02 | 18.09% | 2,782.31 | 75.29% | 7 | -17.47 |
+| B16 | Realized retail price only | 285.97 | 48.78% | 2,086.30 | 92.73% | 1 | -4.50 |
+| B16 | Fully reusable capacity | 210.13 | 35.84% | 1,702.32 | 93.53% | 1 | -2.57 |
+
+**Cause and decision.** B16's global budget topped out at 16.2% used
+in any window, and every eligible next order remained feasible. The
+MILP returned an optimal solver status without fallback in all 24
+windows. It uses product lot size and the lot-rounded minimum, with no
+separate offer-block multiple, price ceiling or positive-margin constraint.
+Prices below salvage would suppress scenario sales. All sampled item
+prices covered salvage in both runs.
+
+At B16, 420 of 421 feasible increments with positive expected profit
+became nonpositive after the portfolio CVaR adjustment. This local check
+measures additions to the chosen portfolio. It does not search across
+reallocations. Modeled hotel retail averaged ₹9,433 against a realized
+₹10,269 and an offer cost of ₹8,796, weighted by realized sellable demand
+over the same items. The narrower modeled spread and the filled-block
+capacity assumption reduced headroom for downside risk. OptiVoyage
+bought 8,410 of the 47,055 eligible hotel nights and sold 7,886.
+
+A shortage of median forecast units did not drive the low purchase
+volume. The average B16 hotel item had a scenario P50 of 116.82 nights
+against 94.87 realized. The 57.80% median error on the net decision
+target also shows why the earlier 7.03% rolling-origin total-demand
+WAPE cannot stand in for purchase accuracy. Giving the optimizer realized
+demand improved both targeting and certainty. Giving it certainty at
+its own median instead more than tripled spend and reduced realized
+profit, with seven losing windows. That sensitivity used the existing
+greedy fallback in one window per case. Using realized retail prices
+also improved profit, with future price levels known and retail price
+uncertainty removed.
+
+Dropping the risk penalty increased B16 profit by ₹66.91 lakh and created
+one losing window. Under A8 it increased the losing-window count from
+one to four. The fully reusable-capacity sensitivity increased B16
+profit by ₹76.92 lakh and also created one losing window. It represents
+the evaluator's reusable-capacity assumption. The data do not validate
+that assumption for live allotments whose cancelled inventory may be
+hard to resell. The net-arrival definition, pricing method, risk target
+and filled-block capacity model stay as configured. Every strategy's
+small baseline reproduced the earlier A8 and B16 results. The tiny
+baseline figures are carried forward because there is no product change.
+
+Per-window and per-item diagnostics, strategy totals and the unchanged
+before/after comparisons are in
+`artifacts/reports/hotel-pace-underbuying.json`.

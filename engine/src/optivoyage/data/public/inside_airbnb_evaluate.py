@@ -162,11 +162,11 @@ def _hotels_curve(path: Path) -> tuple[NDArray[np.float64], dict[str, object]]:
         + stays["arrival_date_day_of_month"].astype(str),
         format="%Y-%B-%d",
     )
-    nights = stays["stays_in_weekend_nights"] + stays["stays_in_week_nights"]
-    position = np.repeat(np.arange(len(stays)), nights.to_numpy(dtype=int))
+    nights = (stays["stays_in_weekend_nights"] + stays["stays_in_week_nights"]).to_numpy(dtype=int)
+    position = np.repeat(np.arange(len(stays)), nights)
     offset = np.arange(len(position)) - np.repeat(nights.cumsum() - nights, nights)
     stay = arrival.iloc[position].reset_index(drop=True) + pd.to_timedelta(offset, unit="D")
-    lead = stays["lead_time"].iloc[position].reset_index(drop=True) + np.asarray(offset)
+    lead = stays["lead_time"].iloc[position].reset_index(drop=True) + offset
     return _event_curve(stay.dt.quarter, lead, pd.Series(1, index=stay.index)), {
         "source": str(path),
         "realized_room_nights": len(stay),

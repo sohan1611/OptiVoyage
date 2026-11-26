@@ -1313,20 +1313,23 @@ directory. Its 96 hotel products yield 2,216,668 completed net room nights
 through the latest completed stay week. Sum bookings minus cancellations
 visible at each weekly lead and compare both points at the calendar's lead
 days rounded down to weeks. The original `hotels-public` CSV underlying
-Round 1 supplies 435,594 realized room nights from noncancelled reservations.
-Use the recorded reservation lead plus the night offset for its daily curve.
+Round 1 supplies 255,040 realized room nights from noncancelled reservations.
+Use the recorded reservation lead plus the zero-based night offset for its
+daily curve. Expanding those offsets positionally fixes a row-index alignment
+error in the initial comparison, which reported 435,594 nights and a 54.36%
+share at 84–111 days.
 Both comparators use the same stay quarter and lead pair as the calendar, with
 weights given by endpoint unavailable nights. These sources cover different
 markets, inventory types and years.
 
 | Earlier lead (days) | Pairs | Calendar ratio | Still unavailable | Small twin | Hotels-public |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| 84–111 | 150 | 52.70% | 42.41% | 10.25% | 54.36% |
-| 112–139 | 67 | 66.25% | 46.47% | 8.14% | 55.01% |
-| 168–195 | 65 | 51.88% | 34.28% | 0.07% | 28.41% |
-| 196–223 | 82 | 65.02% | 44.27% | 0.00% | 25.96% |
-| 252–279 | 17 | 74.78% | 40.61% | 0.00% | 13.92% |
-| 280–307 | 59 | 85.61% | 52.10% | 0.00% | 12.11% |
+| 84–111 | 150 | 52.70% | 42.41% | 10.25% | 52.98% |
+| 112–139 | 67 | 66.25% | 46.47% | 8.14% | 49.50% |
+| 168–195 | 65 | 51.88% | 34.28% | 0.07% | 25.30% |
+| 196–223 | 82 | 65.02% | 44.27% | 0.00% | 21.40% |
+| 252–279 | 17 | 74.78% | 40.61% | 0.00% | 8.43% |
+| 280–307 | 59 | 85.61% | 52.10% | 0.00% | 6.92% |
 
 At 84–111 days, the calendar ratios by stay quarter are as follows. There
 were no eligible Q1 pairs in this bucket after the daily coverage screen.
@@ -1338,7 +1341,7 @@ were no eligible Q1 pairs in this bucket after the daily coverage screen.
 | London | 58.9% (4) | 58.9% (20) | 63.3% (8) |
 
 Removing pairs that involve a March scrape leaves 64 pairs in that bucket
-and yields 50.14% for Inside Airbnb, 11.67% for the twin and 49.31% for the
+and yields 50.14% for Inside Airbnb, 11.67% for the twin and 48.05% for the
 Portuguese hotels. The gap therefore persists without the March coverage
 change. At the longest leads the gap between the two calendar measures and
 the hotel transactions is consistent with host blocks and changing calendar
@@ -1427,3 +1430,150 @@ and the city/quarter/lead and city/origin breakdowns to
 .venv\Scripts\python.exe -B -m optivoyage.data.public.inside_airbnb --downloaded-on 2026-11-26
 .venv\Scripts\python.exe -B -m optivoyage.data.public.inside_airbnb_evaluate
 ```
+
+### Round 6 follow-up — hotel lead-time calibration held after backtesting
+
+The hotel-only empirical candidate moved booking pace much closer to the
+observed hotel curves. At 84–111 days it still overshot the corrected hotel
+reference by 12.06 percentage points on tiny and 11.55 on small.
+OptiVoyage profit fell 94% on tiny's five data-driven windows and turned
+negative in its fixed summer window. The production presets retain their
+original timing and regression thresholds.
+
+For each reservation in the Hotel Booking Demand CSV, count one room-night
+per night of stay and add its zero-based stay offset to the recorded
+reservation lead. Gross includes cancelled reservations, matching the twin's
+accepted bookings before its separate cancellation process. Kept is the
+noncancelled subset used for the realized hotel pace comparator. Leisure uses
+Resort Hotel, city uses City Hotel, and international uses the resort shape
+as an assumption where no separate reference is available.
+
+| Lead at least (weeks) | Resort gross | Resort kept | City gross | City kept |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 92.30% | 89.61% | 92.57% | 88.62% |
+| 2 | 87.85% | 83.93% | 86.96% | 81.10% |
+| 4 | 80.74% | 76.06% | 77.71% | 70.47% |
+| 8 | 67.76% | 62.35% | 62.58% | 54.44% |
+| 12 | 57.96% | 52.95% | 50.54% | 42.01% |
+| 16 | 48.79% | 44.24% | 40.42% | 32.19% |
+| 20 | 40.57% | 36.32% | 32.27% | 23.98% |
+| 26 | 27.85% | 24.23% | 21.53% | 14.60% |
+| 39 | 9.42% | 8.06% | 9.66% | 4.56% |
+| 52 | 1.58% | 1.48% | 2.69% | 1.41% |
+
+There were 173,001 gross and 119,887 kept resort nights, and 236,256 gross
+and 135,153 kept city nights. Strictly past 182 days, the gross and kept
+shares were 27.57% and 23.98% for resort, and 21.31% and 14.37% for city.
+In whole lead weeks, the shares at week 27 or earlier booking dates were
+26.00% and 22.60% for resort, and 20.09% and 13.35% for city.
+
+| Timing input | Preset baseline | Experimental hotels |
+| --- | --- | --- |
+| International / leisure / city gamma means | 8 / 5 / 2.5 weeks | Resort / resort / city gross profiles |
+| Shape | Gamma, 2.0 | Empirical bin weights, uniform within each bin |
+| Seasonal adjustment | Stretch by 1.4 when seasonality × event pressure reaches 1.3 | Separate April–September and October–March profiles based on stay date |
+| Maximum lead | 26 weeks for both products | 52 weeks for hotels, with longer leads folded into week 52 |
+| First offer | Week 20 | Week 20 |
+
+The candidate uses the following week-bin boundaries, with an exclusive
+upper bound: 0, 1, 2, 4, 8, 12, 16, 20, 26, 32, 39, 46, 52, 53. Divide
+each count by its row total and the number of weeks in its bin. Use the
+stay Monday's month for the simulated profile. In the source, April–September
+gross mean leads were 20.55 weeks for the resort and 18.67 for the city,
+versus 13.21 and 12.47 weeks in October–March.
+
+| Profile | Gross nights per bin in order |
+| --- | --- |
+| Resort, October–March | 8432, 4422, 6380, 11179, 6577, 5130, 4033, 5194, 3486, 2049, 2261, 1036, 1386 |
+| Resort, April–September | 4883, 3285, 5913, 11278, 10387, 10732, 10188, 16802, 14070, 12284, 6149, 4112, 1353 |
+| City, October–March | 8965, 7160, 12096, 20729, 12876, 8094, 4746, 4662, 3311, 3183, 3231, 1283, 2285 |
+| City, April–September | 8594, 6078, 9759, 15036, 15555, 15822, 14498, 20713, 13564, 7991, 8220, 3742, 4063 |
+
+The 52-week hotel window captures most of the long tail while both presets
+retain complete booking exposure for their first stay week. The simulator
+generates pre-history booking weeks and backfills matching FX dates, anchored
+to the original rates. The candidate retains the baseline shared draws for
+all flight facts and uses a separate seed stream for hotel facts. Temporary
+dataset roots isolate each run.
+
+The pace table uses the same round-6 stay-quarter matching and endpoint
+weights. Hotel bookings and cancellations are summed through each comparison
+week for completed stays. The public hotel reference uses the corrected
+night offsets.
+
+| Earlier lead (days) | Inside Airbnb | Hotels-public | Tiny baseline → candidate | Small baseline → candidate |
+| --- | ---: | ---: | ---: | ---: |
+| 84–111 | 52.70% | 52.98% | 9.80% → 65.04% | 10.25% → 64.53% |
+| 112–139 | 66.25% | 49.50% | 7.62% → 63.19% | 8.14% → 62.52% |
+| 168–195 | 51.88% | 25.30% | 0.07% → 35.36% | 0.07% → 34.47% |
+| 196–223 | 65.02% | 21.40% | 0.00% → 30.32% | 0.00% → 29.62% |
+| 252–279 | 74.78% | 8.43% | 0.00% → 12.26% | 0.00% → 12.18% |
+| 280–307 | 85.61% | 6.92% | 0.00% → 10.31% | 0.00% → 10.16% |
+
+| Measure | Tiny baseline → candidate | Small baseline → candidate |
+| --- | ---: | ---: |
+| Max gross lead CDF gap, leisure (pp) | 47.44 → 1.98 | 47.10 → 2.28 |
+| Max gross lead CDF gap, city (pp) | No city products | 61.01 → 3.07 |
+| Max gross lead CDF gap, international (pp) | 35.63 → 2.20 | 35.44 → 1.79 |
+| Gross hotel bookings before first offer (lead ≥ 21) | 2.12% → 36.81% | 2.26% → 36.26% |
+| Net hotel nights on books before the 8-week decision (lead ≥ 9) | 32.75% → 66.68% | 32.24% → 66.56% |
+| LightGBM rolling-origin WAPE | 14.61% → 10.38% | 10.36% → 5.80% |
+| LightGBM P10–P90 coverage | 78.03% → 79.80% | 77.97% → 79.84% |
+
+The maximum absolute CDF gap compares weekly gross bookings on completed
+stays with the whole-week source distribution including the original tail.
+Both flight lead histograms and all 13 product-keyed flight tables per
+preset matched exactly in the two runs. Tiny had 25,968 gross and 23,432 net
+completed flight seats, with mean gross lead 6.817 weeks. Small had 205,198
+gross and 185,346 net, with mean lead 6.800 weeks. In both runs and presets,
+the gross P10/P50/P90 were 2/6/14 weeks.
+
+Strategy backtests use a ₹5 crore budget per season, seed 7, risk aversion
+0.5 and an eight-week decision before the first stay week. Data-driven
+windows select each destination/year's four-week peak using booking units
+from completed stays 52 weeks earlier. Profit is in INR lakh. The oracle
+share uses the total oracle profit for the same run.
+
+| Strategy | Tiny data-driven profit | Tiny oracle share | Small data-driven profit | Small oracle share |
+| --- | ---: | ---: | ---: | ---: |
+| Naive last year | −63.23 → −89.95 | −218.92% → −400.06% | 348.75 → −13.33 | 57.72% → −2.72% |
+| Proportional | −69.09 → −97.21 | −239.21% → −432.36% | 348.24 → −5.69 | 57.64% → −1.16% |
+| Newsvendor greedy | 9.02 → 0.43 | 31.24% → 1.89% | 255.14 → 24.82 | 42.23% → 5.06% |
+| OptiVoyage | 6.13 → 0.38 | 21.23% → 1.69% | 236.47 → 47.18 | 39.14% → 9.63% |
+| Oracle | 28.88 → 22.48 | 100% → 100% | 604.18 → 490.03 | 100% → 100% |
+
+Small selects 24 windows in each run, with six start dates changing.
+Across the 18 windows with matching dates, OptiVoyage goes from ₹172.27
+lakh to ₹38.42 lakh (38.29% to 9.85% of oracle), and the oracle goes
+from ₹449.95 lakh to ₹390.29 lakh. Small's data-driven OptiVoyage
+spend drops from ₹2,170.79 lakh to ₹947.65 lakh, and its mean
+sell-through drops from 91.80% to 81.59%. The history strategies
+spend close to their baseline totals and sell about 71% of units,
+down from about 96%. OptiVoyage gains rank in this comparison as
+history-based profits turn negative.
+
+The four standard small windows provide a fixed-calendar cross-check.
+
+| Strategy | Small fixed-window profit | Small fixed-window oracle share |
+| --- | ---: | ---: |
+| Naive last year | 202.63 → 118.32 | 40.15% → 23.75% |
+| Proportional | 179.39 → 134.22 | 35.55% → 26.94% |
+| Newsvendor greedy | 262.55 → 124.70 | 52.02% → 25.03% |
+| OptiVoyage | 272.59 → 125.20 | 54.01% → 25.13% |
+| Oracle | 504.66 → 498.17 | 100% → 100% |
+
+Tiny selects the same five windows in both runs. On the separately pinned
+summer 2026 window, OptiVoyage profit falls from ₹14.58 lakh to a ₹1.09 lakh
+loss. The oracle's profit falls from ₹36.49 lakh to ₹14.90 lakh.
+Earlier gross bookings leave less inventory demand after the decision, and
+the twin still charges cancellations after the decision against net arrivals.
+This reduces both the available profit and the share captured by the
+planner. On the data-driven windows, OptiVoyage cuts spend from ₹56.90 lakh
+to ₹36.66 lakh while mean sell-through drops from 94.00% to 85.00%.
+The history strategies continue spending close to their old totals because
+they use prior-year stay totals or revenue. Their mean sell-through drops
+from 50.67% to 33.15% for last year and from 49.62% to 32.36% for
+proportional. In the four small fixed windows, OptiVoyage went from
+₹93.20 lakh ahead of proportional to ₹9.02 lakh behind it while the oracle
+declined by ₹6.49 lakh. These losses trigger the hold on applying the
+hotel timing.

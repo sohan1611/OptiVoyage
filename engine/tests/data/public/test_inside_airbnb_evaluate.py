@@ -1,5 +1,6 @@
 import itertools
 from datetime import date
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -8,11 +9,34 @@ import pytest
 from optivoyage.data.public.inside_airbnb import HORIZON, Calendar, Snapshot
 from optivoyage.data.public.inside_airbnb_evaluate import (
     METHODS,
+    _hotels_curve,
     forecast_snapshots,
     matched_pace,
     summarize_forecasts,
     summarize_pace,
 )
+
+
+def test_hotel_curve_counts_each_night_once_and_excludes_cancelled(tmp_path: Path) -> None:
+    source = tmp_path / "hotels.csv"
+    pd.DataFrame(
+        {
+            "arrival_date_year": [2026, 2026, 2026],
+            "arrival_date_month": ["March", "March", "April"],
+            "arrival_date_day_of_month": [31, 31, 5],
+            "lead_time": [7, 90, 0],
+            "stays_in_weekend_nights": [0, 5, 0],
+            "stays_in_week_nights": [2, 0, 2],
+            "is_canceled": [0, 1, 0],
+        }
+    ).to_csv(source, index=False)
+
+    curve, info = _hotels_curve(source)
+
+    assert info["realized_room_nights"] == 4
+    assert curve[:, 0].tolist() == [1, 3, 0, 0]
+    assert curve[0, 7:9].tolist() == [1, 0]
+    assert curve[1, 7:10].tolist() == [1, 1, 0]
 
 
 def test_pace_matches_same_listing_nights_and_preserves_reopenings() -> None:

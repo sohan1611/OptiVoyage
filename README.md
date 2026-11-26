@@ -13,6 +13,20 @@ Given a maximum budget, OptiVoyage recommends which hotel and flight inventory t
 3. **Decisions** — a fast budget allocator for what-if questions and an exact portfolio optimizer that maximizes expected profit minus a CVaR penalty within the budget, plus pricing, buy-timing and risk analysis.
 4. **Console** — a web app that turns all of this into a buy plan: what, where, when, how many, at what price, with expected profit, risk and the reasons behind each line.
 
+## Results (simulated market)
+
+Full dataset: 36 destinations, 540 products and 3.13 million bookings. Six peak seasons from Diwali 2024 to summer 2026, a ₹5 Cr maximum budget per season, and profit realized against hidden true demand.
+
+| Strategy | Realized profit, 6 seasons | Share of perfect-foresight profit |
+| --- | --- | --- |
+| OptiVoyage | ₹4.59 Cr | 48.7% |
+| Newsvendor benchmark | ₹4.58 Cr | 48.6% |
+| Buy last year's volume | ₹1.63 Cr | 17.3% |
+| Proportional split | ₹0.74 Cr | 7.8% |
+| Perfect foresight (upper bound) | ₹9.43 Cr | 100% |
+
+The demand forecaster's error (WAPE) is 10.5%, against 38.7% for a seasonal-naive baseline, and 78.5% of actual demand falls inside its 80% interval. OptiVoyage earns about 2.8× the last-year rule and beats both history-based rules in every season. It is on par with the newsvendor benchmark (three seasons each) and adds risk control, purchase timing, pricing and live re-planning. Details are in section 13 of the [architecture document](docs/OptiVoyage_Architecture.pdf).
+
 ## Repository structure
 
 ```

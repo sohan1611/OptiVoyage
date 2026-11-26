@@ -601,3 +601,83 @@ Conclusion: at risk aversion 0, OptiVoyage earns within 2% of "buy last year's v
 | With calendar | 18.84% | 16.8 / 18.4 / 19.9% | 80.6% | 83.68 L |
 
 Holidays made forecasts worse at every lead and left profit flat (within noise), so the calendar stays opt-in and off by default for this dataset. Likely reason: two years of history give each holiday one or two training examples, and these hotels' demand is driven more by season than by single holidays. Re-test when longer histories or India data arrive.
+
+## Round 3: India domestic air traffic — acquisition blocked
+
+On 2026-11-26, the official DGCA catalogue exposed monthly Air Traffic PDFs
+through September 2026, operator/Total Domestic tables in PDF and XLSX, and
+domestic city-pair PDF/XLSX listings for January–December 2019 and
+January–October 2026. The year index includes 2019–2026; continuous monthly
+coverage and report contents have not been verified.
+
+Catalogue JSON can be retrieved through the portal's public content POST.
+Report downloads resolve through the portal's configured S3 hostname,
+`public-prd-dgca.s3.ap-south-1.amazonaws.com`, outside the approved
+`dgca.gov.in` source host. Representative PDF/XLSX paths on `www.dgca.gov.in`
+returned 404. Acquisition stopped at this boundary, with no mirror or S3
+requests and **0 traffic files / 0 traffic bytes** downloaded.
+
+Seven catalogue/script responses (**88,039 bytes**) and dated SHA-256 receipts
+are preserved under `artifacts/public-data/raw/dgca/`. See
+[DGCA source availability](mappings/dgca-availability.md) for exact pages,
+formats, request reproduction details, copyright terms and the blocked
+evaluation table. Government provenance does not establish a separate
+Government Open Data License grant.
+
+Monthly forecast WAPE/coverage with and without India festivals, COVID shock
+treatment, and Market Twin correlation/deviation remain unmeasured. No
+adapter or parser dependency was introduced, no festival or twin parameter
+was changed, and no partially synthetic dataset was imported. Proceeding
+requires an approved report-serving URL or authorization covering the
+portal's configured asset host; historical release/revision availability
+also needs verification for a strictly point-in-time evaluation.
+
+### Round 3 continuation: DGCA city pairs acquired and evaluated
+
+The configured official S3 asset host was subsequently authorized. The
+initial blocked acquisition section above is historical; current results
+are documented in [the DGCA mapping and measured evaluation](mappings/dgca.md).
+
+Downloaded **102 traffic files / 13,456,493 bytes**, covering **94 consecutive
+months, January 2019–October 2026**: 92 monthly XLSX, two PDF alternatives
+for XLSX links returning 403, and eight annual Total Domestic workbooks.
+The tidy table contains **106,157 directional route-month observations**
+and **3,701 directional labels**. No month is missing. Every monthly route
+sum matches its own published total; six differences against the separate
+national totals are retained and listed in the mapping. Every source has
+dated SHA-256/size receipts; traffic files record both portal and S3 URLs.
+
+On identical rows at eight expanding monthly decision origins, with 1/2/3
+month horizons and COVID 2020–2021 excluded from both targets and lags:
+
+| Model | Overall WAPE | H1 / H2 / H3 WAPE | P10–P90 coverage |
+| --- | ---: | ---: | ---: |
+| LightGBM, without India festivals | **15.89%** | 14.96 / 16.62 / 16.07% | 65.67% |
+| LightGBM, with India festivals | 16.10% | 15.26 / 16.76 / 16.27% | 65.47% |
+| Seasonal naive, with visible-history fallback | 18.24% | 17.81 / 18.65 / 18.25% | 80.00% |
+| Moving average | 17.20% | 16.11 / 17.39 / 18.10% | 78.71% |
+
+Festival features worsen WAPE at every horizon and are not retained in the
+selected monthly feature set. The provided CSV is unchanged. LightGBM's
+raw intervals under-cover the nominal 80%, despite better point accuracy.
+
+There are 26,806 scored rows per model over 24 target months, July 2024 to
+September 2026, covering 94.50% of passenger volume in those reports.
+Unseen routes, unmatched future route rows and source-version delays limit
+coverage; January–March 2026 has no scored origin. Every training target
+and lag respects the decision cutoff and ETag-verified S3 Last-Modified.
+Those timestamps are a publication proxy: initial public release/link dates
+and earlier overwritten vintages remain unverified. These scores are a
+version-aware retrospective test, not a fully audited publication replay.
+
+The unchanged `small` twin's 14 domestic flight products give monthly-index
+correlation **0.6028** with DGCA and mean absolute deviation **0.19234**.
+The mapping proposes a domestic-flight-only monthly multiplier, including
+**1.560 in July** and **0.693 in December**, with all 12 values and the
+normalization method. No twin parameters were changed. The comparison is
+national traffic versus a selected leisure-heavy portfolio.
+
+The optional weekly import/backtest was skipped because booking timing,
+fares and supplier terms would remain mostly synthetic. No dependency was
+added; the two PDFs use the installed Xpdf `pdftotext` 4.06. Offline tests
+cover report shapes, totals, unit changes, temporal masking and receipts.

@@ -1112,3 +1112,140 @@ The run writes parsed airports and routes, the DGCA feature join and paired
 predictions under `artifacts/public-data/openflights/`. The JSON report at
 `artifacts/reports/public-openflights.json` includes per-origin calibration
 details, source hashes and the selection result.
+
+## Round 5 — BTS DB1B Market fares
+
+BTS lists **2025 Q2** as the last quarterly DB1B Market release. This round
+uses the four consecutive quarters from **2024 Q3 to 2025 Q2**. The source
+is US federal public-domain data from the US Department of Transportation,
+Bureau of Transportation Statistics, TranStats, *Airline Origin and
+Destination Survey (DB1B Market)*. The direct PREZIP downloads and their
+dated URL, byte count, SHA-256, license and attribution receipts go in
+`artifacts/public-data/db1b/`.
+[TranStats release information](https://www.transtats.bts.gov/releaseinfo.asp)
+and [market fields](https://transtats.bts.gov/DL_SelectFields.aspx?QO_fu146_anzr=b4vtv0+n0q+Qr56v0n6v10+f748rB&gnoyr_VQ=FHK).
+
+Downloaded **421,935,216 bytes** (421.94 MB) on **2026-11-26**. `SOURCES.md`
+and the per-archive JSON receipts are stored beside the ZIPs.
+
+| Archive | Bytes | SHA-256 |
+| --- | ---: | --- |
+| [2024 Q3](https://transtats.bts.gov/PREZIP/Origin_and_Destination_Survey_DB1BMarket_2024_3.zip) | 107,964,122 | `b67439c62446f8bc98dfdca72e1cd05a5727d92bd9ffd57e744d459094cc55cf` |
+| [2024 Q4](https://transtats.bts.gov/PREZIP/Origin_and_Destination_Survey_DB1BMarket_2024_4.zip) | 109,087,449 | `e129d9f32abc0c920abfe485a109af95cb8862af80073ab17c400a3b0cc04145` |
+| [2025 Q1](https://transtats.bts.gov/PREZIP/Origin_and_Destination_Survey_DB1BMarket_2025_1.zip) | 94,587,240 | `6541728831788264d4c7da33ba20eb69d1e65d3bf97f75c32ae79e7084725b41` |
+| [2025 Q2](https://transtats.bts.gov/PREZIP/Origin_and_Destination_Survey_DB1BMarket_2025_2.zip) | 110,296,405 | `e137271888e48ff2b6eb404d0f2ea532b3266aba64362249b42d05858ad87db2` |
+
+The adapter reads the ZIP CSV in 200,000-row chunks and computes exact
+passenger-weighted fare statistics with temporary Parquet and a four-thread
+DuckDB aggregation. Each output row is a directional airport pair and
+calendar quarter. Traffic is the positive, whole passenger count on distinct
+airport pairs with positive nonstop distance and domestic itinerary geography
+codes 1 or 2. The Parquet records the observed sample and the estimated
+volume at **10×** the DB1B 10% sample. The expansion estimates traffic for
+the survey population of reporting carriers. Distance is passenger-weighted
+`NonStopMiles`. Carrier count uses distinct known on-line ticketing codes,
+with the `99` interline placeholder excluded.
+
+Fare statistics exclude bulk fares, unusable or nonfinite values, prorated
+market fares under **$25**, and fares exceeding **$3 per flown market mile**.
+The last screen follows BTS's yield ceiling using the published relation
+between prorated market fare and flown miles. The Market archive supplies
+the prorated fare but lacks the itinerary fare needed to apply BTS's $50
+itinerary floor. Passengers with screened fares remain in total traffic. A
+separate count tracks passengers represented in the fare distribution. The
+quantiles use the first fare reaching the requested cumulative passenger
+share. The coefficient of variation uses the weighted population standard
+deviation divided by the weighted mean. [BTS Air Fares methodology](https://data.bts.gov/stories/s/Air-Fares/gsyp-spgc).
+
+The primary comparison uses a balanced DB1B panel with at least 100 fared
+sample passengers in every quarter. The twin baseline is the current `small`
+preset generated in a temporary directory. It uses observed domestic flight
+market quotes across all lead weeks, grouped by product and travel quarter.
+Each market-quarter or product-quarter has equal weight in the dispersion
+summary. The fare-distance fit gives each market or product equal weight and
+regresses log mean fare on log nonstop distance in km. Binned median fares
+are indexed to each dataset's fitted fare at the geometric midpoint of the
+distance range. The seasonal index removes each series' four-quarter
+geometric mean before pooling. This compares proportional swings over the
+same four calendar quarters, with one observation of each season.
+
+The price-response estimate regresses log expanded passengers on log mean
+fare with directional-market and calendar-quarter fixed effects. Standard
+errors cluster both directions of the same airport pair. Sensitivity checks
+use median fare, fared-sample traffic, the twin distance range and sample
+floors of 30 and 300. Capacity, demand shocks, competition and changing fare
+mix can move both variables. The coefficient describes equilibrium fares
+and sales. The pricing diagnosis measures the response to a TBO markup at
+fixed quote and availability near 1.40×, a different estimand.
+
+### Recorded measurements
+
+The four ZIPs contained **32,570,394** CSV rows. The combined
+`artifacts/public-data/db1b/market-quarter.parquet` contains **274,084**
+market-quarters and occupies **9,426,525 bytes**. It represents **61,726,007**
+sampled directional passenger trips, or **617,260,070** after expansion.
+**55,543,941** sampled passenger trips (90.0%) have a retained fare. The
+balanced comparison uses **9,954** directional markets (39,816 observations).
+The small preset uses seed 7 and config hash `d60a6a7f19bc`, with **20,034**
+quotes across **14** domestic flight products and 56 product-quarters.
+
+| Fare structure | DB1B | Small twin |
+| --- | ---: | ---: |
+| Median within-series-quarter P90/P10 | 3.21× | 1.27× |
+| Median within-series-quarter coefficient of variation | 52.4% | 9.8% |
+| Fare-distance log-log slope, full support | 0.289 | 0.461 |
+| Fare-distance log-log slope, shared 396–1,525 km range | 0.051 | 0.461 |
+| Pooled quarterly peak-to-trough swing | 8.9% | 36.2% |
+| Median within-series quarterly peak-to-trough swing | 16.1% | 44.1% |
+
+The shared distance range includes 4,371 DB1B markets and all 14 twin
+products. Rank correlations are 0.118 and 0.890, respectively. Both datasets
+have rising median fares across the four distance bands. Fares rise more
+sharply with distance for the twin within the shared range.
+
+| Distance band (km, rounded) | DB1B median fare index | Small twin median fare index |
+| --- | ---: | ---: |
+| 396–554 | 1.006 | 0.804 |
+| 554–777 | 1.049 | 0.829 |
+| 777–1,088 | 1.124 | 1.043 |
+| 1,088–1,525 | 1.171 | 1.329 |
+
+DB1B transactions have much wider within-market-quarter dispersion than
+twin quotes have within a product-quarter. Transactions mix airlines, fare
+classes, lead times and connecting itineraries. The twin measures repeated
+quotes for a single product. Both pooled indices peak in 2024 Q4, with a
+larger swing in the twin. This period covers one seasonal cycle in two
+different markets.
+
+| Quarter transition | DB1B fare change | Small twin fare change |
+| --- | ---: | ---: |
+| 2024 Q3 → 2024 Q4 | +8.9% | +36.2% |
+| 2024 Q4 → 2025 Q1 | −0.5% | −7.6% |
+| 2025 Q1 → 2025 Q2 | −4.7% | −10.3% |
+
+The primary price-response coefficient is **−0.558** (95% clustered CI
+**−0.643 to −0.473**, 5,063 airport-pair clusters). A 1% higher market fare
+is associated with about 0.56% fewer passenger trips within market after
+absorbing quarter effects. The sensitivity coefficients are −0.472 for median
+fare, −0.570 for fared traffic, −0.773 in the shared distance range, and
+−0.564 and −0.397 at the 30- and 300-passenger sample floors. The equilibrium
+association is numerically closer to the fitted −2.5 than the twin's −5.1
+and considerably shallower than either ceiling response. It leaves the
+conditional conversion response at a 1.40× markup unidentified.
+
+**Decision — measured; proposals pending.** Keep the adapter, aggregate and
+measurement report. The transaction mix precludes selecting a numerical quote
+noise parameter. A single U.S. seasonal cycle supplies a comparison for the
+Indian twin without establishing its calibration target. The price-response
+design supplies an association without identifying a TBO markup coefficient.
+No numeric parameter change is proposed from this evidence. This round makes
+no change to the twin, pricing or presets.
+
+To reproduce from the repository root, use the dated download command and
+then run the comparison. Download reuses archives with matching receipts.
+The comparison writes the Parquet and `artifacts/reports/public-db1b.json`.
+
+```powershell
+.venv\Scripts\python.exe -m optivoyage.data.public.db1b download --downloaded-on 2026-11-26
+.venv\Scripts\python.exe -m optivoyage.data.public.db1b_evaluate
+```

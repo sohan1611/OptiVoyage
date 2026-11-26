@@ -10,6 +10,8 @@ import numpy as np
 import pandas as pd
 import typer
 
+from optivoyage.demand.conformal import HorizonCalibration
+from optivoyage.demand.diagnostics import interval_diagnostics
 from optivoyage.demand.lgbm import MODEL_DEFAULTS
 
 app = typer.Typer(help="Download, prepare and evaluate official monthly domestic passenger data.")
@@ -152,6 +154,27 @@ def _matrix(frame: pd.DataFrame, columns: list[str], levels: list[str]) -> pd.Da
     return matrix
 
 
+def calibration_split(training: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Reserve six recent completed target months behind an earlier, version-aware fit.
+
+    The auxiliary fit precedes every calibration decision, and excludes all
+    calibration target months, including alternate horizons of the same target.
+    Production point models still use their original full expanding history.
+    """
+    months = pd.DatetimeIndex(training["month"].unique()).sort_values()
+    recent = training.loc[training["month"].isin(months[-6:])].copy()
+    first_origin = recent["origin_month"].min()
+    cutoff = first_origin - pd.Timedelta(nanoseconds=1)
+    prefix = training.loc[
+        training["available_on"].le(cutoff)
+        & training["month"].lt(first_origin)
+        & training["origin_month"].lt(first_origin)
+    ].copy()
+    if prefix.empty or recent.empty:
+        raise ValueError("Monthly calibration requires an earlier available training prefix")
+    return prefix, recent
+
+
 def rolling_evaluate(
     examples: pd.DataFrame,
     options: EvaluationOptions = EvaluationOptions(),
@@ -198,6 +221,8 @@ def rolling_evaluate(
         target = np.log1p(training["passengers"].to_numpy(float)) - training["log_base"].to_numpy(
             float
         )
+        prefix, calibration_rows = calibration_split(training)
+        calibration_audit: list[dict[str, object]] = []
         audit.append(
             {
                 "origin": str(origin.date()),
@@ -210,6 +235,14 @@ def rolling_evaluate(
                 "scored_passengers": int(testing["passengers"].sum()),
                 "series": int(testing.loc[scorable, "series"].nunique()),
                 "seasonal_fallback_rows": int(testing.loc[scorable, "seasonal_fallback"].sum()),
+                "calibration_start": str(calibration_rows["month"].min().date()),
+                "calibration_end": str(calibration_rows["month"].max().date()),
+                "calibration_first_decision": str(calibration_rows["decision"].min()),
+                "calibration_rows": len(calibration_rows),
+                "calibration_prefix_rows": len(prefix),
+                "calibration_prefix_max_month": str(prefix["month"].max().date()),
+                "calibration_prefix_max_available_on": str(prefix["available_on"].max()),
+                "calibration_groups": calibration_audit,
             }
         )
         for festivals in (False, True):
@@ -226,6 +259,13 @@ def rolling_evaluate(
                 "min_data_in_leaf": 80,
             }
             values = []
+            calibration_values = []
+            prefix_levels = sorted(prefix["series"].unique())
+            prefix_matrix = _matrix(prefix, columns, prefix_levels)
+            calibration_matrix = _matrix(calibration_rows, columns, prefix_levels)
+            prefix_target = np.log1p(prefix["passengers"].to_numpy(float)) - prefix[
+                "log_base"
+            ].to_numpy(float)
             for quantile in (0.1, 0.5, 0.9):
                 model = lgb.train(
                     params | {"alpha": quantile},
@@ -236,11 +276,44 @@ def rolling_evaluate(
                 values.append(
                     np.maximum(np.expm1(prediction + testing["log_base"].to_numpy(float)), 0)
                 )
+                auxiliary = lgb.train(
+                    params | {"alpha": quantile},
+                    lgb.Dataset(prefix_matrix, label=prefix_target, categorical_feature=["series"]),
+                    num_boost_round=options.rounds,
+                )
+                calibration_values.append(
+                    np.asarray(auxiliary.predict(calibration_matrix, num_threads=1), dtype=float)
+                    + calibration_rows["log_base"].to_numpy(float)
+                )
             result = testing[["series", "origin_month", "month", "horizon", "passengers"]].rename(
                 columns={"passengers": "actual"}
             )
             result[["p10", "p50", "p90"]] = np.sort(np.column_stack(values), axis=1)
+            interval_calibration = HorizonCalibration.fit(
+                np.maximum(np.sort(np.column_stack(calibration_values), axis=1), 0),
+                np.log1p(calibration_rows["passengers"].to_numpy(float)),
+                calibration_rows["horizon"].to_numpy(np.int64),
+            )
+            result[["raw_p10", "raw_p50", "raw_p90"]] = result[["p10", "p50", "p90"]]
+            corrected = np.maximum(
+                np.expm1(
+                    interval_calibration.apply(
+                        np.log1p(result[["p10", "p50", "p90"]].to_numpy(float)),
+                        testing["horizon"].to_numpy(np.int64),
+                    )
+                ),
+                0,
+            )
+            result[["p10", "p90"]] = corrected[:, [0, 2]]
             result["model"] = "lightgbm_festivals" if festivals else "lightgbm"
+            calibration_audit.append(
+                {
+                    "model": result["model"].iloc[0],
+                    "pooled_log_adjustment": interval_calibration.pooled,
+                    "min_rows": interval_calibration.min_rows,
+                    "groups": interval_calibration.groups,
+                }
+            )
             rows.append(result)
         for baseline in ("seasonal_naive", "moving_average"):
             result = testing[["series", "origin_month", "month", "horizon", "passengers"]].rename(
@@ -270,9 +343,18 @@ def rolling_evaluate(
     metrics: dict[str, object] = {}
     for model, frame in predictions.groupby("model"):
         frame = frame.loc[frame["actual"].notna()]
-        metrics[str(model)] = score(frame) | {
-            "by_horizon": {str(h): score(g) for h, g in frame.groupby("horizon")}
+        model_metrics: dict[str, object] = dict(score(frame)) | {
+            "by_horizon": {str(h): score(g) for h, g in frame.groupby("horizon")},
+            "interval_diagnostics": interval_diagnostics(frame.assign(date=frame["month"])),
         }
+        if str(model).startswith("lightgbm"):
+            raw = frame.drop(columns=["p10", "p50", "p90"]).rename(
+                columns={"raw_p10": "p10", "raw_p50": "p50", "raw_p90": "p90"}
+            )
+            model_metrics["raw_interval_diagnostics"] = interval_diagnostics(
+                raw.assign(date=raw["month"])
+            )
+        metrics[str(model)] = model_metrics
     return predictions, {
         "options": asdict(options),
         "metrics": metrics,
@@ -281,6 +363,7 @@ def rolling_evaluate(
         "covid": "Exclude 2020-2021 target and lag observations. No interpolation; score recovery/normal demand only.",
         "availability": "Each workbook version is visible only at/after its ETag-verified S3 Last-Modified and month end. This enforces temporal cutoffs against observed asset versions; S3 timestamps are a publication proxy, not proof of historical public release or portal-link availability. Initial publication dates and earlier vintages remain unverified.",
         "baseline_intervals": "Empirical 10th/90th log residuals on earlier version-available training examples, separately by horizon.",
+        "calibration": "Auxiliary trees fit before every calibration decision; six most recent completed, version-visible target months estimate signed finite-sample central-80% log CQR corrections by horizon and fixed predicted-scale decade (minimum 100 rows), falling back to horizon then pooled. Production trees/P50 unchanged. No evaluation residual is used to calibrate its own forecast; no settings selected on evaluation folds.",
         "model": f"Pooled direct monthly LightGBM quantiles, existing MODEL_DEFAULTS; log1p demand offset by visible recent demand; {options.rounds} fixed rounds, 31 leaves, no held-out tuning. Weekly entry point is incompatible with monthly observations.",
         "calendar_selection": "Calendar ablation is exploratory; keep only on lower pooled WAPE on identical rows. Reusing these folds for selection is not an independent validation of the selected feature set.",
     }

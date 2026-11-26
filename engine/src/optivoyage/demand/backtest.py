@@ -10,6 +10,7 @@ from numpy.typing import NDArray
 
 from optivoyage.data.store import DatasetStore
 from optivoyage.demand.baseline import QUANTILE_COLUMNS, QUANTILES, SeasonalNaiveForecaster
+from optivoyage.demand.diagnostics import interval_diagnostics
 from optivoyage.demand.lgbm import ForecasterOptions, LightGBMQuantileForecaster
 from optivoyage.demand.unconstrain import unconstrain
 from optivoyage.domain.time import week_start
@@ -105,6 +106,18 @@ class BacktestReport:
             "baselines": {name: asdict(value) for name, value in self.baselines.items()},
             "folds": self.folds,
             "seconds": self.seconds,
+            "interval_diagnostics": interval_diagnostics(
+                self.predictions.rename(
+                    columns={
+                        "target_unconstrained": "actual",
+                        "q10": "p10",
+                        "q50": "p50",
+                        "q90": "p90",
+                        "decision_lead": "horizon",
+                        "stay_week": "date",
+                    }
+                )
+            ),
         }
 
 
@@ -325,6 +338,14 @@ def run_backtest(
                 "test_rows": len(fold.test),
                 "fit_cutoff": str(model.fit_cutoff),
                 "calibration_start": str(model.calibration_weeks[0]),
+                "calibration_end": str(model.calibration_weeks[-1]),
+                "calibration_rows": model.calibration.rows,
+                "calibration_unique_targets": len(
+                    train.loc[
+                        train["stay_week"].isin(model.calibration_weeks), KEYS
+                    ].drop_duplicates()
+                ),
+                "calibration_adjustments_log": model.calibration.adjustments,
             }
         )
     combined = {name: pd.concat(rows, ignore_index=True) for name, rows in predictions.items()}

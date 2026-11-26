@@ -132,6 +132,8 @@ def evaluate(
         "provenance": provenance,
         "model_version": model.version,
         "forecast": forecast,
+        "forecast_interval_diagnostics": forecast.get("interval_diagnostics"),
+        "interval_diagnostics_scope": "Central P10/P50/P90 normalized pinball, width in room-nights, two tail miss rates, horizon, predicted-scale decade and target calendar quarter. Null for older saved reports; retrain in a fresh temporary dataset root to obtain diagnostics.",
         "evaluation_target": "Observable capacity-based reconstructed gross completed room-night demand; not hidden lost-demand truth.",
         "budget_rule": "0.50 * 4 * 0.75 * median gross completed-week observed INR revenue (full sample).",
         "strategy_backtest": seasonal_comparison(store, scaled_budget(store)),

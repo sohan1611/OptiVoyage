@@ -6,6 +6,7 @@ import pytest
 
 from optivoyage.data.public.dgca_evaluate import (
     EvaluationOptions,
+    calibration_split,
     festival_features,
     monthly_examples,
     monthly_index,
@@ -84,6 +85,39 @@ def test_rolling_ablation_and_training_cutoff() -> None:
         origins[0]["decision"]
     )
     assert predictions["horizon"].unique().tolist() == [1, 2, 3]
+    assert pd.Timestamp(origins[0]["calibration_prefix_max_available_on"]) < pd.Timestamp(
+        origins[0]["calibration_first_decision"]
+    )
+    for _, model in predictions.loc[predictions["model"].str.startswith("lightgbm")].groupby(
+        "model"
+    ):
+        np.testing.assert_array_equal(model["p50"], model["raw_p50"])
+    metrics = report["metrics"]["lightgbm"]
+    assert "raw_interval_diagnostics" in metrics
+    # The missing February observation is retained prospectively but not scored.
+    assert set(metrics["interval_diagnostics"]["by_horizon"]) == {"1", "3"}
+
+
+def test_calibration_split_excludes_all_horizons_and_unpublished_labels() -> None:
+    panel, calendar = sample()
+    examples = monthly_examples(panel, calendar)
+    decision = pd.Timestamp("2023-12-31")
+    training = examples.loc[examples["available_on"].le(decision)].copy()
+    prefix, calibration = calibration_split(training)
+    assert calibration["month"].nunique() == 6
+    assert set(prefix["month"]).isdisjoint(calibration["month"])
+    assert prefix["available_on"].max() < calibration["origin_month"].min()
+    assert prefix["month"].max() < calibration["origin_month"].min()
+    assert prefix["origin_month"].max() < calibration["origin_month"].min()
+
+
+def test_evaluation_outcomes_cannot_calibrate_their_own_forecasts() -> None:
+    panel, calendar = sample()
+    options = EvaluationOptions(start="2023-12", end="2023-12", rounds=5)
+    expected, _ = rolling_evaluate(monthly_examples(panel, calendar), options)
+    panel.loc[panel["month"].ge("2024-01-01"), "passengers"] *= 100
+    actual, _ = rolling_evaluate(monthly_examples(panel, calendar), options)
+    pd.testing.assert_frame_equal(expected.drop(columns="actual"), actual.drop(columns="actual"))
 
 
 def test_metrics_and_complete_year_index() -> None:

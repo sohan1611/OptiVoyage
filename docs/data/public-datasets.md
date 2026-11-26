@@ -681,3 +681,269 @@ The optional weekly import/backtest was skipped because booking timing,
 fares and supplier terms would remain mostly synthetic. No dependency was
 added; the two PDFs use the installed Xpdf `pdftotext` 4.06. Offline tests
 cover report shapes, totals, unit changes, temporal masking and receipts.
+
+## Interval calibration measurement: 2026-11-26
+
+The monthly DGCA evaluator and the weekly registered forecaster are different
+training paths. The registered name `lightgbm_quantile_cqr` describes the weekly
+model: it reserves the last **eight completed stay weeks** for split CQR, the
+preceding 10% of development weeks for early stopping, and earlier weeks for
+trees and seasonality. It estimates signed finite-sample corrections in
+**log1p demand units**, pooling products and decision leads. Calibration targets
+never fit the trees; rolling-origin training reconstructs targets using only
+origin-visible observations. The holdout is recent, rather than old, although
+eight weeks provide limited seasonal diversity and repeated leads share the
+same product/stay outcome. It has 312 calibration rows / 104 unique hotel
+product-stays, and 2,880 rows / 960 unique small-preset product-stays per fold.
+These row counts are not independent sample counts. Fold reports now expose
+both counts, calibration dates and signed log corrections.
+
+DGCA previously used **raw three-quantile monthly trees with no conformal
+calibration at all**. Importing the weekly tree defaults did not apply the
+weekly CQR step. Its 65.67% coverage therefore does not establish failure of
+the existing weekly calibration. Under-coverage occurs at every monthly
+horizon, scale decade and calendar quarter. Both tails miss too often:
+20.52% of observations fall below P10 and 13.81% exceed P90. Of all misses,
+59.77% are below and 40.23% above; this suggests both insufficient width and
+some overprediction. Quarter-level tail direction reverses: Q3 predominantly
+misses below P10, while Q1/Q4 predominantly miss above P90. Widening can
+improve coverage without correcting that seasonal point-forecast bias.
+
+### Point-in-time monthly correction
+
+1. Retain the original production trees, full available training history,
+   round count, features and P50. At each origin, select the six most recent
+   **completed target months with version-visible labels** from training.
+2. Fit separate auxiliary P10/P50/P90 trees on an earlier prefix whose target
+   months, originating months and source availability all precede the earliest
+   calibration origin. Exclude every horizon of each calibration target month
+   from this prefix. Auxiliary predictions on the recent block are out of
+   sample. Later calibration rows can use features visible at their own
+   historical decisions; no future label enters those features.
+3. For each row, compute the signed score
+   `max(log1p(P10) - log1p(y), log1p(y) - log1p(P90))`.
+   Take order statistic `ceil((n + 1) * 0.8)`, capped at `n`, by horizon and
+   fixed predicted-scale decade `floor(log10(1 + P50))`. A group needs **100
+   rows**; otherwise use its horizon pool, then the overall calibration pool.
+   Group identity uses predicted P50, never the observed future outcome.
+   Log residuals make the correction proportional to demand scale instead
+   of imposing one passenger-count expansion on routes of very different sizes.
+4. Subtract/add the correction to the production log bounds. Signed scores
+   permit shrinkage when needed; project the lower and upper bounds around
+   the original median, convert back to nonnegative counts and retain P50
+   exactly. Save raw bounds alongside corrected bounds for paired comparison.
+
+The six-month window and 100-row rule were fixed before scoring this change;
+neither settings nor corrections were selected using evaluation-fold losses,
+coverage or profits. Earlier evaluation targets can become ordinary completed,
+version-visible history at later decisions. An outcome never calibrates its
+own forecast. Festival and nonfestival models use identical splits and rules.
+Auxiliary-prefix timestamps, calibration dates/counts and each group's
+correction/count are included in the monthly JSON report. The eight measured
+origins have **9,620–20,904** calibration rows, with 12–18 retained
+horizon/fallback groups in the nonfestival model; the smallest retained group
+has 101 rows. Pooling fallback is logged. Large row counts do not remove shared
+route/month shocks, and corrections transferred from earlier auxiliary trees
+to later production trees have no exact exchangeability guarantee.
+
+The weekly calibration is retained because both weekly datasets already meet
+the pooled acceptance band. Changing its pooling would also affect the
+separately fitted net-arrival models used by procurement. The diagnostics
+below expose its weaker subgroups without selecting new weekly parameters
+from those evaluation results.
+
+### Paired forecast results
+
+Independent before/after runs use identical observations, seed 7 and folds.
+Weekly runs use Fourier seasonality, four fit threads and default tree rounds.
+The hotel dataset is the original complete-week, no-calendar import at
+`artifacts/public-data/seasonal/datasets/hotels-public`, content hash
+`2cf205f96929c431ed567ec5d68725d0e0f3405dcaedcdf944e82fbb65f554a6`.
+The monthly run uses the documented version-aware DGCA canonical observations,
+150 rounds, one thread, no festivals, and the original eight eligible origins.
+
+Pinball below averages **P10/P50/P90** losses and divides by mean actual
+demand, so all three datasets use the same definition. Mean width is in
+passengers per route-month for DGCA and demand units per product-week for
+weekly datasets. Coverage is row-weighted; WAPE is demand-weighted. Repeated
+item/lead/origin rows retain their established evaluation weights.
+
+| Dataset (scored rows) | Coverage before → after | P50 WAPE before → after | Normalized pinball before → after | Mean width before → after |
+| --- | ---: | ---: | ---: | ---: |
+| DGCA (26,806) | 65.67% → **79.50%** | 15.8894% → 15.8894% | 0.053910 → 0.053561 | 4,646.56 → 6,659.06 |
+| Hotels-public (1,716) | 80.71% → **80.71%** | 17.1961% → 17.1961% | 0.058962 → 0.058962 | 178.24 → 178.24 |
+| Small preset (15,840) | 78.19% → **78.19%** | 10.1894% → 10.1894% | 0.034764 → 0.034764 | 60.31 → 60.31 |
+
+All pooled coverages meet **76–84%**; WAPE changes by **0.0000 percentage
+points**, within the ±0.2-point limit. The existing weekly seven-quantile
+normalized pinball metric remains 0.054222 for hotels and 0.032042 for small.
+The festival DGCA ablation also reaches 79.57% coverage with its P50 unchanged;
+the original calendar selection conclusion is unchanged. All prospective
+monthly P50 values, including unscored candidates and both baselines, match
+the baseline exactly.
+
+| Dataset / horizon | Rows | Coverage before → after |
+| --- | ---: | ---: |
+| DGCA / 1 month | 9,036 | 68.05% → 79.97% |
+| DGCA / 2 months | 8,876 | 65.29% → 78.86% |
+| DGCA / 3 months | 8,894 | 63.64% → 79.67% |
+| Hotels / 4 weeks | 312 | 83.01% → 83.01% |
+| Hotels / 8 weeks | 572 | 79.20% → 79.20% |
+| Hotels / 12 weeks | 832 | 80.89% → 80.89% |
+| Small / 4 weeks | 2,880 | 84.93% → 84.93% |
+| Small / 8 weeks | 5,280 | 78.45% → 78.45% |
+| Small / 12 weeks | 7,680 | 75.48% → 75.48% |
+
+Scale group `k` means `10**k <= 1 + predicted P50 < 10**(k+1)` in each
+dataset's own units. These fixed bands distinguish small and large products
+without using later outcomes to label a series.
+
+| Dataset / scale group k | Rows | Coverage before → after |
+| --- | ---: | ---: |
+| DGCA / 0 | 113 | 73.45% → 76.11% |
+| DGCA / 1 | 490 | 70.00% → 78.78% |
+| DGCA / 2 | 4,685 | 65.12% → 78.85% |
+| DGCA / 3 | 14,122 | 65.00% → 79.05% |
+| DGCA / 4 | 6,995 | 67.16% → 80.59% |
+| DGCA / 5 | 401 | 62.34% → 86.28% |
+| Hotels / 0 | 99 | 85.86% → 85.86% |
+| Hotels / 1 | 908 | 78.08% → 78.08% |
+| Hotels / 2 | 605 | 84.79% → 84.79% |
+| Hotels / 3 | 104 | 75.00% → 75.00% |
+| Small / 0 | 1 | 0.00% → 0.00% |
+| Small / 1 | 5,676 | 77.20% → 77.20% |
+| Small / 2 | 10,163 | 78.75% → 78.75% |
+
+Seasons here are **target calendar quarters**, not the procurement peak
+windows. Very small groups do not support precise conditional conclusions.
+
+| Dataset / quarter | Rows | Coverage before → after |
+| --- | ---: | ---: |
+| DGCA / Q1 | 3,348 | 64.81% → 76.43% |
+| DGCA / Q2 | 5,958 | 66.63% → 80.14% |
+| DGCA / Q3 | 10,556 | 64.90% → 77.83% |
+| DGCA / Q4 | 6,944 | 66.43% → 82.98% |
+| Hotels / Q1 | 494 | 77.33% → 77.33% |
+| Hotels / Q2 | 546 | 82.60% → 82.60% |
+| Hotels / Q3 | 312 | 83.33% → 83.33% |
+| Hotels / Q4 | 364 | 80.22% → 80.22% |
+| Small / Q1 | 3,840 | 77.99% → 77.99% |
+| Small / Q2 | 4,320 | 79.54% → 79.54% |
+| Small / Q3 | 5,040 | 77.74% → 77.74% |
+| Small / Q4 | 2,640 | 77.12% → 77.12% |
+
+| Dataset | Below P10, all rows, before → after | Above P90, all rows, before → after | Below / above share of misses, before → after |
+| --- | ---: | ---: | ---: |
+| DGCA | 20.52% → 13.34% | 13.81% → 7.16% | 59.77 / 40.23% → 65.07 / 34.93% |
+| Hotels | 8.22% → 8.22% | 11.07% → 11.07% | 42.60 / 57.40% → 42.60 / 57.40% |
+| Small | 8.72% → 8.72% | 13.09% → 13.09% | 40.00 / 60.00% → 40.00 / 60.00% |
+
+Calibration meets the pooled requirement without eliminating conditional
+miscalibration: the largest DGCA routes over-cover, and small-preset lead 12
+and the largest hotel group still under-cover. Symmetric log CQR preserves
+point estimates and does not force each tail to 10%. No additional adjustment
+was selected using these subgroup scores.
+
+To regenerate forecast diagnostics without writing generated data or models
+inside the repository, run from its root:
+
+```powershell
+$measurementRoot = Join-Path $env:TEMP ("ov-intervals-" + [guid]::NewGuid().ToString("N"))
+@'
+import json
+import sys
+from pathlib import Path
+from optivoyage.data.store import DatasetStore, ensure_dataset
+from optivoyage.data.public.dgca_evaluate import evaluate
+from optivoyage.demand.backtest import run_backtest
+
+output = Path(sys.argv[1])
+output.mkdir(parents=True)
+evaluate(Path("artifacts/public-data/canonical/dgca"), output / "dgca")
+stores = {
+    "hotels": DatasetStore.open(Path("artifacts/public-data/seasonal"), "hotels-public"),
+    "small": ensure_dataset("small", output),
+}
+for name, store in stores.items():
+    report = run_backtest(store, model_options={"backend": "fourier", "n_jobs": 4})
+    (output / f"{name}.json").write_text(json.dumps(report.to_dict(), indent=2))
+    report.predictions.to_parquet(output / f"{name}.parquet", index=False)
+'@ | .venv\Scripts\python.exe - "$measurementRoot"
+```
+
+The monthly report contains both `raw_interval_diagnostics` and corrected
+`interval_diagnostics`. The weekly report contains `interval_diagnostics`;
+the public-hotel wrapper also exposes it as `forecast_interval_diagnostics`.
+For previously registered reports without these fields the wrapper emits
+null rather than inferring missing scores. The existing seven-quantile
+pinball field retains its definition.
+
+### Procurement profit regression
+
+Independent before/after runs refit at each decision with Fourier seasonality
+and seed 7, using the original supplier/economic/risk assumptions. Hotel
+windows are the four dated destination-scoped `--season` windows listed above,
+with **risk aversion 0** and budget **₹48,971,157.53 per season**. Small uses
+its four supported preset seasons, budget **₹50,000,000 per season**, and risk
+0 for the paired comparison below. Every full per-season result record,
+including spend, realized profit, inventory counts and modeled CVaR, matches
+exactly before/after. Profit loss is **0.00%**, within the 1% limit.
+
+| Dataset / season | OptiVoyage profit before (INR lakh) | After (INR lakh) |
+| --- | ---: | ---: |
+| Hotels / Algarve 2016 | 14.0998 | 14.0998 |
+| Hotels / Lisbon 2016 | 31.2577 | 31.2577 |
+| Hotels / Lisbon 2017 | 14.8968 | 14.8968 |
+| Hotels / Algarve 2017 | 23.2290 | 23.2290 |
+| **Hotels total** | **83.4833** | **83.4833** |
+| Small / summer 2025 | 72.0689 | 72.0689 |
+| Small / Diwali 2025 | 67.6187 | 67.6187 |
+| Small / Christmas 2025 | 24.3404 | 24.3404 |
+| Small / summer 2026 | 86.0688 | 86.0688 |
+| **Small total, risk 0** | **250.0968** | **250.0968** |
+
+For example, replay the destination-scoped hotel comparison with generated
+output outside the repository:
+
+```powershell
+.venv\Scripts\python.exe -m optivoyage backtest strategies --dataset hotels-public --root artifacts/public-data/seasonal --budget 48971157.53 --risk-aversion 0 --seed 7 --season peak-algarve-2016:2016-08-22:2016-09-12:algarve --season peak-lisbon-2016:2016-09-12:2016-10-03:lisbon --season peak-lisbon-2017:2017-06-12:2017-07-03:lisbon --season peak-algarve-2017:2017-07-31:2017-08-21:algarve --output "$measurementRoot\hotels-profit.json"
+.venv\Scripts\python.exe -m optivoyage backtest strategies --preset small --root "$measurementRoot" --budget 50000000 --risk-aversion 0 --seed 7 --output "$measurementRoot\small-profit.json"
+```
+
+Monthly DGCA changes do not enter the weekly procurement path. Public-hotel
+procurement additionally uses direct net-arrival forecasts; the small preset
+uses its existing pickup profiles. Their weekly CQR implementation and all
+forecast quantiles remain unchanged, verified with exact DataFrame comparisons
+on both independent forecast reruns. This regression establishes preservation
+of existing decisions, rather than evidence about procurement using monthly
+DGCA intervals.
+
+The existing small-preset regression at the default **risk aversion 0.5**
+also passes its pre-existing pinned profit and spend checks for **all five
+strategies** in every season. Its OptiVoyage profits are:
+
+| Small preset / season, risk 0.5 | Before (INR lakh) | After (INR lakh) |
+| --- | ---: | ---: |
+| Summer 2025 | 72.7924 | 72.7924 |
+| Diwali 2025 | 73.5614 | 73.5614 |
+| Christmas 2025 | 23.2136 | 23.2136 |
+| Summer 2026 | 88.4882 | 88.4882 |
+| **Total** | **258.0556** | **258.0556** |
+
+### Verification
+
+Repository-wide Ruff lint and format checks pass. The engine non-slow suite
+passes **814 tests** (41 slow tests deselected); the selected forecaster and
+backtest slow suite passes **3 tests**, including small-preset accuracy and
+coverage, full-preset training and the pinned small-preset strategy regression.
+Focused calibration/diagnostic/temporal-isolation tests pass **10 tests**.
+The shared default pytest temporary directory was inaccessible; fresh explicit
+temporary directories outside the repository resolved the fixture errors.
+Mypy remains a separate review check.
+
+```powershell
+.venv\Scripts\python.exe -m ruff check .
+.venv\Scripts\python.exe -m ruff format --check .
+.venv\Scripts\python.exe -m pytest -q -m "not slow" engine/tests --basetemp "$env:TEMP\ov-interval-fast-$([guid]::NewGuid().ToString('N'))"
+.venv\Scripts\python.exe -m pytest -q -m slow engine/tests/demand/test_forecast_models.py engine/tests/demand/test_forecast_backtest.py engine/tests/backtest --basetemp "$env:TEMP\ov-interval-slow-$([guid]::NewGuid().ToString('N'))"
+```

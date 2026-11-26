@@ -78,6 +78,13 @@ def test_forecast_backtest_report(
             assert isinstance(payload[name], float)
             assert np.isfinite(payload[name])
     json.dumps(payload, allow_nan=False)
+    diagnostics = payload["interval_diagnostics"]
+    assert diagnostics["coverage_p10_p90"] == pytest.approx(report.coverage_p10_p90)
+    assert set(diagnostics["by_horizon"]) == {"4", "8", "12"}
+    assert diagnostics["mean_interval_width"] > 0
+    assert all(
+        fold["calibration_rows"] >= fold["calibration_unique_targets"] for fold in report.folds
+    )
 
 
 def test_forecast_origin_target_reconstruction_ignores_later_facts(
@@ -192,7 +199,7 @@ def test_forecast_small_accuracy_and_performance(
     elapsed = perf_counter() - started
     record_property("small_train_backtest_seconds", elapsed)
     assert report.wape <= 0.85 * report.baselines["seasonal_naive"].wape
-    assert 0.75 <= report.coverage_p10_p90 <= 0.85
+    assert 0.76 <= report.coverage_p10_p90 <= 0.84
     evaluated = evaluate_forecast(replace(store, allow_hidden=True), report)
     assert evaluated.ground_truth_wape is not None
     assert elapsed < 240

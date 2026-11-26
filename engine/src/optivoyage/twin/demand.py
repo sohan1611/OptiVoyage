@@ -8,9 +8,10 @@ import pandas as pd
 from scipy.special import gammainc
 
 from optivoyage.config import DynamicsConfig, SimulationConfig
+from optivoyage.domain.enums import ProductKind
 from optivoyage.domain.time import week_start
 from optivoyage.twin.catalog import Catalog
-from optivoyage.twin.seasonality import weekly_seasonality
+from optivoyage.twin.seasonality import calibrate_flight_demand, weekly_seasonality
 
 type FloatArray = npt.NDArray[np.float64]
 
@@ -162,6 +163,13 @@ def build_demand(
         * (1.0 + growth) ** years[None, :]
         * shock_factor[product_dest]
         * config.demand_scale
+    )
+    domestic_flights = (
+        catalog.products["kind"].eq(ProductKind.FLIGHT_BLOCK).to_numpy()
+        & ~destinations["is_international"].to_numpy(dtype=bool)[product_dest]
+    )
+    expected[domestic_flights] = calibrate_flight_demand(
+        expected[domestic_flights], weeks, dynamics.domestic_flight_monthly_multipliers
     )
     intensity = expected * rng.gamma(
         dynamics.overdispersion_k, 1 / dynamics.overdispersion_k, size=expected.shape

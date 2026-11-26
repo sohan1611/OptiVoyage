@@ -168,7 +168,7 @@ need separate calibration before a risk-sensitive decision application.
 
 ## Market Twin seasonality
 
-The unchanged `small` preset, seed 7, has **14 domestic flight-block products**.
+The `small` preset, seed 7, has **14 domestic flight-block products**.
 Its expected pre-capacity demand is reconstructed using the simulator's
 same random streams, seasonality, events, growth and shocks. Weekly expected
 passenger mass is split evenly over seven days to align calendar months.
@@ -176,11 +176,12 @@ Whole simulated years 2024–2026 are normalized separately to annual-mean
 monthly indices and then averaged. DGCA uses whole non-COVID years
 2019 and 2022–2025; incomplete 2026 is excluded from the real seasonal index.
 
-Correlation is **0.6028**; mean absolute deviation is **0.19234 index units**
+Before domestic-flight calibration, correlation was **0.6028** and mean
+absolute deviation was **0.19234 index units**
 (annual monthly mean = 1). This is a national scheduled-traffic comparison
 against a selected leisure-heavy route portfolio, not a matched-route fit.
 
-| Month | DGCA index | Twin index | Proposed flight-only multiplier |
+| Month | DGCA index | Twin index before | Applied flight-only multiplier |
 | --- | ---: | ---: | ---: |
 | Jan | 0.938 | 1.298 | 0.723 |
 | Feb | 0.920 | 0.999 | 0.922 |
@@ -195,14 +196,39 @@ against a selected leisure-heavy route portfolio, not a matched-route fit.
 | Nov | 1.075 | 1.234 | 0.871 |
 | Dec | 1.110 | 1.603 | 0.693 |
 
-Proposal only: introduce a **domestic-flight-specific monthly demand
-multiplier** after destination seasonality/events, initialized to
-`DGCA_index / twin_index`. For example, July rises 56.0% and December falls
-30.7%. Applied to these aggregate indices, the unrounded factors close the
-descriptive gap by construction; a weekly implementation and a fresh
-simulation would need independent verification. Do not change the shared
-hotel/destination profiles on this national comparison alone. No twin
-parameters were changed, and no claimed post-change simulation was run.
+The packaged presets set `DynamicsConfig.domestic_flight_monthly_multipliers`
+to these twelve rounded `DGCA_index / twin_index` factors. The source sample
+is January 2019–October 2026 excluding 2020–2021; only complete years enter
+the seasonal index. Each stay week's factor averages the factors for its
+seven calendar days, including month boundaries. It multiplies domestic
+flight expected pre-capacity demand after destination seasonality, events,
+growth and shocks. Hotels and international flight demand retain their
+original profiles and expected demand.
+
+For each domestic flight product and year of the stay-week Monday, divide
+the adjusted demand by `sum(original * weekly_factor) / sum(original)`.
+This preserves each product's annual expected volume, including the
+available weeks of partial boundary years. It does not preserve realized
+bookings, which also depend on gamma noise, conversion and capacity. Shared
+price-seasonality and lead-time profiles are unchanged. Calibrated presets
+have new configuration hashes, so regenerate their datasets and baked
+responses. Configurations loaded from older manifests retain neutral factors
+and their original hashes.
+
+The fresh weekly reconstruction with identical seed/streams measures
+**correlation 0.9894161** and **MAD 0.00822883** (target correlation ≥ 0.9).
+Monthly indices after calibration, January–December, are
+`0.951476, 0.918341, 1.015076, 0.986460, 1.042197, 0.990171,
+0.933085, 0.967819, 0.947987, 1.041782, 1.079917, 1.125691`.
+Rounding, weekly/monthly boundary allocation and annual normalization explain
+the residual gap. This is a descriptive fit to the same national seasonal
+reference used to derive the factors, not an independent holdout or matched
+route validation. See [paired preset measurements](../public-datasets.md#domestic-flight-seasonality-calibration-2026-11-26)
+for regenerated forecast and strategy results.
+
+The offline evaluator's `twin` section now measures the calibrated preset.
+Its `proposed_monthly_multiplier` field is the residual ratio against that
+preset. The table above records the factors actually used by the presets.
 
 The optional partially synthetic import/backtest is skipped: weekly pickup,
 fares, capacity and supplier terms would still be predominantly synthetic.

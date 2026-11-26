@@ -83,10 +83,10 @@ def test_twin_calibration(
         record_property(name, value)
     print(measurements)
     assert set(decisions) == {"buy_now", "wait"}
-    # Remaining-demand planning (dfeedc1) prices unbooked pickup with cancellation
-    # retention, changing lot-feasible capacities and availability-weighted profit.
-    # At seed 7: 11.28% wait, 69.39% price ceilings, 0.457 remaining p50/offer
-    # and 11.63% ROI. Full-week planning measured 17.40%, 11.49%, 1.024 and 28.30%.
+    # Re-measured because DGCA calibration reshapes domestic-flight pickup at seed 7.
+    # Wait 10.81%, price ceilings 67.03%, remaining p50/offer 0.4473, fast ROI 11.60%.
+    # Final rate below the eight-week quote: 38.09% overall, 70.91% soft, 5.26% firm.
+    # Last-minute premium 5.13%, WAPE 10.36% vs naive 39.47%, coverage 77.97%.
     assert 0.10 <= wait_share <= 0.15
     assert 0.60 <= upper_share <= 0.80
     assert 0.40 <= demand_to_offer <= 0.55

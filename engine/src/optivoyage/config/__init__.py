@@ -6,7 +6,12 @@ from importlib.resources import files
 
 import yaml
 
-from optivoyage.config.models import DynamicsConfig, SimulationConfig
+from optivoyage.config.models import (
+    DGCA_FLIGHT_MONTHLY_MULTIPLIERS,
+    NEUTRAL_FLIGHT_MONTHLY_MULTIPLIERS,
+    DynamicsConfig,
+    SimulationConfig,
+)
 
 __all__ = ["DynamicsConfig", "SimulationConfig", "config_hash", "load_preset"]
 
@@ -16,10 +21,18 @@ def load_preset(name: str) -> SimulationConfig:
     if name not in {"tiny", "small", "full"}:
         raise ValueError(f"Unknown preset {name!r}; choose tiny, small or full")
     source = files("optivoyage.config").joinpath("presets", f"{name}.yaml")
-    return SimulationConfig.model_validate(yaml.safe_load(source.read_text(encoding="utf-8")))
+    data = yaml.safe_load(source.read_text(encoding="utf-8"))
+    data.setdefault("dynamics", {}).setdefault(
+        "domestic_flight_monthly_multipliers", DGCA_FLIGHT_MONTHLY_MULTIPLIERS
+    )
+    return SimulationConfig.model_validate(data)
 
 
 def config_hash(config: SimulationConfig) -> str:
-    """Return 12 hex SHA-256 characters of canonical JSON containing every config field."""
-    payload = json.dumps(config.model_dump(mode="json"), sort_keys=True, separators=(",", ":"))
+    """Return the 12-character SHA-256 prefix of the canonical simulation configuration."""
+    data = config.model_dump(mode="json")
+    if config.dynamics.domestic_flight_monthly_multipliers == NEUTRAL_FLIGHT_MONTHLY_MULTIPLIERS:
+        # Preserve dataset and import fingerprints written before the neutral field existed.
+        del data["dynamics"]["domestic_flight_monthly_multipliers"]
+    payload = json.dumps(data, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:12]

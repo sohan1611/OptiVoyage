@@ -506,6 +506,9 @@ terms. These results do not prove the target impossible; they show it was
 not achieved under the stated unchanged assumptions. No risk or supply
 parameters were optimized against these four realized seasons.
 
+This table records the original hotel pickup experiment on presets before
+[domestic flight calibration](#domestic-flight-seasonality-calibration-2026-11-26).
+
 | Preset / season | OptiVoyage before (INR lakh) | After (INR lakh) |
 | --- | ---: | ---: |
 | tiny / summer 2026 | 14.34 | 14.34 |
@@ -670,12 +673,13 @@ Those timestamps are a publication proxy: initial public release/link dates
 and earlier overwritten vintages remain unverified. These scores are a
 version-aware retrospective test, not a fully audited publication replay.
 
-The unchanged `small` twin's 14 domestic flight products give monthly-index
+The original `small` twin's 14 domestic flight products gave monthly-index
 correlation **0.6028** with DGCA and mean absolute deviation **0.19234**.
-The mapping proposes a domestic-flight-only monthly multiplier, including
-**1.560 in July** and **0.693 in December**, with all 12 values and the
-normalization method. No twin parameters were changed. The comparison is
-national traffic versus a selected leisure-heavy portfolio.
+Applying the mapping's domestic-flight-only multipliers, including **1.560 in
+July** and **0.693 in December**, raises correlation to **0.9894** and reduces
+mean absolute deviation to **0.00823**. The comparison is national traffic
+versus a selected leisure-heavy portfolio. See the
+[paired preset measurements](#domestic-flight-seasonality-calibration-2026-11-26).
 
 The optional weekly import/backtest was skipped because booking timing,
 fares and supplier terms would remain mostly synthetic. No dependency was
@@ -683,6 +687,10 @@ added; the two PDFs use the installed Xpdf `pdftotext` 4.06. Offline tests
 cover report shapes, totals, unit changes, temporal masking and receipts.
 
 ## Interval calibration measurement: 2026-11-26
+
+The small-preset numbers in this section record the dataset used for the
+interval correction study. See the [calibrated preset results](#domestic-flight-seasonality-calibration-2026-11-26)
+for the later domestic flight seasonality change.
 
 The monthly DGCA evaluator and the weekly registered forecaster are different
 training paths. The registered name `lightgbm_quantile_cqr` describes the weekly
@@ -946,4 +954,83 @@ Mypy remains a separate review check.
 .venv\Scripts\python.exe -m ruff format --check .
 .venv\Scripts\python.exe -m pytest -q -m "not slow" engine/tests --basetemp "$env:TEMP\ov-interval-fast-$([guid]::NewGuid().ToString('N'))"
 .venv\Scripts\python.exe -m pytest -q -m slow engine/tests/demand/test_forecast_models.py engine/tests/demand/test_forecast_backtest.py engine/tests/backtest --basetemp "$env:TEMP\ov-interval-slow-$([guid]::NewGuid().ToString('N'))"
+```
+
+## Domestic flight seasonality calibration (2026-11-26)
+
+The bundled presets apply the [DGCA monthly factors](mappings/dgca.md#market-twin-seasonality)
+to domestic flight demand, averaging the factors over the seven days in each
+stay week. Each product retains its total expected pre-capacity volume within
+each year of the stay-week Monday. Hotel and international-flight demand
+profiles are unchanged.
+
+| Small domestic-flight seasonal index vs DGCA | Before | After |
+| --- | ---: | ---: |
+| Pearson correlation | 0.6028231 | 0.9894161 |
+| Mean absolute deviation (index units) | 0.19233744 | 0.00822883 |
+
+The comparison uses the 14 domestic flight products in the seed-7 small
+preset. Weekly expected volume is split uniformly across days before
+aggregating to months. Simulated years 2024–2026 and DGCA years 2019 and
+2022–2025 are normalized separately to annual monthly means of one. The
+correlation exceeds 0.9 on the national reference used to derive the factors.
+
+Both presets were regenerated with seed 7. The weekly rolling-origin
+forecaster uses Fourier seasonality, four fit threads, default LightGBM
+rounds and the same folds and reconstructed demand target in both runs.
+
+| Preset (scored rows) | P50 WAPE before | After | P10–P90 coverage before | After |
+| --- | ---: | ---: | ---: | ---: |
+| Tiny (1,980) | 15.1287% | 14.6072% | 77.6263% | 78.0303% |
+| Small (15,840) | 10.1894% | 10.3567% | 78.1881% | 77.9672% |
+
+The five-strategy backtests use the same ₹5 Cr budget per strategy and season,
+risk aversion 0.5, seed 7, and the same point-in-time decision windows.
+Numbers below are realized profit in INR lakh. Each cell shows before → after.
+
+| Preset / season | Last year | Proportional | Newsvendor greedy | OptiVoyage | Oracle |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Tiny / Summer 2026 | −21.9560 → −20.4346 | −32.9915 → −31.0775 | 16.6136 → 15.8223 | 14.3356 → 14.5782 | 35.4752 → 36.4865 |
+| Small / Summer 2025 | 50.0199 → 50.8614 | 45.3642 → 46.0707 | 71.2707 → 74.3448 | 72.7924 → 74.4455 | 127.0753 → 126.0858 |
+| Small / Diwali 2025 | 59.8128 → 57.5499 | 61.9863 → 58.9440 | 68.0716 → 77.8105 | 73.5614 → 78.6707 | 121.1612 → 121.3933 |
+| Small / Christmas 2025 | 44.1382 → 42.1666 | 31.3056 → 31.0164 | 31.4874 → 26.2113 | 23.2136 → 30.3396 | 121.6665 → 118.1523 |
+| Small / Summer 2026 | 53.0827 → 52.0487 | 44.6604 → 43.3553 | 86.8843 → 84.1827 | 88.4882 → 89.1346 | 134.5069 → 139.0326 |
+| **Small total** | **207.0536 → 202.6266** | **183.3165 → 179.3864** | **257.7140 → 262.5494** | **258.0556 → 272.5903** | **504.4100 → 504.6639** |
+
+Tiny OptiVoyage profit rose 1.69%, and small OptiVoyage profit rose 5.63%.
+Both forecast coverage measurements remain within 76–84%. The paired
+results describe how each strategy responds to the reshaped simulated market.
+
+For a paired rerun, use a fresh temporary root and set the twelve factors to
+one for the baseline only. The model and strategy reports use the same
+datasets within each phase.
+
+```powershell
+$measurementRoot = Join-Path $env:TEMP ("ov-flight-seasonality-" + [guid]::NewGuid().ToString("N"))
+@'
+import json
+import sys
+from pathlib import Path
+from optivoyage.backtest import BacktestRequest, run_backtest as run_strategies, supported_seasons
+from optivoyage.config import load_preset
+from optivoyage.data.store import ensure_dataset
+from optivoyage.demand.backtest import run_backtest as run_forecast
+
+root = Path(sys.argv[1])
+for preset in ("tiny", "small"):
+    calibrated = load_preset(preset)
+    baseline = calibrated.model_copy(update={"dynamics": calibrated.dynamics.model_copy(
+        update={"domestic_flight_monthly_multipliers": (1.0,) * 12}
+    )})
+    for phase, config in (("before", baseline), ("after", calibrated)):
+        store = ensure_dataset(config, root / phase)
+        forecast = run_forecast(store, model_options={"backend": "fourier", "n_jobs": 4})
+        request = BacktestRequest(budget=50_000_000, risk_aversion=0.5, seed=7,
+                                  seasons=supported_seasons(store))
+        strategies = run_strategies(store, request)
+        for name, report in (("forecast", forecast), ("strategies", strategies)):
+            (root / f"{phase}-{preset}-{name}.json").write_text(
+                json.dumps(report.to_dict(), indent=2), encoding="utf-8"
+            )
+'@ | .venv\Scripts\python.exe - "$measurementRoot"
 ```

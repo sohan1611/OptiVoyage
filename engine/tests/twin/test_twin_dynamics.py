@@ -97,6 +97,15 @@ def test_scoped_inclusive_event_overlaps(tiny_catalog: Catalog) -> None:
 
 
 def test_shocks_multiply_only_in_scope(tiny_catalog: Catalog) -> None:
+    # Isolate shock multiplication from domestic-flight annual volume normalization.
+    config = tiny_catalog.config.model_copy(
+        update={
+            "dynamics": tiny_catalog.config.dynamics.model_copy(
+                update={"domestic_flight_monthly_multipliers": (1.0,) * 12}
+            )
+        }
+    )
+    tiny_catalog = replace(tiny_catalog, config=config)
     weeks = weeks_between("2025-01-06", "2025-01-27")
     parameters = product_parameters(tiny_catalog, make_rng(1))
     shocks = pd.DataFrame(

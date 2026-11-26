@@ -64,3 +64,36 @@ def weekly_seasonality(profile: str, weeks: pd.DatetimeIndex) -> npt.NDArray[np.
         ),
         dtype=np.float64,
     )
+
+
+def calibrate_flight_demand(
+    expected: npt.NDArray[np.float64],
+    weeks: pd.DatetimeIndex,
+    monthly_multipliers: tuple[float, ...],
+) -> npt.NDArray[np.float64]:
+    """Reshape domestic expected units [product, week], preserving each annual total.
+
+    Each week's factor averages its seven calendar-day month factors. Normalize
+    against the original expected units per product and year of the stay Monday,
+    including partial boundary years, after events, growth and shocks. This
+    preserves pre-capacity volume; realized bookings need not be unchanged.
+    """
+    if expected.size == 0 or all(value == 1.0 for value in monthly_multipliers):
+        return expected.copy()
+    days = weeks.to_numpy()[:, None] + np.arange(7) * np.timedelta64(1, "D")
+    months = pd.DatetimeIndex(days.ravel()).month.to_numpy().reshape(-1, 7)
+    factors = np.asarray(monthly_multipliers, dtype=np.float64)[months - 1].mean(axis=1)
+    adjusted: npt.NDArray[np.float64] = expected * factors[None, :]
+    # Calendar-year loops are small; products and stay weeks remain vectorized.
+    for year in weeks.year.unique():
+        mask = weeks.year == year
+        original_total = expected[:, mask].sum(axis=1)
+        adjusted_total = adjusted[:, mask].sum(axis=1)
+        scale = np.divide(
+            original_total,
+            adjusted_total,
+            out=np.ones_like(original_total),
+            where=adjusted_total > 0,
+        )
+        adjusted[:, mask] *= scale[:, None]
+    return adjusted

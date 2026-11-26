@@ -13,6 +13,10 @@ planning inputs and a genuine default backtest report. Fast/exact planning uses 
 original engine algorithms and lossless float64 inputs. Tests compare quantities,
 economics and risk reports exactly, excluding IDs, timestamps and computation durations.
 
+The resource measurements below use datasets generated before
+[domestic flight seasonality calibration](data/public-datasets.md#domestic-flight-seasonality-calibration-2026-11-26).
+Rebuild baked images to pick up the calibrated preset and its new configuration hash.
+
 ### Container baseline — 2026-11-25
 
 Docker 29.6, `--memory 2g --cpus 1`, baked artifacts, LightGBM, one job worker.
@@ -281,7 +285,7 @@ Tracing changes the memory footprint; use `docker/measure_api.py` for the capaci
 For unrestricted computations, use **`1c-2g` + `small` + `normal`**: change both preset
 variables to `small`, set `OPTIVOYAGE_PROFILE=normal`, select `plan: 1c-2g`, and rebuild.
 These settings are commented beside `plan: free` in the blueprint. The small baseline peaks
-near **1.5 GiB** during a backtest; a full backtest takes about **7 minutes on one CPU**,
+near **1.5 GiB** during a backtest; its four-season run took about **7 minutes on one CPU**,
 with live progress streamed to the console. The paid 512 MB tier cannot fit the normal profile.
 Plan IDs are listed in the [Render compute reference](https://render.com/docs/blueprint-spec).
 

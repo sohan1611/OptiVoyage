@@ -1,11 +1,30 @@
 """Validated, explicit simulation inputs independent of the wall clock."""
 
 from datetime import date
-from typing import Literal, Self
+from typing import Annotated, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from optivoyage.domain.enums import RoomType
+
+NEUTRAL_FLIGHT_MONTHLY_MULTIPLIERS = (1.0,) * 12
+# DGCA India, Jan 2019-Oct 2026 excluding 2020-21. Divide complete-year monthly
+# indices (2019, 2022-25) by the seed-7 small twin's 2024-26 monthly indices.
+# See docs/data/mappings/dgca.md for the annual-mean method and source receipts.
+DGCA_FLIGHT_MONTHLY_MULTIPLIERS = (
+    0.723,
+    0.922,
+    0.993,
+    1.154,
+    1.083,
+    1.137,
+    1.560,
+    1.415,
+    1.255,
+    0.948,
+    0.871,
+    0.693,
+)
 
 
 class DynamicsConfig(BaseModel):
@@ -59,6 +78,18 @@ class DynamicsConfig(BaseModel):
     trend_lead_weeks: tuple[int, int] = (2, 6)
     trend_noise_sigma: float = Field(default=0.08, ge=0)
     availability_noise: float = Field(default=0.08, ge=0)
+    domestic_flight_monthly_multipliers: tuple[
+        Annotated[float, Field(gt=0, allow_inf_nan=False)], ...
+    ] = Field(
+        default=NEUTRAL_FLIGHT_MONTHLY_MULTIPLIERS,
+        min_length=12,
+        max_length=12,
+        description=(
+            "January-December domestic-flight demand factors applied after destination "
+            "seasonality and events, with per-product annual volume normalization. "
+            "Packaged presets use the DGCA factors in docs/data/mappings/dgca.md."
+        ),
+    )
 
     @model_validator(mode="after")
     def validate_discount(self) -> Self:

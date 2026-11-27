@@ -2015,3 +2015,379 @@ strategy/season pairs that improved were updated at the same tolerance.
 
 Machine-readable results are in
 [`artifacts/reports/price-calibration.json`](../../artifacts/reports/price-calibration.json).
+
+#### OptiVoyage and the newsvendor benchmark
+
+The published full comparison has ₹564.89 lakh for OptiVoyage and
+₹574.81 lakh for newsvendor, with three season wins apiece. Reporting
+CVaR uses **losses**. A more negative value means higher average profit
+in the modeled worst 5%. On those reporting draws OptiVoyage's loss CVaR
+was ₹1.20–₹1.52 lakh lower in every full season. Reported lost sales
+count demand above bought units on stocked rows. Using unsold units and sell-through
+to recover bought units, OptiVoyage bought 43,075 units versus 42,430
+overall and bought more units in five of the six full seasons.
+
+Both strategies receive the same point-in-time offer rows, including the
+calibrated expected sale price, acquisition cost, salvage, lot size,
+minimum order and availability. Both have the same ₹5 Cr budget and
+absolute destination and supplier caps of 25% and 20% of that budget.
+Newsvendor integrates each item's seven remaining-demand quantiles on a
+401-point trapezoidal grid using piecewise-linear interpolation and
+bounded linear tails, with retention limiting sellable capacity.
+It values incremental lots at fixed base economics and allocates them
+using greedy marginal profit per rupee.
+
+OptiVoyage starts from the same seven net-demand quantiles and retention.
+Its joint scenarios sample monotone cubic interpolation in log demand
+with normal-score tails and round demand to whole units. Common factors
+couple item demand, retail shocks covary with demand, and deferred FX
+shocks change acquisition cost. Its exact lot formulation maximizes mean
+profit minus 0.5 times 95% loss CVaR with sales recourse. The interpolation,
+joint shocks and risk term distinguish the planning models. The
+point-in-time forecast, nominal economics and buying constraints are shared.
+
+The paired replay used 256 planning draws at seed 7, 4,096 independent
+held-out draws at seed 1701, and the runner's 10,000 fresh reporting draws
+at seed 8, all from the same seasonal scenario inputs. The objective uses
+the same loss-tail convention on every draw set. Realized evaluation
+uses net post-decision bookings and their unit-weighted paid price, and
+credits salvage on unsold units. The advertised 20-second solve becomes
+a 300-second safety limit in the deterministic solver wrapper, with
+500 branch-and-bound nodes, 200,000 simplex iterations and a 0.5% target
+relative gap. Native solver progress lines alone give no stop reason.
+
+The experiment regenerated the small and tiny presets in temporary
+roots. Data-driven windows are scoped to a single destination. The
+supported fixed windows were replayed separately as multi-destination
+comparisons. All measurements below used the current eight-week decision
+and enabled sale-price calibration.
+
+OptiVoyage led on the planning, held-out and reporting objectives in all
+24 small and five tiny data-driven windows. Newsvendor had the higher
+held-out mean in every one of those windows. On small, OptiVoyage's held-out
+mean was ₹22.47 lakh lower across the 24 windows, and its loss CVaR was
+₹88.63 lakh lower. At the configured weight the combined advantage was
+₹21.85 lakh. The corresponding tiny differences were −₹1.56 lakh in
+mean, −₹9.54 lakh in loss CVaR and +₹3.21 lakh in objective.
+OptiVoyage nevertheless lost 12 small and three tiny data-driven windows
+on realized profit. This captures the trade-off the full report can
+show directly through its realized profit and reporting loss CVaR.
+The full report has no planning-gap or held-out-mean records.
+
+On small data-driven windows OptiVoyage bought fewer units mainly
+because it spent less. It paid ₹8,766 per unit versus ₹8,819 overall,
+paid less per hotel room-night and paid more per flight seat. It
+carried fewer unsold hotel nights, and purchases had lower modeled
+item profit volatility per rupee (6.55% versus 7.84%, averaged by
+spend). Average purchased lot sizes were close (5.66 versus 5.63 units).
+Neither strategy reached 99% of the overall budget in any of these
+single-destination windows. OptiVoyage was within 1% of the absolute
+destination cap in 16 windows versus 23 for newsvendor. Neither
+reached 99% of a supplier cap. The stocked-row lost-sales gap was
+8,635 units, while the all-eligible-row gap was 1,327.
+
+The largest reallocations were mainly hotels. For example, OptiVoyage
+added 145 units of a Port Blair standard room, contributing ₹4.07 lakh
+in incremental realized profit, and cut 140 units of a Dubai deluxe
+room, avoiding a ₹5.14 lakh realized loss on those units. The Maldives
+flight line was a counterexample. Its extra 30 units added ₹0.49 lakh
+to held-out mean profit and lost ₹4.26 lakh in realized profit.
+
+In the tables, each yardstick entry is OptiVoyage minus newsvendor
+in ₹ lakh. Status 0 is optimal within the configured tolerance. The
+decomposition shows OptiVoyage / newsvendor pairs. Expected margin per
+rupee is held-out mean profit divided by acquisition spend. Lost sales
+compare realized net demand with bought units on the stated set of rows.
+The pooled item table ranks absolute changes in spend. The results file
+also has the largest 15 changes within each measured small window and
+the absolute scenario scores for both portfolios.
+
+Small fixed windows show a separate sampling effect. OptiVoyage led the
+256-draw objective in all four, but lost three on the 4,096 held-out draws
+and two on the 10,000 reporting draws. Its combined objective lead of
+₹8.71 lakh in-sample became a ₹0.42 lakh held-out deficit and a ₹0.05 lakh
+reporting deficit. It earned more realized profit in all four. The
+multi-destination case comes closer to the full buying constraints than
+the single-destination peak windows.
+
+The tighter solve used a 0.05% gap target, with 50,000 nodes and a
+120-second safety limit. The 1,024-draw case kept the same default
+solver controls and planning seed. The zero-risk case changed only the
+optimization weight and was still scored at the common 0.5 weight. The
+seed repeat changed only the planning seed. The newsvendor interpolation
+case replaced only the inverse demand CDF in OptiVoyage's planning
+draws and kept latent dependence, rounding, prices, FX, retention and
+the original held-out generator.
+
+The 1,024-draw case improved the held-out objective by ₹4.44 lakh on
+small data-driven windows and ₹3.49 lakh on small fixed windows.
+It also improved that objective on both tiny sets, where realized
+oracle share fell by 1.59 points on data-driven and 0.56 points on fixed
+windows. Both declines exceeded the 0.5-point adoption limit. Tighter
+solves changed the small held-out score by −₹0.03 lakh on data-driven
+windows and +₹0.53 lakh on fixed windows. Zero risk aversion lowered
+the held-out risk-adjusted objective on every preset/window set,
+including tiny data-driven where realized profit rose.
+
+Using the newsvendor's inverse CDF in the joint generator reduced
+the held-out objective on small data-driven windows by ₹1.08 lakh and
+reduced realized oracle share from 48.25% to 47.00%. The difference in
+marginal interpolation does not explain the advantage of either
+portfolio under the agreed scoring model.
+
+The profit bridge holds each baseline allocation fixed and changes
+the economics used to score it. On small data-driven windows the
+realized profit difference was +₹4.02 lakh for OptiVoyage. Repricing
+realized sales at the calibrated retail anchors moved that to
+−₹0.99 lakh. Substituting modeled sales volumes and retention with
+fixed economics moved it to −₹20.94 lakh. Adding the modeled
+price and FX shocks yielded the −₹22.47 lakh held-out mean gap.
+Quantity and retention account for the largest part of the difference
+between modeled and realized relative profit on these windows.
+
+**Decision.** Keep the current planner. The baseline solver returned
+status 0 in all 34 windows. No default solve hit the wall-time limit or
+used the greedy fallback. The risk-adjusted objective explains the
+data-driven trade-off, and finite-sample optimism is measurable in
+small fixed windows. The larger draw improves held-out performance,
+but misses both tiny adoption bounds. The tighter solve and marginal
+alignment offer no consistent held-out gain. Current A8 realized
+outcomes for all five strategies reproduced the preceding replay.
+The full runtime estimate remains the published run's approximately
+63 minutes. Small fixed solve time alone was 27.35 seconds across four
+baseline windows versus 127.59 seconds at 1,024 scenarios.
+
+The ablation totals sum profit, spend, objective and solver time across
+windows and average sell-through across windows. Each per-window
+ablation cell lists profit (share of oracle), spend, sell-through,
+held-out objective and solve seconds. Money is in ₹ lakh.
+
+**Ablation totals**
+
+| Preset/windows | Setting | Profit | Oracle | Spend | Sell-through | Held obj. | Held obj. Δ | Total solve s | Median / max s |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| small/data driven | 256 baseline | 291.53 | 48.25% | 2,769.62 | 90.31% | 347.47 | +0.000 | 12.53 | 0.50 / 2.25 |
+| small/data driven | Tighter solve | 291.98 | 48.33% | 2,770.17 | 90.33% | 347.43 | -0.032 | 20.52 | 0.59 / 3.63 |
+| small/data driven | 1,024 draws | 298.11 | 49.34% | 2,786.73 | 90.46% | 351.91 | +4.441 | 35.46 | 1.24 / 4.61 |
+| small/data driven | Risk aversion 0 | 290.57 | 48.09% | 2,991.43 | 87.74% | 323.40 | -24.063 | 2.75 | 0.07 / 0.29 |
+| small/data driven | 256 draws, seed 173 | 285.92 | 47.32% | 2,743.62 | 90.23% | 347.91 | +0.447 | 12.04 | 0.59 / 0.86 |
+| small/data driven | Newsvendor interpolation | 283.98 | 47.00% | 2,806.61 | 89.64% | 346.39 | -1.077 | 9.08 | 0.33 / 0.85 |
+| small/fixed | 256 baseline | 294.38 | 58.33% | 1,999.83 | 93.88% | 424.81 | +0.000 | 27.35 | 7.07 / 7.83 |
+| small/fixed | Tighter solve | 295.54 | 58.56% | 1,999.89 | 94.00% | 425.34 | +0.529 | 38.79 | 10.06 / 11.68 |
+| small/fixed | 1,024 draws | 299.09 | 59.27% | 1,999.92 | 94.15% | 428.30 | +3.487 | 127.59 | 20.23 / 75.55 |
+| small/fixed | Risk aversion 0 | 282.00 | 55.88% | 1,999.94 | 92.55% | 423.43 | -1.380 | 7.44 | 1.99 / 2.35 |
+| small/fixed | 256 draws, seed 173 | 300.03 | 59.45% | 1,999.72 | 93.96% | 425.14 | +0.329 | 28.75 | 7.15 / 10.01 |
+| small/fixed | Newsvendor interpolation | 288.83 | 57.23% | 1,999.32 | 93.20% | 425.46 | +0.654 | 31.37 | 5.68 / 16.18 |
+| tiny/data driven | 256 baseline | 11.49 | 39.77% | 91.75 | 92.97% | 9.59 | +0.000 | 0.27 | 0.05 / 0.08 |
+| tiny/data driven | Tighter solve | 11.56 | 40.01% | 92.14 | 92.97% | 9.59 | +0.006 | 0.41 | 0.06 / 0.16 |
+| tiny/data driven | 1,024 draws | 11.03 | 38.18% | 89.87 | 93.15% | 9.62 | +0.033 | 1.04 | 0.11 / 0.53 |
+| tiny/data driven | Risk aversion 0 | 14.89 | 51.57% | 133.15 | 90.53% | 6.42 | -3.171 | 0.12 | 0.03 / 0.03 |
+| tiny/data driven | 256 draws, seed 173 | 10.62 | 36.76% | 86.39 | 93.79% | 9.55 | -0.041 | 0.65 | 0.09 / 0.37 |
+| tiny/data driven | Newsvendor interpolation | 11.70 | 40.53% | 97.46 | 92.80% | 9.64 | +0.053 | 0.28 | 0.04 / 0.11 |
+| tiny/fixed | 256 baseline | 20.12 | 55.14% | 159.10 | 96.53% | 17.00 | +0.000 | 0.92 | 0.92 / 0.92 |
+| tiny/fixed | Tighter solve | 20.12 | 55.14% | 159.10 | 96.53% | 17.00 | +0.000 | 1.00 | 1.00 / 1.00 |
+| tiny/fixed | 1,024 draws | 19.92 | 54.59% | 156.88 | 96.81% | 17.11 | +0.112 | 2.24 | 2.24 / 2.24 |
+| tiny/fixed | Risk aversion 0 | 20.37 | 55.82% | 201.14 | 93.79% | 15.95 | -1.048 | 0.22 | 0.22 / 0.22 |
+| tiny/fixed | 256 draws, seed 173 | 19.86 | 54.43% | 155.92 | 96.87% | 17.01 | +0.012 | 0.72 | 0.72 / 0.72 |
+| tiny/fixed | Newsvendor interpolation | 20.16 | 55.27% | 161.29 | 96.43% | 17.00 | +0.004 | 1.25 | 1.25 / 1.25 |
+
+**Top 15**
+
+| Window | Item | OV/NV units | INR/unit | Spend Δ | Held mean Δ | Realized Δ |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| peak-port_blair-2025 | port_blair-h01-std-20251229 | 145 / 0 | 9,817 | +14.235 | +1.116 | +4.069 |
+| peak-dubai-2025 | dubai-h02-dlx-20251222 | 195 / 335 | 10,126 | -14.177 | -2.127 | +5.139 |
+| peak-dubai-2026 | dubai-h03-dlx-20261109 | 75 / 155 | 13,809 | -11.047 | -0.622 | +4.004 |
+| peak-port_blair-2025 | port_blair-h01-std-20251215 | 115 / 0 | 9,097 | +10.462 | +0.700 | +1.531 |
+| peak-maldives-2025 | maldives-h02-dlx-20251229 | 20 / 0 | 50,934 | +10.187 | +0.578 | +0.615 |
+| peak-singapore-2025 | singapore-h01-dlx-20250519 | 70 / 0 | 14,514 | +10.160 | +0.643 | +1.962 |
+| peak-goa-2025 | goa-h04-dlx-20251222 | 135 / 215 | 12,450 | -9.960 | -1.115 | +5.040 |
+| peak-dubai-2025 | dubai-h03-dlx-20251222 | 145 / 210 | 14,702 | -9.556 | -1.217 | +3.464 |
+| peak-singapore-2026 | singapore-h01-dlx-20260608 | 65 / 0 | 13,993 | +9.095 | +0.594 | +1.159 |
+| peak-goa-2026 | goa-h03-dlx-20260112 | 150 / 0 | 5,611 | +8.417 | +0.389 | +0.003 |
+| peak-singapore-2025 | del-sin-coral-airways-20250519 | 20 / 0 | 42,007 | +8.401 | +0.456 | -1.628 |
+| peak-singapore-2025 | singapore-h03-dlx-20250526 | 10 / 45 | 23,815 | -8.335 | -0.531 | -0.876 |
+| peak-singapore-2026 | del-sin-coral-airways-20260608 | 20 / 0 | 40,906 | +8.181 | +0.439 | +0.272 |
+| peak-singapore-2025 | del-sin-coral-airways-20250526 | 20 / 0 | 40,538 | +8.108 | +0.555 | +0.744 |
+| peak-maldives-2025 | bom-mle-himalaya-connect-20251229 | 30 / 0 | 25,964 | +7.789 | +0.489 | -4.262 |
+
+**Realized-to-held-out profit bridge**
+
+| Preset/windows | Realized | Realized at calibrated retail | Held mean at fixed economics | Held mean with shocks |
+| --- | ---: | ---: | ---: | ---: |
+| small data driven | +4.020 | -0.986 | -20.940 | -22.466 |
+| small fixed | +6.625 | +6.607 | -4.801 | -5.206 |
+| tiny data driven | -2.395 | -2.688 | -1.385 | -1.556 |
+| tiny fixed | -0.719 | -1.642 | -0.754 | -0.878 |
+
+**Decomposition totals**
+
+| Window | Product | Units | Spend lakh | INR/unit | Expected margin/₹ | Sell-through | Lost stocked | Lost eligible | Unsold |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| All 24 small windows | Hotel | 29,215 / 31,330 | 2,403.33 / 2,613.39 | 8,226 / 8,341 | 10.49% / 10.48% | 90.32% / 87.74% | 26,653 / 18,526 | 33,814 / 32,710 | 2,829 / 3,840 |
+| All 24 small windows | Flight | 2,380 / 2,590 | 366.29 / 377.88 | 15,390 / 14,590 | 11.18% / 11.06% | 94.66% / 95.60% | 1,984 / 1,476 | 3,043 / 2,820 | 127 / 114 |
+
+**Decomposition by small data-driven window**
+
+| Window | Product | Units | Spend lakh | INR/unit | Expected margin/₹ | Sell-through | Lost stocked | Lost eligible | Unsold |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| peak-manali-2025 | Hotel | 1,065 / 1,435 | 74.30 / 100.72 | 6,976 / 7,018 | 7.31% / 6.43% | 100.00% / 98.33% | 1,106 / 760 | 1,501 / 1,155 | 0 / 24 |
+| peak-manali-2025 | Flight | 190 / 210 | 21.59 / 24.16 | 11,364 / 11,503 | 9.94% / 9.41% | 97.89% / 98.10% | 122 / 102 | 145 / 125 | 4 / 4 |
+| peak-bangkok-2025 | Hotel | 1,055 / 1,070 | 92.37 / 92.59 | 8,755 / 8,653 | 11.34% / 11.78% | 95.83% / 94.86% | 528 / 366 | 528 / 524 | 44 / 55 |
+| peak-bangkok-2025 | Flight | 100 / 100 | 32.45 / 32.40 | 32,453 / 32,404 | 13.35% / 13.95% | 90.00% / 100.00% | 66 / 56 | 66 / 56 | 10 / 0 |
+| peak-singapore-2025 | Hotel | 850 / 875 | 94.36 / 103.55 | 11,101 / 11,834 | 10.90% / 11.01% | 94.35% / 99.31% | 700 / 462 | 1,156 / 1,089 | 48 / 6 |
+| peak-singapore-2025 | Flight | 80 / 60 | 30.62 / 21.39 | 38,276 / 35,651 | 8.86% / 10.81% | 81.25% / 95.00% | 6 / 3 | 43 / 51 | 15 / 3 |
+| peak-mumbai-2025 | Hotel | 1,150 / 1,380 | 96.08 / 111.31 | 8,354 / 8,066 | 11.84% / 11.31% | 100.00% / 100.00% | 1,504 / 1,102 | 1,504 / 1,274 | 0 / 0 |
+| peak-mumbai-2025 | Flight | 160 / 190 | 11.37 / 13.54 | 7,103 / 7,127 | 16.58% / 15.02% | 100.00% / 100.00% | 131 / 101 | 131 / 101 | 0 / 0 |
+| peak-bali-2025 | Hotel | 1,075 / 1,015 | 94.28 / 88.20 | 8,769 / 8,689 | 9.03% / 9.48% | 74.70% / 70.25% | 996 / 539 | 1,188 / 1,278 | 272 / 302 |
+| peak-bali-2025 | Flight | 50 / 60 | 30.70 / 36.72 | 61,393 / 61,194 | 12.63% / 12.00% | 94.00% / 90.00% | 35 / 28 | 81 / 74 | 3 / 6 |
+| peak-dubai-2025 | Hotel | 1,085 / 980 | 121.50 / 121.32 | 11,198 / 12,379 | 13.23% / 14.87% | 31.52% / 23.57% | 254 / 80 | 415 / 526 | 743 / 749 |
+| peak-dubai-2025 | Flight | 10 / 10 | 3.48 / 3.48 | 34,799 / 34,799 | 8.88% / 8.88% | 0.00% / 0.00% | 0 / 0 | 43 / 43 | 10 / 10 |
+| peak-goa-2025 | Hotel | 1,695 / 1,595 | 107.48 / 106.17 | 6,341 / 6,656 | 11.24% / 11.67% | 78.05% / 62.38% | 212 / 132 | 1,077 / 1,405 | 372 / 600 |
+| peak-goa-2025 | Flight | 200 / 210 | 17.52 / 18.61 | 8,757 / 8,862 | 12.75% / 13.12% | 100.00% / 97.14% | 217 / 68 | 263 / 259 | 0 / 6 |
+| peak-jaipur-2025 | Hotel | 1,750 / 1,730 | 111.75 / 109.08 | 6,385 / 6,305 | 11.22% / 12.10% | 91.03% / 86.13% | 1,120 / 679 | 1,492 / 1,595 | 157 / 240 |
+| peak-jaipur-2025 | Flight | 130 / 160 | 12.97 / 15.85 | 9,975 / 9,903 | 11.74% / 11.20% | 100.00% / 95.62% | 107 / 84 | 107 / 84 | 0 / 7 |
+| peak-kochi-2025 | Hotel | 1,930 / 1,875 | 116.03 / 115.30 | 6,012 / 6,149 | 9.30% / 9.53% | 97.25% / 93.97% | 942 / 960 | 942 / 1,057 | 53 / 113 |
+| peak-kochi-2025 | Flight | 140 / 150 | 8.92 / 9.57 | 6,374 / 6,383 | 12.25% / 11.90% | 100.00% / 100.00% | 188 / 178 | 188 / 178 | 0 / 0 |
+| peak-maldives-2025 | Hotel | 675 / 730 | 99.65 / 104.80 | 14,763 / 14,356 | 10.39% / 10.94% | 96.44% / 95.62% | 715 / 588 | 1,037 / 990 | 24 / 32 |
+| peak-maldives-2025 | Flight | 90 / 70 | 25.30 / 19.96 | 28,106 / 28,513 | 12.07% / 14.19% | 66.67% / 100.00% | 49 / 39 | 84 / 74 | 30 / 0 |
+| peak-port_blair-2025 | Hotel | 1,145 / 1,125 | 122.00 / 121.82 | 10,655 / 10,828 | 10.90% / 11.54% | 98.86% / 97.87% | 1,021 / 659 | 2,000 / 2,031 | 13 / 24 |
+| peak-port_blair-2025 | Flight | 20 / 20 | 2.98 / 2.98 | 14,889 / 14,889 | 9.51% / 9.51% | 100.00% / 100.00% | 38 / 38 | 218 / 218 | 0 / 0 |
+| peak-udaipur-2025 | Hotel | 1,255 / 1,260 | 119.55 / 119.58 | 9,526 / 9,490 | 10.91% / 11.77% | 100.00% / 97.38% | 1,586 / 903 | 2,164 / 2,192 | 0 / 33 |
+| peak-udaipur-2025 | Flight | 80 / 80 | 5.31 / 5.31 | 6,643 / 6,643 | 14.22% / 14.22% | 100.00% / 100.00% | 62 / 62 | 117 / 117 | 0 / 0 |
+| peak-goa-2026 | Hotel | 1,970 / 1,825 | 108.81 / 106.47 | 5,523 / 5,834 | 7.96% / 8.52% | 80.36% / 70.63% | 971 / 603 | 1,313 / 1,607 | 387 / 536 |
+| peak-goa-2026 | Flight | 230 / 270 | 15.79 / 18.50 | 6,863 / 6,852 | 10.51% / 9.91% | 100.00% / 98.52% | 123 / 87 | 123 / 87 | 0 / 4 |
+| peak-maldives-2026 | Hotel | 800 / 875 | 102.24 / 113.92 | 12,779 / 13,019 | 10.21% / 10.44% | 91.38% / 85.26% | 574 / 341 | 676 / 661 | 69 / 129 |
+| peak-maldives-2026 | Flight | 80 / 40 | 22.70 / 10.92 | 28,376 / 27,304 | 6.55% / 6.59% | 78.75% / 62.50% | 33 / 11 | 97 / 135 | 17 / 15 |
+| peak-port_blair-2026 | Hotel | 1,315 / 1,300 | 121.09 / 120.93 | 9,208 / 9,302 | 9.60% / 9.99% | 98.17% / 95.31% | 1,152 / 845 | 1,874 / 1,926 | 24 / 61 |
+| peak-port_blair-2026 | Flight | 40 / 40 | 3.83 / 3.83 | 9,567 / 9,567 | 13.34% / 13.34% | 100.00% / 100.00% | 22 / 22 | 153 / 153 | 0 / 0 |
+| peak-bali-2026 | Hotel | 990 / 1,015 | 87.60 / 93.84 | 8,848 / 9,245 | 9.89% / 9.87% | 84.55% / 90.44% | 938 / 731 | 1,059 / 978 | 153 / 97 |
+| peak-bali-2026 | Flight | 50 / 50 | 31.06 / 31.06 | 62,122 / 62,122 | 13.27% / 13.27% | 100.00% / 100.00% | 29 / 29 | 29 / 29 | 0 / 0 |
+| peak-mumbai-2026 | Hotel | 1,550 / 1,510 | 115.67 / 117.24 | 7,462 / 7,764 | 14.18% / 14.37% | 100.00% / 100.00% | 3,107 / 2,532 | 3,176 / 3,216 | 0 / 0 |
+| peak-mumbai-2026 | Flight | 130 / 110 | 9.31 / 7.73 | 7,164 / 7,025 | 13.66% / 14.54% | 100.00% / 100.00% | 172 / 151 | 172 / 192 | 0 / 0 |
+| peak-singapore-2026 | Hotel | 840 / 860 | 116.80 / 124.86 | 13,904 / 14,518 | 9.28% / 9.29% | 80.48% / 74.53% | 664 / 280 | 898 / 933 | 164 / 219 |
+| peak-singapore-2026 | Flight | 20 / 0 | 8.18 / 0.00 | 40,906 / 0 | 5.36% / 0.00% | 100.00% / 0.00% | 18 / 0 | 150 / 170 | 0 / 0 |
+| peak-bangkok-2026 | Hotel | 865 / 1,250 | 69.71 / 97.83 | 8,059 / 7,826 | 9.77% / 8.09% | 99.54% / 96.24% | 673 / 331 | 761 / 419 | 4 / 47 |
+| peak-bangkok-2026 | Flight | 60 / 80 | 20.28 / 27.03 | 33,791 / 33,782 | 9.14% / 7.76% | 81.67% / 72.50% | 36 / 27 | 37 / 28 | 11 / 22 |
+| peak-manali-2026 | Hotel | 1,640 / 1,670 | 105.76 / 105.78 | 6,448 / 6,334 | 9.94% / 10.66% | 84.88% / 76.41% | 1,135 / 742 | 1,486 / 1,602 | 248 / 394 |
+| peak-manali-2026 | Flight | 150 / 150 | 19.18 / 19.07 | 12,789 / 12,714 | 9.54% / 9.93% | 82.00% / 82.00% | 143 / 68 | 158 / 158 | 27 / 27 |
+| peak-jaipur-2026 | Hotel | 1,490 / 1,935 | 84.47 / 112.10 | 5,669 / 5,793 | 9.13% / 8.05% | 100.00% / 98.45% | 2,527 / 1,835 | 2,527 / 2,112 | 0 / 30 |
+| peak-jaipur-2026 | Flight | 90 / 140 | 8.08 / 12.83 | 8,982 / 9,164 | 9.26% / 7.52% | 100.00% / 100.00% | 138 / 129 | 179 / 129 | 0 / 0 |
+| peak-dubai-2026 | Hotel | 580 / 975 | 58.03 / 100.78 | 10,004 / 10,336 | 10.32% / 8.25% | 90.69% / 86.26% | 964 / 649 | 964 / 649 | 54 / 134 |
+| peak-dubai-2026 | Flight | 30 / 80 | 9.13 / 24.16 | 30,424 / 30,195 | 9.20% / 5.32% | 100.00% / 95.00% | 23 / 48 | 127 / 81 | 0 / 4 |
+| peak-kochi-2026 | Hotel | 1,200 / 1,730 | 72.54 / 106.31 | 6,044 / 6,144 | 10.61% / 8.56% | 100.00% / 99.13% | 1,600 / 1,085 | 2,248 / 1,733 | 0 / 15 |
+| peak-kochi-2026 | Flight | 150 / 220 | 8.63 / 12.68 | 5,752 / 5,763 | 14.75% / 11.54% | 100.00% / 97.27% | 176 / 112 | 176 / 112 | 0 / 6 |
+| peak-udaipur-2026 | Hotel | 1,245 / 1,315 | 111.25 / 118.88 | 8,935 / 9,040 | 11.33% / 11.37% | 100.00% / 100.00% | 1,664 / 1,322 | 1,828 / 1,758 | 0 / 0 |
+| peak-udaipur-2026 | Flight | 100 / 90 | 6.91 / 6.10 | 6,912 / 6,781 | 10.54% / 11.54% | 100.00% / 100.00% | 50 / 33 | 156 / 166 | 0 / 0 |
+
+**Small data driven same-yardstick results**
+
+| Window | Planning obj. | Held obj. | Held mean | Report obj. | Report loss CVaR | Realized | Status | Gap | Solve s | Time limit | Fallback |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| peak-manali-2025 | +1.937 | +1.106 | -1.171 | +1.117 | -4.523 | -2.633 | 0 | 0.000% | 0.07 | no | no |
+| peak-bangkok-2025 | +1.357 | +0.517 | -0.624 | +0.514 | -2.174 | -2.164 | 0 | 0.015% | 0.49 | no | no |
+| peak-singapore-2025 | +1.681 | +1.503 | -0.711 | +1.472 | -4.304 | -5.033 | 0 | 0.045% | 0.59 | no | no |
+| peak-mumbai-2025 | +1.258 | +0.445 | -1.361 | +0.594 | -3.812 | -3.904 | 0 | 0.010% | 0.06 | no | no |
+| peak-bali-2025 | +1.414 | +0.777 | -0.378 | +0.928 | -2.540 | +3.389 | 0 | 0.406% | 0.68 | no | no |
+| peak-dubai-2025 | +2.947 | +1.081 | -1.955 | +1.223 | -6.206 | +4.998 | 0 | 0.021% | 0.63 | no | no |
+| peak-goa-2025 | +2.528 | +2.290 | -0.509 | +2.421 | -5.828 | +9.709 | 0 | 0.055% | 0.50 | no | no |
+| peak-jaipur-2025 | +1.829 | +0.951 | -0.919 | +1.055 | -3.802 | +3.524 | 0 | 0.105% | 0.10 | no | no |
+| peak-kochi-2025 | +0.579 | +0.212 | -0.237 | +0.241 | -0.904 | +1.429 | 0 | 0.003% | 0.32 | no | no |
+| peak-maldives-2025 | +1.303 | +0.433 | -0.893 | +0.496 | -2.692 | -7.103 | 0 | 0.400% | 2.25 | no | no |
+| peak-port_blair-2025 | +1.919 | +0.662 | -0.759 | +0.851 | -3.112 | +1.977 | 0 | 0.021% | 0.70 | no | no |
+| peak-udaipur-2025 | +1.735 | +0.931 | -1.031 | +1.045 | -4.070 | +0.791 | 0 | 0.052% | 0.71 | no | no |
+| peak-goa-2026 | +1.550 | +0.763 | -0.583 | +0.821 | -2.694 | +3.391 | 0 | 0.136% | 0.08 | no | no |
+| peak-maldives-2026 | +0.901 | +0.544 | -0.696 | +0.666 | -2.676 | +3.412 | 0 | 0.022% | 0.75 | no | no |
+| peak-port_blair-2026 | +1.099 | +0.331 | -0.457 | +0.412 | -1.708 | +1.475 | 0 | 0.020% | 0.63 | no | no |
+| peak-bali-2026 | +0.713 | +0.107 | -0.596 | +0.083 | -1.335 | -1.881 | 0 | 0.023% | 0.11 | no | no |
+| peak-mumbai-2026 | +0.667 | +0.252 | -0.299 | +0.298 | -1.147 | -0.200 | 0 | 0.033% | 0.74 | no | no |
+| peak-singapore-2026 | +1.674 | +0.697 | -0.322 | +0.672 | -1.984 | +4.270 | 0 | 0.108% | 0.79 | no | no |
+| peak-bangkok-2026 | +3.210 | +2.188 | -1.344 | +2.277 | -7.102 | -0.574 | 0 | 0.001% | 0.30 | no | no |
+| peak-manali-2026 | +1.373 | +0.576 | -0.830 | +0.683 | -2.928 | +4.569 | 0 | 0.131% | 0.65 | no | no |
+| peak-jaipur-2026 | +1.806 | +0.884 | -1.528 | +1.072 | -5.056 | -3.378 | 0 | 0.002% | 0.47 | no | no |
+| peak-dubai-2026 | +4.149 | +2.489 | -2.769 | +2.947 | -10.922 | -3.807 | 0 | 0.014% | 0.50 | no | no |
+| peak-kochi-2026 | +2.702 | +1.807 | -1.600 | +2.037 | -7.013 | -6.175 | 0 | 0.031% | 0.09 | no | no |
+| peak-udaipur-2026 | +0.822 | +0.300 | -0.894 | +0.373 | -2.469 | -2.064 | 0 | 0.000% | 0.32 | no | no |
+
+**Small data driven ablations by window**
+
+| Window | 256 baseline | Tighter solve | 1,024 draws | Risk aversion 0 | 256 draws, seed 173 | Newsvendor interpolation |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| peak-manali-2025 | 13.52 (60.81%), 95.89, 99.68%, 8.57, 0.07 | 13.52 (60.81%), 95.89, 99.68%, 8.57, 0.07 | 13.77 (61.92%), 97.16, 99.69%, 8.65, 0.26 | 15.70 (70.60%), 124.80, 97.99%, 7.51, 0.03 | 12.93 (58.16%), 93.10, 99.67%, 8.57, 0.19 | 14.47 (65.05%), 102.84, 99.70%, 8.59, 0.11 |
+| peak-bangkok-2025 | 18.11 (67.86%), 124.82, 95.32%, 16.56, 0.49 | 18.11 (67.86%), 124.82, 95.32%, 16.56, 0.55 | 16.94 (63.47%), 124.82, 94.35%, 16.87, 2.52 | 19.14 (71.72%), 124.97, 94.22%, 15.44, 0.04 | 17.42 (65.31%), 124.90, 94.66%, 16.75, 0.41 | 17.44 (65.37%), 124.79, 94.77%, 16.67, 0.85 |
+| peak-singapore-2025 | 13.53 (57.16%), 124.98, 93.23%, 16.22, 0.59 | 13.53 (57.16%), 124.98, 93.23%, 16.22, 0.64 | 15.23 (64.36%), 124.92, 92.82%, 16.32, 2.19 | 17.91 (75.65%), 124.99, 97.66%, 15.19, 0.26 | 16.27 (68.73%), 125.00, 94.05%, 16.36, 0.76 | 15.24 (64.38%), 124.89, 92.21%, 15.93, 0.72 |
+| peak-mumbai-2025 | 19.01 (60.98%), 107.45, 100.00%, 15.62, 0.06 | 19.01 (60.98%), 107.45, 100.00%, 15.62, 0.06 | 19.50 (62.54%), 109.15, 100.00%, 15.86, 0.20 | 22.91 (73.51%), 124.85, 100.00%, 15.18, 0.04 | 18.89 (60.60%), 105.53, 100.00%, 15.64, 0.10 | 19.51 (62.58%), 110.41, 100.00%, 15.75, 0.06 |
+| peak-bali-2025 | 3.33 (13.57%), 124.97, 75.56%, 14.47, 0.68 | 3.29 (13.44%), 124.96, 76.50%, 14.38, 2.71 | 5.80 (23.66%), 124.96, 78.07%, 14.73, 2.12 | -1.07 (-4.36%), 124.99, 70.53%, 13.49, 0.17 | 6.55 (26.74%), 124.96, 79.37%, 14.69, 0.72 | 2.91 (11.88%), 124.97, 75.85%, 14.36, 0.47 |
+| peak-dubai-2025 | -23.91 (-174.73%), 124.98, 31.23%, 19.91, 0.63 | -23.91 (-174.73%), 124.98, 31.23%, 19.91, 0.63 | -25.09 (-183.34%), 124.62, 32.73%, 20.30, 0.34 | -27.87 (-203.68%), 124.95, 24.00%, 19.20, 0.05 | -25.03 (-182.89%), 124.75, 32.91%, 20.06, 0.09 | -24.16 (-176.58%), 124.95, 36.02%, 19.92, 0.33 |
+| peak-goa-2025 | 2.84 (15.78%), 125.00, 80.37%, 17.50, 0.50 | 2.52 (13.97%), 124.99, 79.79%, 17.56, 1.24 | 4.70 (26.09%), 124.99, 81.74%, 17.71, 1.50 | -2.38 (-13.23%), 124.85, 74.88%, 15.69, 0.05 | 3.84 (21.28%), 124.99, 80.37%, 17.51, 0.55 | 0.64 (3.57%), 124.82, 76.26%, 17.38, 0.08 |
+| peak-jaipur-2025 | 15.75 (63.43%), 124.72, 91.65%, 17.32, 0.10 | 15.88 (63.94%), 124.93, 91.65%, 17.39, 0.68 | 16.73 (67.37%), 124.70, 92.65%, 17.38, 0.32 | 12.23 (49.24%), 124.92, 86.93%, 16.37, 0.13 | 15.75 (63.44%), 124.84, 91.31%, 17.22, 0.14 | 16.44 (66.23%), 124.71, 91.97%, 17.16, 0.10 |
+| peak-kochi-2025 | 18.95 (75.99%), 124.96, 97.44%, 14.16, 0.32 | 18.95 (75.99%), 124.96, 97.44%, 14.16, 0.33 | 18.28 (73.30%), 124.98, 96.25%, 14.26, 0.96 | 17.32 (69.46%), 125.00, 94.00%, 13.87, 0.24 | 17.91 (71.84%), 120.91, 96.38%, 14.13, 0.63 | 18.36 (73.63%), 124.95, 96.75%, 14.14, 0.26 |
+| peak-maldives-2025 | 12.89 (42.90%), 124.95, 92.94%, 16.32, 2.25 | 12.70 (42.27%), 124.95, 91.79%, 16.25, 3.63 | 15.80 (52.60%), 124.94, 95.56%, 16.54, 4.61 | 19.18 (63.85%), 124.93, 94.41%, 15.71, 0.21 | 13.95 (46.44%), 124.86, 91.74%, 16.25, 0.81 | 9.71 (32.32%), 124.96, 87.68%, 16.07, 0.28 |
+| peak-port_blair-2025 | 21.60 (75.73%), 124.98, 98.88%, 17.03, 0.70 | 21.60 (75.73%), 124.98, 98.88%, 17.03, 0.54 | 21.35 (74.86%), 124.99, 98.45%, 17.26, 2.93 | 19.42 (68.10%), 125.00, 97.92%, 16.07, 0.21 | 17.64 (61.85%), 124.98, 95.29%, 16.98, 0.86 | 20.55 (72.05%), 124.98, 97.92%, 17.07, 0.54 |
+| peak-udaipur-2025 | 22.66 (79.99%), 124.87, 100.00%, 16.42, 0.71 | 22.67 (80.03%), 124.97, 100.00%, 16.46, 1.18 | 22.73 (80.25%), 124.97, 100.00%, 16.71, 2.29 | 21.51 (75.94%), 124.15, 96.79%, 15.05, 0.07 | 22.47 (79.32%), 124.98, 100.00%, 16.54, 0.74 | 22.30 (78.73%), 124.97, 100.00%, 16.31, 0.47 |
+| peak-goa-2026 | 5.07 (24.98%), 124.60, 82.41%, 11.32, 0.08 | 5.33 (26.23%), 124.98, 82.68%, 11.29, 0.26 | 6.07 (29.89%), 124.36, 84.70%, 11.50, 0.32 | 1.68 (8.28%), 124.98, 74.22%, 10.56, 0.07 | 3.92 (19.31%), 124.99, 81.63%, 11.30, 0.49 | 2.93 (14.42%), 124.32, 80.19%, 11.23, 0.10 |
+| peak-maldives-2026 | 10.63 (42.19%), 124.94, 90.23%, 13.28, 0.75 | 10.63 (42.19%), 124.94, 90.23%, 13.28, 0.79 | 9.32 (37.00%), 124.94, 87.24%, 13.36, 1.94 | 6.51 (25.85%), 124.99, 83.22%, 12.34, 0.16 | 11.78 (46.74%), 124.93, 90.34%, 13.22, 0.65 | 10.47 (41.55%), 124.96, 89.66%, 13.22, 0.60 |
+| peak-port_blair-2026 | 19.60 (73.92%), 124.92, 98.23%, 14.80, 0.63 | 19.60 (73.92%), 124.92, 98.23%, 14.80, 0.77 | 18.74 (70.69%), 124.99, 96.76%, 14.99, 1.88 | 17.64 (66.53%), 124.91, 94.57%, 14.27, 0.06 | 18.59 (70.13%), 124.99, 98.07%, 14.83, 0.75 | 19.43 (73.28%), 124.98, 97.86%, 14.57, 0.73 |
+| peak-bali-2026 | 8.77 (42.33%), 118.66, 85.29%, 14.45, 0.11 | 8.77 (42.33%), 118.66, 85.29%, 14.45, 0.10 | 8.67 (41.82%), 120.24, 86.38%, 14.54, 0.36 | 11.48 (55.40%), 124.59, 90.05%, 13.57, 0.08 | 8.02 (38.69%), 116.62, 85.49%, 14.34, 0.11 | 8.42 (40.60%), 123.13, 84.66%, 14.45, 0.10 |
+| peak-mumbai-2026 | 25.65 (72.34%), 124.99, 100.00%, 22.59, 0.74 | 25.65 (72.34%), 124.99, 100.00%, 22.59, 0.77 | 25.45 (71.77%), 124.95, 100.00%, 22.71, 2.48 | 25.88 (72.99%), 124.98, 100.00%, 22.13, 0.25 | 24.76 (69.83%), 124.84, 100.00%, 22.47, 0.82 | 25.57 (72.12%), 124.99, 100.00%, 22.65, 0.77 |
+| peak-singapore-2026 | 4.32 (20.16%), 124.98, 80.93%, 13.16, 0.79 | 4.58 (21.42%), 124.85, 81.04%, 13.17, 2.47 | 4.59 (21.47%), 125.00, 81.86%, 13.38, 2.38 | 3.89 (18.19%), 124.99, 79.66%, 12.77, 0.29 | 7.48 (34.94%), 124.96, 85.18%, 13.31, 0.69 | 2.18 (10.19%), 124.98, 77.18%, 12.90, 0.56 |
+| peak-bangkok-2026 | 10.45 (51.74%), 89.99, 98.38%, 9.84, 0.30 | 10.45 (51.74%), 89.99, 98.38%, 9.84, 0.31 | 10.31 (51.06%), 91.05, 98.12%, 10.02, 0.85 | 10.37 (51.36%), 123.81, 94.39%, 7.58, 0.04 | 9.73 (48.18%), 85.46, 98.20%, 9.89, 0.16 | 11.05 (54.70%), 95.21, 98.30%, 9.89, 0.26 |
+| peak-manali-2026 | 7.26 (29.10%), 124.94, 84.64%, 15.12, 0.65 | 7.60 (30.50%), 124.94, 85.39%, 15.10, 1.40 | 5.39 (21.62%), 125.00, 82.29%, 15.47, 2.09 | 2.08 (8.32%), 124.85, 75.78%, 14.42, 0.06 | 2.61 (10.47%), 125.00, 79.26%, 15.37, 0.79 | 6.04 (24.22%), 124.96, 82.82%, 15.21, 0.64 |
+| peak-jaipur-2026 | 14.99 (53.84%), 92.55, 100.00%, 9.56, 0.47 | 14.99 (53.84%), 92.55, 100.00%, 9.56, 0.47 | 15.63 (56.14%), 96.92, 100.00%, 9.64, 0.89 | 18.37 (65.98%), 124.93, 98.55%, 8.68, 0.06 | 14.12 (50.73%), 86.01, 100.00%, 9.34, 0.76 | 15.70 (56.38%), 97.93, 100.00%, 9.56, 0.25 |
+| peak-dubai-2026 | 8.15 (28.99%), 67.16, 91.15%, 7.03, 0.50 | 8.15 (28.99%), 67.16, 91.15%, 7.03, 0.50 | 8.86 (31.51%), 70.38, 91.50%, 7.24, 0.76 | 11.86 (42.18%), 124.93, 86.79%, 4.47, 0.08 | 8.46 (30.10%), 65.67, 91.48%, 7.08, 0.33 | 8.78 (31.22%), 70.02, 91.56%, 7.15, 0.36 |
+| peak-kochi-2026 | 14.17 (57.54%), 81.17, 100.00%, 10.05, 0.09 | 14.17 (57.54%), 81.17, 100.00%, 10.05, 0.09 | 14.49 (58.83%), 82.93, 100.00%, 10.19, 0.28 | 20.56 (83.48%), 120.06, 99.18%, 8.00, 0.05 | 13.79 (56.00%), 78.86, 100.00%, 10.07, 0.11 | 14.81 (60.11%), 85.34, 100.00%, 10.07, 0.12 |
+| peak-udaipur-2026 | 24.20 (75.05%), 118.16, 100.00%, 16.15, 0.32 | 24.20 (75.05%), 118.16, 100.00%, 16.15, 0.32 | 24.85 (77.08%), 120.79, 100.00%, 16.26, 0.98 | 26.26 (81.45%), 124.99, 100.00%, 15.85, 0.07 | 24.06 (74.61%), 117.50, 100.00%, 16.01, 0.36 | 25.21 (78.19%), 123.54, 100.00%, 16.14, 0.33 |
+
+**Small fixed same-yardstick results**
+
+| Window | Planning obj. | Held obj. | Held mean | Report obj. | Report loss CVaR | Realized | Status | Gap | Solve s | Time limit | Fallback |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| summer_2025 | +2.917 | -0.073 | -1.768 | +0.232 | -3.827 | +0.790 | 0 | 0.009% | 7.64 | no | no |
+| diwali_2025 | +1.267 | +0.335 | -0.957 | +0.385 | -2.608 | +5.134 | 0 | 0.092% | 6.50 | no | no |
+| christmas_2025 | +2.132 | -0.587 | -1.179 | -0.570 | -1.183 | +0.091 | 0 | 0.097% | 5.38 | no | no |
+| summer_2026 | +2.395 | -0.097 | -1.301 | -0.095 | -2.395 | +0.609 | 0 | 0.450% | 7.83 | no | no |
+
+**Small fixed ablations by window**
+
+| Window | 256 baseline | Tighter solve | 1,024 draws | Risk aversion 0 | 256 draws, seed 173 | Newsvendor interpolation |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| summer_2025 | 80.41 (63.77%), 499.99, 98.15%, 111.19, 7.64 | 80.41 (63.77%), 499.99, 98.15%, 111.19, 6.99 | 81.44 (64.59%), 499.95, 98.15%, 111.93, 75.55 | 80.75 (64.04%), 500.00, 97.82%, 111.22, 2.35 | 80.65 (63.97%), 499.91, 98.07%, 111.32, 8.55 | 80.43 (63.79%), 499.88, 97.89%, 111.34, 16.18 |
+| diwali_2025 | 82.47 (67.93%), 499.89, 97.65%, 96.94, 6.50 | 82.46 (67.93%), 499.97, 97.61%, 96.95, 11.68 | 81.49 (67.13%), 499.99, 97.37%, 97.37, 17.93 | 78.28 (64.48%), 500.00, 96.52%, 96.20, 1.10 | 81.81 (67.39%), 499.96, 97.43%, 96.53, 5.75 | 82.86 (68.26%), 499.90, 97.54%, 96.75, 5.28 |
+| christmas_2025 | 41.35 (35.00%), 499.96, 80.63%, 99.06, 5.38 | 42.48 (35.95%), 499.96, 81.16%, 99.27, 8.87 | 44.96 (38.05%), 500.00, 81.85%, 100.25, 11.57 | 35.20 (29.79%), 499.95, 78.04%, 99.05, 1.91 | 41.38 (35.02%), 499.91, 80.64%, 99.39, 4.44 | 34.72 (29.38%), 499.88, 78.47%, 99.40, 3.83 |
+| summer_2026 | 90.15 (64.84%), 499.99, 99.07%, 117.62, 7.83 | 90.19 (64.87%), 499.98, 99.07%, 117.92, 11.25 | 91.20 (65.59%), 499.99, 99.24%, 118.75, 22.53 | 87.77 (63.13%), 500.00, 97.82%, 116.96, 2.08 | 96.19 (69.18%), 499.94, 99.68%, 117.90, 10.01 | 90.82 (65.32%), 499.65, 98.91%, 117.97, 6.07 |
+
+**Tiny data driven same-yardstick results**
+
+| Window | Planning obj. | Held obj. | Held mean | Report obj. | Report loss CVaR | Realized | Status | Gap | Solve s | Time limit | Fallback |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| peak-dubai-2026 | +0.751 | +0.252 | -0.267 | +0.301 | -1.113 | +0.320 | 0 | 0.376% | 0.08 | no | no |
+| peak-bangkok-2026 | +1.291 | +1.182 | -0.220 | +1.174 | -2.738 | +0.521 | 0 | 0.001% | 0.06 | no | no |
+| peak-manali-2026 | +0.750 | +0.523 | -0.341 | +0.589 | -1.811 | -0.661 | 0 | 0.014% | 0.05 | no | no |
+| peak-goa-2026 | +0.510 | +0.402 | -0.314 | +0.462 | -1.486 | -1.527 | 0 | 0.019% | 0.04 | no | no |
+| peak-jaipur-2026 | +0.886 | +0.855 | -0.413 | +0.951 | -2.642 | -1.047 | 0 | 0.373% | 0.03 | no | no |
+
+**Tiny data driven ablations by window**
+
+| Window | 256 baseline | Tighter solve | 1,024 draws | Risk aversion 0 | 256 draws, seed 173 | Newsvendor interpolation |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| peak-dubai-2026 | 3.70 (66.93%), 30.95, 92.00%, 0.95, 0.08 | 3.70 (66.93%), 30.95, 92.00%, 0.95, 0.16 | 2.88 (52.20%), 28.26, 92.00%, 0.94, 0.53 | 3.57 (64.58%), 40.92, 90.00%, 0.67, 0.02 | 3.11 (56.40%), 27.56, 95.74%, 0.95, 0.37 | 3.50 (63.39%), 34.63, 89.29%, 0.99, 0.06 |
+| peak-bangkok-2026 | -0.95 (-39.41%), 11.81, 72.83%, 1.58, 0.06 | -0.95 (-39.41%), 11.81, 72.83%, 1.58, 0.09 | -0.80 (-33.13%), 11.33, 73.73%, 1.57, 0.23 | -1.17 (-48.81%), 19.41, 66.06%, 0.84, 0.03 | -0.91 (-37.87%), 11.34, 73.20%, 1.55, 0.11 | -0.84 (-34.98%), 11.81, 74.72%, 1.57, 0.11 |
+| peak-manali-2026 | 2.66 (61.49%), 17.16, 100.00%, 2.70, 0.05 | 2.66 (61.49%), 17.16, 100.00%, 2.70, 0.05 | 2.74 (63.38%), 17.68, 100.00%, 2.70, 0.08 | 3.53 (81.48%), 24.34, 98.29%, 2.09, 0.02 | 2.67 (61.67%), 17.35, 100.00%, 2.69, 0.04 | 2.71 (62.61%), 17.51, 100.00%, 2.70, 0.04 |
+| peak-goa-2026 | 4.03 (40.24%), 18.76, 100.00%, 2.47, 0.04 | 4.03 (40.24%), 18.76, 100.00%, 2.47, 0.04 | 4.13 (41.21%), 19.32, 100.00%, 2.50, 0.11 | 5.77 (57.56%), 26.17, 100.00%, 1.96, 0.03 | 3.76 (37.55%), 17.37, 100.00%, 2.47, 0.04 | 4.15 (41.45%), 19.65, 100.00%, 2.49, 0.03 |
+| peak-jaipur-2026 | 2.05 (30.92%), 13.07, 100.00%, 1.89, 0.03 | 2.11 (31.96%), 13.47, 100.00%, 1.90, 0.06 | 2.07 (31.28%), 13.29, 100.00%, 1.90, 0.08 | 3.21 (48.47%), 22.31, 98.31%, 0.86, 0.03 | 1.98 (29.95%), 12.77, 100.00%, 1.90, 0.09 | 2.18 (33.00%), 13.86, 100.00%, 1.89, 0.04 |
+
+**Tiny fixed same-yardstick results**
+
+| Window | Planning obj. | Held obj. | Held mean | Report obj. | Report loss CVaR | Realized | Status | Gap | Solve s | Time limit | Fallback |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| summer_2026 | +1.668 | +0.990 | -0.878 | +1.029 | -3.721 | -0.719 | 0 | 0.015% | 0.92 | no | no |
+
+**Tiny fixed ablations by window**
+
+| Window | 256 baseline | Tighter solve | 1,024 draws | Risk aversion 0 | 256 draws, seed 173 | Newsvendor interpolation |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| summer_2026 | 20.12 (55.14%), 159.10, 96.53%, 17.00, 0.92 | 20.12 (55.14%), 159.10, 96.53%, 17.00, 1.00 | 19.92 (54.59%), 156.88, 96.81%, 17.11, 2.24 | 20.37 (55.82%), 201.14, 93.79%, 15.95, 0.22 | 19.86 (54.43%), 155.92, 96.87%, 17.01, 0.72 | 20.16 (55.27%), 161.29, 96.43%, 17.00, 1.25 |
+
+Machine-readable results, including both portfolios' absolute scores and solver
+diagnostics, are in
+[`artifacts/reports/optivoyage-vs-newsvendor.json`](../../artifacts/reports/optivoyage-vs-newsvendor.json).

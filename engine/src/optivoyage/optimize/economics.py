@@ -7,6 +7,7 @@ import pandas as pd
 
 from optivoyage.data.store import DatasetStore
 from optivoyage.domain.time import week_start
+from optivoyage.optimize.sale_price import DEFAULT_SALE_PRICE_CALIBRATION, calibrate_sale_prices
 
 
 @dataclass(frozen=True, slots=True)
@@ -24,7 +25,11 @@ class EconomicsConfig:
 
 
 def build_economics(
-    store: DatasetStore, config: EconomicsConfig = EconomicsConfig()
+    store: DatasetStore,
+    config: EconomicsConfig = EconomicsConfig(),
+    *,
+    sale_price_calibration: bool = DEFAULT_SALE_PRICE_CALIBRATION,
+    include_decision_week: bool = True,
 ) -> pd.DataFrame:
     """Return latest observed future-item offers with INR prices, lot bounds and buy dates."""
     as_of = week_start(store.config.as_of)
@@ -68,4 +73,11 @@ def build_economics(
     )
     items["buy_by"] = items["offer_week"] + pd.Timedelta(days=7)
     items["item_id"] = items["product_id"] + "-" + items["travel_week"].dt.strftime("%Y%m%d")
+    if sale_price_calibration:
+        items = calibrate_sale_prices(
+            store,
+            items,
+            markup_on_market=config.markup_on_market,
+            include_decision_week=include_decision_week,
+        )
     return items.sort_values("item_id").reset_index(drop=True)

@@ -102,7 +102,12 @@ def run_backtest(
     for window in windows:
         progress(step / steps, f"Refitting forecasts for {window.season.value}")
         try:
-            context = build_point_in_time(store, window, seed=request.seed)
+            context = build_point_in_time(
+                store,
+                window,
+                seed=request.seed,
+                sale_price_calibration=request.sale_price_calibration,
+            )
         except NoSeasonOffersError:
             if request.decision_lead_weeks == DEFAULT_DECISION_LEAD_WEEKS:
                 raise

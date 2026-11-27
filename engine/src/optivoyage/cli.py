@@ -17,6 +17,7 @@ from rich.console import Console
 from rich.table import Table
 
 from optivoyage import __version__
+from optivoyage.optimize.sale_price import DEFAULT_SALE_PRICE_CALIBRATION
 
 app = typer.Typer(help="OptiVoyage inventory optimization engine.")
 logger = logging.getLogger(__name__)
@@ -458,6 +459,11 @@ def backtest_strategies(
     decision_lead_weeks: int = typer.Option(
         8, min=1, help="Weeks before the first travel Monday to make the decision."
     ),
+    sale_price_calibration: bool = typer.Option(
+        DEFAULT_SALE_PRICE_CALIBRATION,
+        "--sale-price-calibration/--no-sale-price-calibration",
+        help="Learn the expected retail price from completed stays.",
+    ),
     output: Annotated[Path | None, typer.Option(help="Optional JSON report path.")] = None,
 ) -> None:
     """Run every supported season with point-in-time refits and print realized results."""
@@ -495,6 +501,7 @@ def backtest_strategies(
             seasons=seasons,
             risk_aversion=risk_aversion,
             decision_lead_weeks=decision_lead_weeks,
+            sale_price_calibration=sale_price_calibration,
         ),
         progress=lambda value, message: console.print(f"[dim]{value:5.0%} {message}[/dim]"),
     )

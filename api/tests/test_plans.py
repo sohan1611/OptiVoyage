@@ -1,11 +1,13 @@
 """Contract-shaped catalog responses, plan retrieval and error handling."""
 
 from time import perf_counter
+from typing import cast
 
 import pytest
 from fastapi.testclient import TestClient
 
 from optivoyage.demand.lgbm import LightGBMQuantileForecaster
+from optivoyage.pipeline.planning import PlanningContext
 from optivoyage_api.main import create_app
 from optivoyage_api.schemas.models import DestinationList, MetaResponse, PlanResponse, ProductPage
 from optivoyage_api.settings import Settings
@@ -62,6 +64,30 @@ def test_create_and_get_plan(client: TestClient) -> None:
         line["destination_id"] == "goa" and line["kind"] == "hotel_room"
         for line in filtered.json()["lines"]
     )
+
+
+def test_live_plan_uses_sale_price_calibration_setting(api_settings: Settings) -> None:
+    baseline_settings = api_settings.model_copy(update={"sale_price_calibration": False})
+    calibrated_settings = api_settings.model_copy(update={"sale_price_calibration": True})
+    baseline_app = create_app(baseline_settings)
+    with TestClient(baseline_app):
+        baseline = cast(PlanningContext, baseline_app.state.planning_context).items.set_index(
+            "item_id"
+        )
+    calibrated_app = create_app(calibrated_settings)
+    with TestClient(calibrated_app) as value:
+        adjusted = cast(PlanningContext, calibrated_app.state.planning_context).items.set_index(
+            "item_id"
+        )
+        assert not adjusted["selling_price"].equals(baseline["selling_price"])
+        assert adjusted["unit_cost"].equals(baseline["unit_cost"])
+        assert adjusted["salvage_value"].equals(baseline["salvage_value"])
+        response = value.post("/api/v1/plans", json={"budget": 50_000_000})
+        assert response.status_code == 201
+        plan = PlanResponse.model_validate(response.json())
+        assert plan.lines
+        for line in plan.lines:
+            assert line.selling_price == adjusted.loc[line.line_id, "selling_price"]
 
 
 @pytest.mark.parametrize(

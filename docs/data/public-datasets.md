@@ -1883,3 +1883,135 @@ baseline figures are carried forward because there is no product change.
 Per-window and per-item diagnostics, strategy totals and the unchanged
 before/after comparisons are in
 `artifacts/reports/hotel-pace-underbuying.json`.
+
+#### Point-in-time sale-price calibration
+
+Candidate economics set the retail centre to the latest visible INR
+market quote multiplied by 1.06. In the backtest, the snapshot ends
+before the decision Monday. Scenario draws multiply the centre by a
+mean-one lognormal shock with 5% log volatility and positive dependence
+on unit demand. FX shocks enter the purchase-cost multipliers. The
+conversion curve and its 1.40× recommendation ceiling are a separate
+calculation. The twin
+records bookings at that week's INR market quote times a product markup
+and selling-price noise, with conversion depending on the relative
+markup. The evaluation averages these prices by subsequent booked units.
+
+The correction learns paid/reference ratios per item at an exact weekly
+lead on completed stays. Historical backtest references use the last
+quote before the corresponding decision Monday, and the paid price uses
+bookings on or after that Monday. Live weekly snapshots include the
+current Monday's quote and estimate sales after that week. Both fits
+exclude stays and events on or after the current decision Monday. The
+ratio is weighted by subsequent booked units. Product factors shrink
+toward the same product kind and lead and sparse kind estimates shrink
+toward 1.0, using 24 completed-stay observations at each step. With no
+matching history the price centre stays at the reference quote.
+
+The calibration changes the retail centre and preserves relative
+scenario spread, demand draws, purchase costs, and salvage. OptiVoyage
+and newsvendor both use the adjusted centres. The live planning context
+also uses them for its fast plan and pricing curve. Historical strategies
+base quantities on last-year units or revenue. The oracle uses realized
+units and retail prices. Their quantities and scoring are the same in
+the paired runs. Ceiling counts apply the live price-curve calculation to
+the same eligible items before and after each historical decision.
+The comparison used ₹5 Cr per decision, seed 7 and risk aversion 0.5.
+Each run used the same data-driven or supported fixed windows as the
+earlier booking-pace comparison.
+
+**Profit and share of oracle.** Currency is in ₹ lakh. A single value denotes identical outcomes.
+
+| Case | Last year | Proportional | Newsvendor | OptiVoyage | Oracle |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Tiny A8 data-driven | -63.23 (-218.92%) | -69.09 (-239.21%) | 9.02 (31.24%) → 13.88 (48.06%) | 6.13 (21.23%) → 11.49 (39.77%) | 28.88 (100.00%) |
+| Tiny A8 fixed | -20.43 (-56.01%) | -31.08 (-85.18%) | 15.82 (43.36%) → 20.84 (57.11%) | 14.58 (39.96%) → 20.12 (55.14%) | 36.49 (100.00%) |
+| Tiny B16 data-driven | -59.55 (-221.05%) | -63.90 (-237.20%) | 4.92 (18.28%) → 7.52 (27.90%) | 2.83 (10.51%) → 6.96 (25.85%) | 26.94 (100.00%) |
+| Tiny B16 fixed | -44.69 (-296.72%) | -72.87 (-483.75%) | 3.90 (25.87%) → -1.80 (-11.98%) | 4.06 (26.93%) → 4.07 (26.99%) | 15.06 (100.00%) |
+| Small A8 data-driven | 348.75 (57.72%) | 348.24 (57.64%) | 255.14 (42.23%) → 287.51 (47.59%) | 236.47 (39.14%) → 291.53 (48.25%) | 604.18 (100.00%) |
+| Small A8 fixed | 202.63 (40.15%) | 179.39 (35.55%) | 262.55 (52.02%) → 287.75 (57.02%) | 272.59 (54.01%) → 294.38 (58.33%) | 504.66 (100.00%) |
+| Small B16 data-driven | 245.30 (41.84%) | 254.47 (43.41%) | 212.36 (36.23%) → 276.93 (47.24%) | 133.21 (22.72%) → 256.72 (43.79%) | 586.21 (100.00%) |
+| Small B16 fixed | 177.10 (37.49%) | 193.10 (40.88%) | 230.75 (48.85%) → 251.08 (53.15%) | 234.01 (49.54%) → 262.39 (55.55%) | 472.37 (100.00%) |
+
+**OptiVoyage operations and hindsight reference.** Spend and profit are in ₹ lakh. Ceiling counts use the same eligible candidates in both modes.
+
+| Case | Spend | Sell-through | Losing windows | At 1.40× ceiling | In-sample profit (oracle) | In-sample spend | In-sample sell-through | In-sample losses |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Tiny A8 data-driven | 56.90 → 91.75 | 94.00% → 92.97% | 1 → 1 | 52.63% → 60.53% | 6.98 (24.17%) | 62.98 | 95.48% | 1 |
+| Tiny A8 fixed | 101.02 → 159.10 | 97.34% → 96.53% | 0 → 0 | 55.93% → 55.93% | 15.79 (43.28%) | 111.50 | 97.14% | 0 |
+| Tiny B16 data-driven | 23.36 → 55.56 | 97.82% → 96.50% | 0 → 0 | 57.89% → 65.79% | 4.32 (16.04%) | 30.78 | 98.40% | 0 |
+| Tiny B16 fixed | 44.98 → 79.54 | 90.88% → 83.46% | 0 → 0 | 78.38% → 78.38% | 4.54 (30.13%) | 56.82 | 88.24% | 0 |
+| Small A8 data-driven | 2,170.79 → 2,769.62 | 91.80% → 90.31% | 1 → 1 | 77.71% → 81.27% | 292.17 (48.36%) | 2,781.69 | 90.34% | 1 |
+| Small A8 fixed | 1,998.70 → 1,999.83 | 93.45% → 93.88% | 0 → 0 | 69.98% → 74.07% | 281.70 (55.82%) | 1,999.88 | 93.70% | 0 |
+| Small B16 data-driven | 920.67 → 2,089.73 | 95.18% → 92.62% | 0 → 1 | 88.64% → 95.27% | 245.45 (41.87%) | 2,023.38 | 92.54% | 1 |
+| Small B16 fixed | 1,842.62 → 1,999.76 | 92.64% → 92.89% | 0 → 0 | 87.26% → 93.47% | 248.95 (52.70%) | 1,999.91 | 92.34% | 0 |
+
+**Realized-minus-modeled price.** All prices are in INR per unit. Positive gaps mean the planner priced below the realized value.
+
+| Case | Product | Paid ₹ | Before ₹ | Calibrated ₹ | Gap before ₹ | Gap after ₹ |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Tiny A8 data-driven | Hotel | 5,939 | 5,554 | 5,897 | 385 | 43 |
+| Tiny A8 data-driven | Flight | 16,554 | 15,593 | 16,343 | 962 | 211 |
+| Tiny A8 fixed | Hotel | 5,070 | 4,754 | 5,053 | 316 | 18 |
+| Tiny A8 fixed | Flight | 10,975 | 10,798 | 11,289 | 177 | -313 |
+| Tiny B16 data-driven | Hotel | 6,854 | 6,377 | 6,809 | 477 | 45 |
+| Tiny B16 data-driven | Flight | 18,447 | 18,175 | 19,110 | 272 | -662 |
+| Tiny B16 fixed | Hotel | 4,857 | 4,564 | 4,903 | 293 | -46 |
+| Tiny B16 fixed | Flight | 12,144 | 11,398 | 11,912 | 746 | 232 |
+| Small A8 data-driven | Hotel | 9,762 | 9,069 | 9,603 | 693 | 160 |
+| Small A8 data-driven | Flight | 17,673 | 16,465 | 17,587 | 1,207 | 86 |
+| Small A8 fixed | Hotel | 8,603 | 8,068 | 8,549 | 536 | 54 |
+| Small A8 fixed | Flight | 16,601 | 15,540 | 16,600 | 1,060 | 1 |
+| Small B16 data-driven | Hotel | 10,269 | 9,433 | 10,142 | 836 | 127 |
+| Small B16 data-driven | Flight | 19,435 | 18,175 | 19,528 | 1,259 | -93 |
+| Small B16 fixed | Hotel | 9,458 | 8,735 | 9,382 | 723 | 76 |
+| Small B16 fixed | Flight | 18,814 | 17,565 | 18,867 | 1,249 | -53 |
+
+**Price bridge.** Timing is the change in quote times the fixed 1.06 markup. Paid markup is paid price less contemporaneous quoted price times 1.06. Scenario sample is the residual from finite price draws.
+
+| Case | Product | Decision quote ₹ | Booked-week quote ₹ | Quote timing ₹ | Paid markup ₹ | Scenario sample ₹ | Equal row weights ₹ |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Small A8 data-driven | hotel_room | 8,560 | 8,897 | 358 | 331 | 4 | 9,930 |
+| Small A8 data-driven | flight_block | 15,547 | 16,009 | 490 | 703 | 14 | 17,887 |
+| Small B16 data-driven | hotel_room | 8,903 | 9,345 | 469 | 363 | 4 | 10,193 |
+| Small B16 data-driven | flight_block | 17,161 | 17,623 | 490 | 754 | 15 | 19,504 |
+
+Both the later booking-week quotes and the markup paid above those quotes
+contribute to the gap. On small B16 the hotel gap was ₹836 per night,
+of which ₹469 came from quote timing and ₹363 from the paid markup.
+For flights the markup contribution exceeded the timing contribution
+at both leads. Equal weighting of booking-week rows had a smaller effect
+and moved the hotel B16 price in the opposite direction. Cross-item price
+averages weight by realized sellable units on candidate items.
+
+The hindsight reference uses the same shrinkage and exact leads, with
+factors fitted from the realized paid prices of the evaluated windows.
+On small data-driven A8, point-in-time calibration earned 48.25% of
+oracle against 48.36% in-sample, recovering 98.8% of the in-sample
+improvement. On small data-driven B16 it reached 43.79% against 41.87%
+in-sample. The pooled historical fit has more cohorts per lead and the
+profit depends on the resulting lot sizes and risk-adjusted allocation,
+so the hindsight fit can earn less despite seeing the evaluated outcomes.
+
+**Default decision.** Enable calibration for live plans and backtests.
+Small A8 gained 9.11 points of oracle on data-driven windows against the
+2-point threshold, and gained 4.32 points on fixed windows against the
+maximum allowed decline of 1 point. Tiny A8 gained 18.54 points on
+data-driven windows and 15.19 on fixed windows. Small A8 losing windows
+held at one data-driven and zero fixed. B16 OptiVoyage improved in all four
+preset/window combinations. Small data-driven B16 added one losing
+window as spend rose from ₹921 lakh to ₹2,090 lakh. Tiny fixed B16
+newsvendor moved from ₹3.90 lakh profit to a ₹1.80 lakh loss.
+The CLI supports `--no-sale-price-calibration`; the normal API profile
+can opt out with `OPTIVOYAGE_SALE_PRICE_CALIBRATION=false`.
+The tiny dataset matched all 23 pre-change file hashes with the
+generation clock held fixed.
+
+The slow small-preset regression failed on the retained Diwali 2025
+newsvendor expectation. Realized profit fell from ₹77.81 lakh to
+₹77.33 lakh in that season. The corresponding profit and spend
+expectations stay in place. The preset expectations for the nine
+strategy/season pairs that improved were updated at the same tolerance.
+
+Machine-readable results are in
+[`artifacts/reports/price-calibration.json`](../../artifacts/reports/price-calibration.json).

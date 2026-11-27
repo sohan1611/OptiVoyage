@@ -35,6 +35,7 @@ from optivoyage.optimize.milp import solve_portfolio
 from optivoyage.optimize.newsvendor import critical_ratio, expected_profit
 from optivoyage.optimize.purchase import purchase_distributions
 from optivoyage.optimize.reasons import ReasonCode, reason_codes
+from optivoyage.optimize.sale_price import DEFAULT_SALE_PRICE_CALIBRATION
 from optivoyage.pricing.curve import PricingInputs, pricing_curve
 from optivoyage.pricing.response import PriceResponse, fit_price_responses
 from optivoyage.pricing.timing import LeadTimeCurve, fit_timing_curves, timing_analysis
@@ -217,6 +218,7 @@ class PlanningContext:
         store: DatasetStore,
         *,
         forecaster: Literal["auto", "baseline", "lightgbm"] = "auto",
+        sale_price_calibration: bool = DEFAULT_SALE_PRICE_CALIBRATION,
     ) -> Self:
         """Cache freshest weekly forecasts; baseline skips models, auto allows a training fallback.
 
@@ -261,7 +263,7 @@ class PlanningContext:
             how="left",
         )
         items = (
-            build_economics(store)
+            build_economics(store, sale_price_calibration=sale_price_calibration)
             .merge(
                 forecast.rename(columns={"stay_week": "travel_week"}),
                 on=["product_id", "travel_week"],

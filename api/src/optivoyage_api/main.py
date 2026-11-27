@@ -75,7 +75,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                         "No registered forecaster; using baseline. Run optivoyage bootstrap"
                     )
                     forecaster = "baseline"
-                app.state.planning_context = PlanningContext.build(store, forecaster=forecaster)
+                app.state.planning_context = PlanningContext.build(
+                    store,
+                    forecaster=forecaster,
+                    sale_price_calibration=active_settings.sale_price_calibration,
+                )
             app.state.compute_gate = ComputeGate()
             app.state.plan_cache = PlanCache(
                 5 if active_settings.profile == "free" else 50, database

@@ -22,6 +22,7 @@ from optivoyage.demand.remaining import (
 from optivoyage.demand.scenarios import RemainingScenarioInputs
 from optivoyage.features.modeling import FeatureTable, build_modeling_table
 from optivoyage.optimize.economics import build_economics
+from optivoyage.optimize.sale_price import DEFAULT_SALE_PRICE_CALIBRATION
 from optivoyage.risk.inputs import ScenarioInputs
 from optivoyage.scenarios import FactorLoadings, QuantileMarginals, estimate_cancellation_rates
 
@@ -64,7 +65,13 @@ class SeasonContext:
         )
 
 
-def build_point_in_time(store: DatasetStore, window: SeasonWindow, *, seed: int) -> SeasonContext:
+def build_point_in_time(
+    store: DatasetStore,
+    window: SeasonWindow,
+    *,
+    seed: int,
+    sale_price_calibration: bool = DEFAULT_SALE_PRICE_CALIBRATION,
+) -> SeasonContext:
     """Refit seven quantiles on completed pre-decision stays and return seasonal offer rows.
 
     Weekly observations are strict: the latest visible event is the Monday before
@@ -98,7 +105,11 @@ def build_point_in_time(store: DatasetStore, window: SeasonWindow, *, seed: int)
         allow_hidden=False,
         validate=snapshot.validate,
     )
-    economics = build_economics(prediction_store)
+    economics = build_economics(
+        prediction_store,
+        sale_price_calibration=sale_price_calibration,
+        include_decision_week=False,
+    )
     release = economics["travel_week"] - pd.to_timedelta(economics["release_days"], unit="D")
     economics = economics.loc[
         economics["travel_week"].isin(window.weeks)

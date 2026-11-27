@@ -7,6 +7,8 @@ from typing import TYPE_CHECKING, Annotated, Literal, Self
 from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
+from optivoyage.optimize.sale_price import DEFAULT_SALE_PRICE_CALIBRATION
+
 if TYPE_CHECKING:
     from optivoyage.data import DatasetStore
 
@@ -30,6 +32,7 @@ class Settings(BaseSettings):
     preset: str = "small"
     dataset: str | None = None
     forecaster: Literal["auto", "baseline", "lightgbm"] = "auto"
+    sale_price_calibration: bool = DEFAULT_SALE_PRICE_CALIBRATION
 
     @model_validator(mode="after")
     def dataset_selection(self) -> Self:
@@ -45,6 +48,8 @@ class Settings(BaseSettings):
                 raise ValueError("The free profile requires the tiny simulator preset")
             if self.forecaster == "baseline":
                 raise ValueError("The free profile requires baked LightGBM forecasts")
+            if self.sale_price_calibration != DEFAULT_SALE_PRICE_CALIBRATION:
+                raise ValueError("The free profile uses pricing from its baked plans")
             self.job_workers = 1
             self.job_queue_capacity = 1
         return self

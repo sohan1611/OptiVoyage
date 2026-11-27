@@ -31,6 +31,7 @@ from optivoyage_api.services.backtests import BacktestStore, effective_request
 from optivoyage_api.services.free_profile import require_paid
 from optivoyage_api.services.jobs import Commit, Progress
 from optivoyage_api.services.sessions import SessionStore
+from optivoyage_api.settings import Settings
 
 
 def run_backtest(
@@ -71,7 +72,10 @@ def create_backtest(
 ) -> JobAccepted:
     """Validate seasons before queueing a cancellable engine comparison."""
     require_paid(request, "Fresh backtests", "Use the precomputed comparison on the Proof screen.")
-    effective = effective_request(body, context.store)
+    settings = cast(Settings, request.app.state.settings)
+    effective = effective_request(
+        body, context.store, sale_price_calibration=settings.sale_price_calibration
+    )
 
     def work(progress: Progress) -> Commit:
         report = BacktestReport.model_validate(

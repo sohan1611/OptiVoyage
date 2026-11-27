@@ -9,12 +9,18 @@ from sqlalchemy.orm import Session
 from optivoyage.backtest.models import BacktestRequest as EngineRequest
 from optivoyage.backtest.seasons import supported_seasons
 from optivoyage.data.store import DatasetStore
+from optivoyage.optimize.sale_price import DEFAULT_SALE_PRICE_CALIBRATION
 from optivoyage_api.db.models import AuditLog, Backtest
 from optivoyage_api.errors import ProblemError
 from optivoyage_api.schemas.m4 import BacktestReport, BacktestRequest
 
 
-def effective_request(body: BacktestRequest, store: DatasetStore) -> EngineRequest:
+def effective_request(
+    body: BacktestRequest,
+    store: DatasetStore,
+    *,
+    sale_price_calibration: bool = DEFAULT_SALE_PRICE_CALIBRATION,
+) -> EngineRequest:
     """Resolve omitted seasons to supported history, rejecting explicit unavailable IDs."""
     available = supported_seasons(store)
     seasons = tuple(body.seasons) if "seasons" in body.model_fields_set else available
@@ -29,6 +35,7 @@ def effective_request(body: BacktestRequest, store: DatasetStore) -> EngineReque
         strategies=tuple(body.strategies),
         seasons=seasons,
         risk_aversion=body.risk_aversion,
+        sale_price_calibration=sale_price_calibration,
     )
 
 

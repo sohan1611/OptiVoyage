@@ -6,6 +6,8 @@ from datetime import date, datetime
 from enum import StrEnum
 from math import isfinite
 
+from optivoyage.optimize.sale_price import DEFAULT_SALE_PRICE_CALIBRATION
+
 
 class StrategyId(StrEnum):
     NAIVE_LAST_YEAR = "naive_last_year"
@@ -85,6 +87,7 @@ class BacktestRequest:
     seasons: tuple[Season, ...] = tuple(SeasonId)
     risk_aversion: float = 0.5
     decision_lead_weeks: int = DEFAULT_DECISION_LEAD_WEEKS
+    sale_price_calibration: bool = DEFAULT_SALE_PRICE_CALIBRATION
 
     def __post_init__(self) -> None:
         if (
@@ -98,6 +101,8 @@ class BacktestRequest:
         if not isfinite(self.risk_aversion) or self.risk_aversion < 0:
             raise ValueError("risk_aversion must be finite and nonnegative")
         validate_decision_lead(self.decision_lead_weeks)
+        if not isinstance(self.sale_price_calibration, bool):
+            raise ValueError("sale_price_calibration must be a boolean")
         strategies = tuple(StrategyId(value) for value in self.strategies)
         seasons = tuple(
             value if isinstance(value, SeasonSpec) else SeasonId(value) for value in self.seasons
@@ -123,6 +128,8 @@ class BacktestRequest:
             payload["season_windows"] = windows
         if self.decision_lead_weeks != DEFAULT_DECISION_LEAD_WEEKS:
             payload["decision_lead_weeks"] = self.decision_lead_weeks
+        if self.sale_price_calibration != DEFAULT_SALE_PRICE_CALIBRATION:
+            payload["sale_price_calibration"] = self.sale_price_calibration
         return payload
 
 

@@ -66,7 +66,11 @@ def main() -> None:
     if database_url == Settings.model_fields["database_url"].default:
         database_url = f"sqlite:///{args.root / 'optivoyage.db'}"
     store = settings.open_dataset()
-    request = effective_request(BacktestRequest(budget=50_000_000, seed=settings.seed), store)
+    request = effective_request(
+        BacktestRequest(budget=50_000_000, seed=settings.seed),
+        store,
+        sale_price_calibration=settings.sale_price_calibration,
+    )
     report = BacktestReport.model_validate(run_backtest(store, request).to_dict())
     if args.report_path is not None:
         args.report_path.write_text(report.model_dump_json(), encoding="utf-8")

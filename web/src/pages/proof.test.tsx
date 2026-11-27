@@ -140,6 +140,43 @@ describe('Proof', () => {
       screen.getByRole('heading', { name: 'How we test' }),
     ).toBeInTheDocument();
   });
+  it('shows mean worst-5% profit across seasons with CVaR', async () => {
+    const report = mockBacktest(defaultBacktestRequest);
+    const [firstSeason, secondSeason] = report.request.seasons;
+    report.results = report.results.map((row) => {
+      if (row.strategy === 'oracle') return { ...row, cvar_95: null };
+      if (row.strategy !== 'optivoyage') return row;
+      if (row.season === firstSeason) return { ...row, cvar_95: -8_000_000 };
+      if (row.season === secondSeason) return { ...row, cvar_95: -8_400_000 };
+      return { ...row, cvar_95: null };
+    });
+    server.use(
+      http.get('*/api/v1/backtests/latest', () => HttpResponse.json(report)),
+    );
+    openProof();
+
+    const table = within(
+      await screen.findByRole('table', { name: 'Strategy summary' }),
+    );
+    const header = table.getByRole('columnheader', {
+      name: 'Worst-5% avg profit',
+    });
+    const columnIndex = table.getAllByRole('columnheader').indexOf(header);
+    const optivoyage = table.getByRole('row', { name: /OptiVoyage/ });
+    const oracle = table.getByRole('row', { name: /^Oracle/ });
+    expect(
+      within(optivoyage).getAllByRole('cell')[columnIndex - 1],
+    ).toHaveTextContent(formatINR(8_200_000));
+    expect(
+      within(oracle).getAllByRole('cell')[columnIndex - 1],
+    ).toHaveTextContent('Unavailable');
+    expect(
+      screen.getByText(
+        /Average profit in the worst 5% of simulated scenarios each season; higher is better\./,
+      ),
+    ).toBeInTheDocument();
+  });
+
   it('runs an equal-budget seeded backtest through job progress and replaces the latest report', async () => {
     usePlanningStore.setState({ budget: 25_000_000 });
     const create = vi.spyOn(api, 'createBacktest');

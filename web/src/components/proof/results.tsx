@@ -53,7 +53,7 @@ export function ProofResults({ report }: { report: BacktestReport }) {
                   'Mean sell-through',
                   'Worst season',
                   'Share of oracle',
-                  'Mean CVaR 95%',
+                  'Worst-5% avg profit',
                 ].map((label) => (
                   <th key={label} className="p-3 whitespace-nowrap">
                     {label}
@@ -102,9 +102,9 @@ export function ProofResults({ report }: { report: BacktestReport }) {
                       : formatPct(row.share_of_oracle)}
                   </td>
                   <td className="p-3 whitespace-nowrap">
-                    {row.mean_cvar === null
+                    {row.mean_worst5_profit === null
                       ? 'Unavailable'
-                      : formatINR(row.mean_cvar)}
+                      : formatINR(row.mean_worst5_profit)}
                   </td>
                 </tr>
               ))}
@@ -112,8 +112,8 @@ export function ProofResults({ report }: { report: BacktestReport }) {
           </table>
         </div>
         <p className="mt-3 text-xs text-subtle">
-          Oracle is a hindsight upper bound. CVaR measures average loss in the
-          worst 5% of outcomes; lower is better.
+          Oracle is a hindsight upper bound. Average profit in the worst 5% of
+          simulated scenarios each season; higher is better.
         </p>
       </Card>
       <Card className="min-w-0 p-5">

@@ -10,13 +10,13 @@ export const strategyNames: Record<StrategyId, string> = {
 export const seasonName = (season: string) =>
   season.replaceAll('_', ' ').replace(/^\w/, (letter) => letter.toUpperCase());
 
-/** Summarizes equal-budget seasonal results; oracle shares are unavailable without a positive oracle total. */
+/** Summarizes equal-budget seasonal results, averaging worst-5% profit in INR across seasons with CVaR. Oracle shares require a positive oracle total. */
 export function summarizeBacktest(report: BacktestReport): (Omit<
   BacktestSummary,
   'share_of_oracle'
 > & {
   share_of_oracle: number | null;
-  mean_cvar: number | null;
+  mean_worst5_profit: number | null;
 })[] {
   const strategies = [...new Set(report.results.map((row) => row.strategy))];
   const oracle = report.results
@@ -25,8 +25,8 @@ export function summarizeBacktest(report: BacktestReport): (Omit<
   return strategies.map((strategy) => {
     const rows = report.results.filter((row) => row.strategy === strategy);
     const profit = rows.reduce((sum, row) => sum + row.realized_profit, 0);
-    const cvars = rows.flatMap((row) =>
-      row.cvar_95 === null ? [] : [row.cvar_95],
+    const worst5Profits = rows.flatMap((row) =>
+      row.cvar_95 === null ? [] : [-row.cvar_95],
     );
     return {
       strategy,
@@ -37,8 +37,9 @@ export function summarizeBacktest(report: BacktestReport): (Omit<
         rows.reduce((sum, row) => sum + row.sell_through, 0) / rows.length,
       worst_season_profit: Math.min(...rows.map((row) => row.realized_profit)),
       share_of_oracle: oracle > 0 ? profit / oracle : null,
-      mean_cvar: cvars.length
-        ? cvars.reduce((sum, value) => sum + value, 0) / cvars.length
+      mean_worst5_profit: worst5Profits.length
+        ? worst5Profits.reduce((sum, value) => sum + value, 0) /
+          worst5Profits.length
         : null,
     };
   });

@@ -25,7 +25,7 @@ Full dataset: 36 destinations, 540 products and 3.13 million bookings. Six peak 
 | Proportional split | ₹0.74 Cr | 7.8% |
 | Perfect foresight (upper bound) | ₹9.43 Cr | 100% |
 
-The demand forecaster's error (WAPE) is 10.5%, against 38.7% for a seasonal-naive baseline, and 78.5% of actual demand falls inside its 80% interval. OptiVoyage earns about 3.5× the last-year rule and beats both history-based rules in every season. Both model-based strategies plan with a sale price learned from past seasons. OptiVoyage is on par with the newsvendor benchmark (1.7% lower in total, three seasons each) while it also limits downside risk and adds purchase timing, pricing and live re-planning. Details are in section 13 of the [architecture document](docs/OptiVoyage_Architecture.pdf).
+The demand forecaster's error (WAPE) is 10.5%, against 38.7% for a seasonal-naive baseline, and 78.5% of actual demand falls inside its 80% interval. OptiVoyage earns about 3.5× the last-year rule and beats both history-based rules in every season. Both model-based strategies plan with a sale price learned from past seasons. OptiVoyage is on par with the newsvendor benchmark (1.7% lower in total, three seasons each). It trades a little expected profit for a better worst case: across 10,000 simulated demand scenarios per season, its average profit in the worst 5% is ₹1.2–1.5 lakh higher than the benchmark's in all six seasons. It also adds purchase timing, pricing and live re-planning. Details are in section 13 of the [architecture document](docs/OptiVoyage_Architecture.pdf).
 
 ## Repository structure
 

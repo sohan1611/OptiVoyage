@@ -17,6 +17,8 @@ from rich.console import Console
 from rich.table import Table
 
 from optivoyage import __version__
+from optivoyage.backtest.models import DEFAULT_DECISION_LEAD_WEEKS
+from optivoyage.demand.remaining import DEFAULT_LONG_LEAD_PICKUP
 from optivoyage.optimize.sale_price import DEFAULT_SALE_PRICE_CALIBRATION
 
 app = typer.Typer(help="OptiVoyage inventory optimization engine.")
@@ -457,12 +459,19 @@ def backtest_strategies(
     risk_aversion: float = typer.Option(0.5),
     seed: int = typer.Option(7),
     decision_lead_weeks: int = typer.Option(
-        8, min=1, help="Weeks before the first travel Monday to make the decision."
+        DEFAULT_DECISION_LEAD_WEEKS,
+        min=1,
+        help="Weeks before the first travel Monday to make the decision.",
     ),
     sale_price_calibration: bool = typer.Option(
         DEFAULT_SALE_PRICE_CALIBRATION,
         "--sale-price-calibration/--no-sale-price-calibration",
         help="Learn the expected retail price from completed stays.",
+    ),
+    long_lead_pickup: bool = typer.Option(
+        DEFAULT_LONG_LEAD_PICKUP,
+        "--long-lead-pickup/--no-long-lead-pickup",
+        help="Use the historical pickup blend at decision leads of 12 to 15 weeks.",
     ),
     output: Annotated[Path | None, typer.Option(help="Optional JSON report path.")] = None,
 ) -> None:
@@ -502,6 +511,7 @@ def backtest_strategies(
             risk_aversion=risk_aversion,
             decision_lead_weeks=decision_lead_weeks,
             sale_price_calibration=sale_price_calibration,
+            long_lead_pickup=long_lead_pickup,
         ),
         progress=lambda value, message: console.print(f"[dim]{value:5.0%} {message}[/dim]"),
     )

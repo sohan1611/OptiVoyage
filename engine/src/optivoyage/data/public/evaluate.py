@@ -12,7 +12,7 @@ from rich.console import Console
 from rich.table import Table
 
 from optivoyage.backtest import BacktestRequest, run_backtest, supported_seasons
-from optivoyage.backtest.models import StrategyId
+from optivoyage.backtest.models import DEFAULT_DECISION_LEAD_WEEKS, StrategyId
 from optivoyage.data.public.sources import source_fingerprint
 from optivoyage.data.store import DatasetStore
 
@@ -77,7 +77,12 @@ def seasonal_comparison(store: DatasetStore, budget: float) -> dict[str, object]
         **report.to_dict(),
         "results": results,
         "budget_inr": budget,
-        "season_rule": "Imported calendar events; otherwise one four-week peak per destination/year, maximizing 52-week-earlier gross bookings; earliest tie; eight-week decision; completed travel and full prior-year coverage.",
+        "season_rule": (
+            "Imported calendar events; otherwise one four-week peak per destination/year, "
+            "maximizing 52-week-earlier gross bookings; earliest tie; "
+            f"decision {DEFAULT_DECISION_LEAD_WEEKS} weeks before the first travel Monday; "
+            "completed travel and full prior-year coverage."
+        ),
         "max_destination_share": 0.25,
         "max_supplier_share": 0.20,
         "remaining_demand_rule": "Booking-only inputs fit direct post-decision net arrivals with strictly earlier weekly features and reusable inventory; search-supported inputs retain censored pickup reconstruction and cohort retention.",

@@ -22,7 +22,7 @@ def effective_request(
     sale_price_calibration: bool = DEFAULT_SALE_PRICE_CALIBRATION,
 ) -> EngineRequest:
     """Resolve omitted seasons to supported history, rejecting explicit unavailable IDs."""
-    available = supported_seasons(store)
+    available = supported_seasons(store, decision_lead_weeks=body.decision_lead_weeks)
     seasons = tuple(body.seasons) if "seasons" in body.model_fields_set else available
     unsupported = [season.value for season in seasons if season not in available]
     if unsupported:
@@ -35,6 +35,7 @@ def effective_request(
         strategies=tuple(body.strategies),
         seasons=seasons,
         risk_aversion=body.risk_aversion,
+        decision_lead_weeks=body.decision_lead_weeks,
         sale_price_calibration=sale_price_calibration,
     )
 

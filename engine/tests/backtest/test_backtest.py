@@ -2,6 +2,7 @@
 
 import json
 import shutil
+from dataclasses import replace
 from pathlib import Path
 from time import perf_counter
 
@@ -42,55 +43,45 @@ CONTRACT = Path(__file__).resolve().parents[3] / "docs" / "api" / "openapi-v1.ya
 DEST_SHARE, SUPPLIER_SHARE = 0.25, 0.2
 
 # Fixed-seed preset windows, INR (realized profit, spend) in StrategyId order.
-# Re-measured because domestic-flight DGCA calibration changes weekly pickup.
+# The published decision moved to 12 weeks before travel.
 PRESET_OUTCOMES = {
     "tiny": {
         "summer_2026": (
-            (-2043459.2321636789, 35153109.22778058),
-            (-3107747.733366318, 38811450.345185645),
-            # Calibrated newsvendor profit increased by ₹5.02 lakh.
-            (2083890.5998912118, 20111631.164690368),
-            # Calibrated OptiVoyage profit increased by ₹5.54 lakh.
-            (2011996.3864780944, 15910156.504263306),
-            (3648648.7377320305, 24429188.497878462),
+            (-47113.89429947734, 35271005.63946756),
+            (-818094.0637593716, 39598021.031000614),
+            (2689932.7914258577, 19592154.612425316),
+            (2166287.542260116, 15299924.454729533),
+            (4488017.191477902, 31036705.560035363),
         ),
     },
     "small": {
         "summer_2025": (
-            (5086135.936932519, 36077177.07943827),
-            (4607074.021587513, 30123463.55491703),
-            # Calibrated newsvendor profit increased by ₹5.27 lakh.
-            (7961876.343298212, 49996706.722498976),
-            # Calibrated OptiVoyage profit increased by ₹5.96 lakh.
-            (8040898.695139438, 49998571.572788),
-            (12608577.634701222, 49999246.8412372),
+            (4387706.91342774, 35108721.36862101),
+            (3778827.5305869766, 29598249.82451897),
+            (7794466.669152997, 49993512.35857003),
+            (8081511.25671453, 49971790.523627736),
+            (12587775.292485468, 49999968.54132195),
         ),
         "diwali_2025": (
-            (5754994.248016581, 41131419.76324794),
-            (5894397.377037339, 39006715.27918039),
-            # Calibrated newsvendor profit fell by ₹0.48 lakh here (benchmark, +₹32 lakh overall).
-            (7733391.338159822, 49992338.13935207),
-            # Calibrated OptiVoyage profit increased by ₹3.80 lakh.
-            (8246838.877603076, 49988521.05702773),
-            (12139330.328309648, 49999916.155753575),
+            (5970702.995895773, 41023276.64948406),
+            (6210796.065396652, 39265105.9565785),
+            (8116219.383161165, 49996555.59020759),
+            (9374835.995498665, 49989296.00646902),
+            (12473928.37984237, 49999874.11619922),
         ),
         "christmas_2025": (
-            (4216659.550356537, 38952475.613499135),
-            (3101639.338994153, 34097535.56899913),
-            # Calibrated newsvendor profit increased by ₹15.05 lakh.
-            (4125740.021265961, 49998451.66234032),
-            # Calibrated OptiVoyage profit increased by ₹11.01 lakh.
-            (4134887.592649661, 49996249.26850242),
-            (11815228.54271958, 49999282.86214011),
+            (5330194.252422512, 38362516.2941881),
+            (4755925.598063648, 34025483.64112813),
+            (7109915.408336289, 49996522.13783506),
+            (7537566.15277718, 49989319.55084849),
+            (12169153.282298505, 49999952.36204265),
         ),
         "summer_2026": (
-            (5204866.178544708, 36460363.4956338),
-            (4335529.8880064, 28254071.17513195),
-            # Calibrated newsvendor profit increased by ₹5.36 lakh.
-            (8954395.64266131, 49991892.482112795),
-            # Calibrated OptiVoyage profit increased by ₹1.02 lakh.
-            (9015254.290385336, 49999373.98961645),
-            (13903257.038226113, 49999500.47445773),
+            (4669389.462848984, 36313719.87899744),
+            (4092240.0144403763, 28350467.42527223),
+            (8770557.685697839, 49990812.56569851),
+            (8652246.040515542, 49998112.91125818),
+            (13084423.776726, 49999997.800971024),
         ),
     },
 }
@@ -138,13 +129,13 @@ def test_earlier_decision_updates_window_refit_and_supply(
     store: DatasetStore, request_: BacktestRequest
 ) -> None:
     season = (SeasonId.SUMMER_2026,)
-    assert "decision_lead_weeks" not in request_.to_dict()
+    assert request_.to_dict()["decision_lead_weeks"] == 12
     baseline = resolve_seasons(store, season)[0]
     request = BacktestRequest(budget=BUDGET, seed=7, seasons=season, decision_lead_weeks=16)
     assert request.to_dict()["decision_lead_weeks"] == 16
     window = resolve_seasons(store, season, decision_lead_weeks=request.decision_lead_weeks)[0]
     assert window.weeks == baseline.weeks
-    assert baseline.decision_date - window.decision_date == pd.Timedelta(weeks=8)
+    assert baseline.decision_date - window.decision_date == pd.Timedelta(weeks=4)
 
     context = build_point_in_time(store, window, seed=request.seed)
     assert set(context.features.frame["decision_lead"]) == {4, 8, 12} | set(
@@ -242,7 +233,7 @@ def test_supported_and_unavailable_seasons(store: DatasetStore) -> None:
             ),
         )
     window = resolve_seasons(store, (SeasonId.SUMMER_2026,))[0]
-    assert window.decision_date == window.weeks[0] - pd.Timedelta(weeks=8)
+    assert window.decision_date == window.weeks[0] - pd.Timedelta(weeks=12)
     assert all(week.weekday() == 0 for week in window.weeks)
 
 
@@ -279,6 +270,18 @@ def test_determinism(
     store: DatasetStore, request_: BacktestRequest, report: BacktestReport
 ) -> None:
     assert run_backtest(store, request_).to_dict() == report.to_dict()
+
+
+def test_eight_week_output_is_byte_identical_with_long_lead_pickup(
+    store: DatasetStore, request_: BacktestRequest
+) -> None:
+    legacy_request = replace(request_, decision_lead_weeks=8)
+    window = resolve_seasons(store, legacy_request.seasons, decision_lead_weeks=8)[0]
+    assert (window.weeks[-1] - window.decision_date) / pd.Timedelta(weeks=1) >= 12
+    assert "decision_lead_weeks" not in legacy_request.to_dict()
+    report = run_backtest(store, legacy_request)
+    alternate = run_backtest(store, replace(legacy_request, long_lead_pickup=True))
+    assert json.dumps(alternate.to_dict()).encode() == json.dumps(report.to_dict()).encode()
 
 
 def test_tiny_preset_numeric_regression(report: BacktestReport) -> None:
@@ -332,7 +335,10 @@ def test_point_in_time_quantiles_condition_on_pre_decision_bookings(context: Sea
         context.snapshot.config.model_copy(update={"as_of": context.window.decision_date.date()}),
         validate=context.snapshot.validate,
     )
-    leads = tuple(sorted({4, 8, 12, *(8 + offset for offset in range(len(context.window.weeks)))}))
+    travel_leads = {
+        (week - context.window.decision_date).days // 7 for week in context.window.weeks
+    }
+    leads = tuple(sorted({4, 8, 12} | travel_leads))
     future = build_modeling_table(prediction_store, decision_leads=leads).frame
     future = future.loc[
         future["stay_week"].isin(context.window.weeks)

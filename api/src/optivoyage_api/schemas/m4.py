@@ -3,9 +3,14 @@
 from datetime import date, datetime
 from typing import Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from optivoyage.backtest.models import SeasonId, StrategyId
+from optivoyage.backtest.models import (
+    DEFAULT_DECISION_LEAD_WEEKS,
+    LEGACY_DECISION_LEAD_WEEKS,
+    SeasonId,
+    StrategyId,
+)
 from optivoyage.ops.models import SimActionKind
 
 
@@ -19,6 +24,12 @@ class BacktestRequest(BaseModel):
     seasons: list[SeasonId] = Field(list(SeasonId), min_length=1)
     risk_aversion: float = Field(0.5, ge=0)
     seed: int = Field(ge=0, strict=True)
+    decision_lead_weeks: int = Field(
+        DEFAULT_DECISION_LEAD_WEEKS,
+        ge=1,
+        strict=True,
+        description="Whole weeks before the first travel Monday to make the decision.",
+    )
 
     @model_validator(mode="after")
     def unique_selections(self) -> Self:
@@ -64,6 +75,14 @@ class BacktestReport(BaseModel):
     summary: list[BacktestSummary]
     generated_at: datetime
     simulated: Literal[True]
+
+    @field_validator("request", mode="before")
+    @classmethod
+    def recorded_lead(cls, value: object) -> object:
+        """Read reports without a stored decision lead as eight-week comparisons."""
+        if isinstance(value, dict) and "decision_lead_weeks" not in value:
+            return {**value, "decision_lead_weeks": LEGACY_DECISION_LEAD_WEEKS}
+        return value
 
 
 class SimSessionRequest(BaseModel):

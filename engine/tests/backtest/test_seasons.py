@@ -81,7 +81,7 @@ def test_peak_windows_use_prior_year_and_destination_scope(historical: MemorySto
         assert window.weeks[0] - pd.Timedelta(weeks=52) >= pd.Timestamp(
             historical.config.history_start
         )
-        assert window.decision_date == window.weeks[0] - pd.Timedelta(weeks=8)
+        assert window.decision_date == window.weeks[0] - pd.Timedelta(weeks=12)
 
 
 def test_peak_selection_ignores_target_year_units_and_row_order(historical: MemoryStore) -> None:

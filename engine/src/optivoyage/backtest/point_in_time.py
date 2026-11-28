@@ -14,6 +14,9 @@ from optivoyage.demand.baseline import QUANTILE_COLUMNS
 from optivoyage.demand.booking_remaining import apply_booking_remaining
 from optivoyage.demand.lgbm import LightGBMQuantileForecaster
 from optivoyage.demand.remaining import (
+    DEFAULT_LONG_LEAD_PICKUP,
+    MAX_LONG_PICKUP_LEAD,
+    MIN_LONG_PICKUP_LEAD,
     estimate_remaining,
     estimate_sales_retention,
     fit_pickup_profiles,
@@ -71,6 +74,7 @@ def build_point_in_time(
     *,
     seed: int,
     sale_price_calibration: bool = DEFAULT_SALE_PRICE_CALIBRATION,
+    long_lead_pickup: bool = DEFAULT_LONG_LEAD_PICKUP,
 ) -> SeasonContext:
     """Refit seven quantiles on completed pre-decision stays and return seasonal offer rows.
 
@@ -151,7 +155,15 @@ def build_point_in_time(
         snapshot, max_lead=max(snapshot.config.dynamics.max_lead_weeks, max(window_leads) + 1)
     )
     items[QUANTILE_COLUMNS] = estimate_remaining(
-        items, profiles, as_of=pd.Timestamp(snapshot.config.as_of)
+        items,
+        profiles,
+        as_of=pd.Timestamp(snapshot.config.as_of),
+        long_lead_store=(
+            snapshot
+            if long_lead_pickup
+            and MIN_LONG_PICKUP_LEAD <= min(window_leads) <= MAX_LONG_PICKUP_LEAD
+            else None
+        ),
     )
     items["sales_retention"] = estimate_sales_retention(
         items, profiles, as_of=pd.Timestamp(snapshot.config.as_of)

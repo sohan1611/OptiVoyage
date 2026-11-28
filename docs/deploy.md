@@ -9,8 +9,8 @@ providers' GitHub apps. No credentials belong in Git or in the browser build var
 
 The blueprint uses **Render Free (512 MB, 0.1 CPU), preset `tiny`, profile `free`**.
 Omitting `OPTIVOYAGE_PROFILE` selects the normal profile. The free image bakes its
-planning inputs and a genuine default backtest report. Fast/exact planning uses the
-original engine algorithms and lossless float64 inputs. Tests compare quantities,
+planning inputs and a backtest at the default 12-week decision lead. Fast/exact
+planning uses the original engine algorithms and lossless float64 inputs. Tests compare quantities,
 economics and risk reports exactly, excluding IDs, timestamps and computation durations.
 
 The resource measurements below use datasets generated before

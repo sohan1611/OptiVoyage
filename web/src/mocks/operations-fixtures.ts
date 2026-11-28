@@ -100,6 +100,7 @@ export const defaultBacktestRequest: BacktestRequest = {
   strategies,
   seasons,
   risk_aversion: 0.5,
+  decision_lead_weeks: 12,
 };
 export const reports = new Map<string, BacktestReport>();
 export let latestReport: BacktestReport | null = mockBacktest(

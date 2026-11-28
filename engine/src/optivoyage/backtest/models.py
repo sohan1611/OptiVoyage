@@ -6,6 +6,11 @@ from datetime import date, datetime
 from enum import StrEnum
 from math import isfinite
 
+from optivoyage.demand.remaining import (
+    DEFAULT_LONG_LEAD_PICKUP,
+    MAX_LONG_PICKUP_LEAD,
+    MIN_LONG_PICKUP_LEAD,
+)
 from optivoyage.optimize.sale_price import DEFAULT_SALE_PRICE_CALIBRATION
 
 
@@ -31,8 +36,8 @@ class SeasonSpec:
     """Named inclusive Monday travel bounds, optionally limited to destination IDs.
 
     Dates retain their original years. Empty destination_ids means the entire
-    catalog; the decision is eight weeks before start. Names are unique slugs
-    and cannot shadow the legacy preset season identifiers.
+    catalog. The decision defaults to twelve weeks before the start. Names are
+    unique slugs and cannot shadow the legacy preset season identifiers.
     """
 
     name: str
@@ -68,7 +73,8 @@ class SeasonSpec:
 
 type Season = SeasonId | SeasonSpec
 
-DEFAULT_DECISION_LEAD_WEEKS = 8
+LEGACY_DECISION_LEAD_WEEKS = 8
+DEFAULT_DECISION_LEAD_WEEKS = 12
 
 
 def validate_decision_lead(value: int) -> None:
@@ -88,6 +94,7 @@ class BacktestRequest:
     risk_aversion: float = 0.5
     decision_lead_weeks: int = DEFAULT_DECISION_LEAD_WEEKS
     sale_price_calibration: bool = DEFAULT_SALE_PRICE_CALIBRATION
+    long_lead_pickup: bool = DEFAULT_LONG_LEAD_PICKUP
 
     def __post_init__(self) -> None:
         if (
@@ -103,6 +110,8 @@ class BacktestRequest:
         validate_decision_lead(self.decision_lead_weeks)
         if not isinstance(self.sale_price_calibration, bool):
             raise ValueError("sale_price_calibration must be a boolean")
+        if not isinstance(self.long_lead_pickup, bool):
+            raise ValueError("long_lead_pickup must be a boolean")
         strategies = tuple(StrategyId(value) for value in self.strategies)
         seasons = tuple(
             value if isinstance(value, SeasonSpec) else SeasonId(value) for value in self.seasons
@@ -126,10 +135,16 @@ class BacktestRequest:
         windows = [value.to_dict() for value in self.seasons if isinstance(value, SeasonSpec)]
         if windows:
             payload["season_windows"] = windows
-        if self.decision_lead_weeks != DEFAULT_DECISION_LEAD_WEEKS:
+        # Older eight-week reports encode their lead by omitting this field.
+        if self.decision_lead_weeks != LEGACY_DECISION_LEAD_WEEKS:
             payload["decision_lead_weeks"] = self.decision_lead_weeks
         if self.sale_price_calibration != DEFAULT_SALE_PRICE_CALIBRATION:
             payload["sale_price_calibration"] = self.sale_price_calibration
+        if (
+            self.long_lead_pickup != DEFAULT_LONG_LEAD_PICKUP
+            and MIN_LONG_PICKUP_LEAD <= self.decision_lead_weeks <= MAX_LONG_PICKUP_LEAD
+        ):
+            payload["long_lead_pickup"] = self.long_lead_pickup
         return payload
 
 

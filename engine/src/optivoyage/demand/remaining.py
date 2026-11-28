@@ -17,6 +17,10 @@ from optivoyage.domain.time import week_start
 logger = logging.getLogger(__name__)
 SEGMENT = ["destination_id", "kind"]
 KEYS = ["product_id", "stay_week"]
+MIN_LONG_PICKUP_LEAD = 12
+MAX_LONG_PICKUP_LEAD = 15
+DEFAULT_LONG_LEAD_PICKUP = False
+LONG_PICKUP_VALIDATION_LEADS = (12, 14, 16)
 
 
 def pickup_estimate(
@@ -496,13 +500,119 @@ def fit_pickup_profiles(store: DatasetStore, *, max_lead: int) -> dict[str, Pick
     return profiles
 
 
+def _classical_pickup(
+    history: pd.DataFrame, rows: pd.DataFrame
+) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+    def historical_mean(column: str) -> NDArray[np.float64]:
+        own, own_count = _past_mean(history, rows, column, ["product_id"])
+        local, local_count = _past_mean(history, rows, column, SEGMENT)
+        pooled, _ = _past_mean(history, rows, column, ["kind"])
+        return np.asarray(
+            np.where(own_count >= 8, own, np.where(local_count >= 8, local, pooled)),
+            dtype=np.float64,
+        )
+
+    additive = historical_mean("actual")
+    mean_booked = historical_mean("on_books")
+    multiplicative = np.divide(
+        rows["on_books"].to_numpy(float) * additive,
+        mean_booked,
+        out=additive.copy(),
+        where=mean_booked > 0,
+    )
+    return additive, multiplicative
+
+
+def _pickup_observations(history: pd.DataFrame, events: pd.DataFrame, lead: int) -> pd.DataFrame:
+    rows = history[[*KEYS, *SEGMENT, "final"]].copy()
+    rows["decision_week"] = rows["stay_week"] - pd.Timedelta(weeks=lead)
+    visible = events["event_week"] < events["stay_week"] - pd.Timedelta(weeks=lead)
+    booked = events.loc[visible].groupby(KEYS)["units"].sum()
+    rows["on_books"] = (
+        booked.reindex(pd.MultiIndex.from_frame(rows[KEYS]), fill_value=0).clip(0).to_numpy()
+    )
+    rows["actual"] = (rows["final"] - rows["on_books"]).clip(lower=0)
+    rows["additive"], rows["multiplicative"] = _classical_pickup(rows, rows)
+    return rows
+
+
+def _apply_long_lead_pickup(
+    items: pd.DataFrame,
+    result: NDArray[np.float64],
+    store: DatasetStore,
+    decision: pd.Timestamp,
+) -> None:
+    leads = (items["travel_week"] - decision).dt.days // 7
+    eligible = leads.between(MIN_LONG_PICKUP_LEAD, MAX_LONG_PICKUP_LEAD)
+    if not eligible.any():
+        return
+    history, events = _history(store)
+    if history.empty:
+        logger.warning("No completed history for the long-lead pickup blend")
+        return
+    boundary = history["stay_week"].quantile(0.55)
+    targets = items.loc[eligible, ["product_id", "travel_week", *SEGMENT, "on_books"]].copy()
+    targets["decision_week"] = pd.Series(
+        decision, index=targets.index, dtype=history["stay_week"].dtype
+    )
+    targets["position"] = np.flatnonzero(eligible)
+    targets["lead"] = leads.loc[eligible].to_numpy()
+    for column in ("product_id", *SEGMENT):
+        history[column] = history[column].astype("str")
+        targets[column] = targets[column].astype("str")
+    requested_leads = {int(lead) for lead in targets["lead"].unique()}
+    observations = {
+        lead: _pickup_observations(history, events, lead)
+        for lead in sorted(set(LONG_PICKUP_VALIDATION_LEADS) | requested_leads)
+    }
+    validation = pd.concat([observations[lead] for lead in LONG_PICKUP_VALIDATION_LEADS]).dropna(
+        subset=["additive"]
+    )
+    weights = np.linspace(0, 1, 11)
+    for (kind, lead), group in targets.groupby(["kind", "lead"], observed=True):
+        training = validation.loc[
+            validation["kind"].eq(kind) & validation["stay_week"].lt(boundary)
+        ]
+        rows = observations[int(lead)]
+        calibration = rows.loc[
+            rows["kind"].eq(kind) & rows["decision_week"].gt(boundary) & rows["additive"].notna()
+        ]
+        if training.empty or calibration.empty:
+            logger.warning("Insufficient earlier pickup history for %s at %s weeks", kind, lead)
+            continue
+        actual, additive, multiplicative = (
+            training[name].to_numpy(float) for name in ("actual", "additive", "multiplicative")
+        )
+        losses = np.abs(
+            additive[:, None] * weights + multiplicative[:, None] * (1 - weights) - actual[:, None]
+        ).sum(axis=0)
+        weight = float(weights[int(np.argmin(losses))])
+        add, mult = _classical_pickup(rows, group)
+        center = weight * add + (1 - weight) * mult
+        calibrated = weight * calibration["additive"] + (1 - weight) * calibration["multiplicative"]
+        offsets = np.quantile(np.log1p(calibration["actual"]) - np.log1p(calibrated), QUANTILES)
+        offsets[:3] = np.minimum(offsets[:3], 0)
+        offsets[3] = 0
+        offsets[4:] = np.maximum(offsets[4:], 0)
+        valid = np.isfinite(center)
+        result[group["position"].to_numpy(int)[valid]] = np.maximum(
+            np.expm1(np.log1p(center[valid, None]) + offsets), 0
+        )
+
+
 def estimate_remaining(
-    items: pd.DataFrame, profiles: Mapping[str, PickupProfile], *, as_of: pd.Timestamp
+    items: pd.DataFrame,
+    profiles: Mapping[str, PickupProfile],
+    *,
+    as_of: pd.Timestamp,
+    long_lead_store: DatasetStore | None = None,
 ) -> NDArray[np.float64]:
     """Return N x 7 net-to-come quantiles for rows with total q50 and net on_books.
 
     as_of is the latest visible event week; purchases serve later weeks. Input
     order is preserved using product pickup profiles from observed history.
+    An optional store at the last visible Monday enables the historical blend
+    for stays 12 to 15 weeks after the next Monday's decision.
     """
     result = np.zeros((len(items), 7), dtype=np.float64)
     leads = ((items["travel_week"] - week_start(as_of)).dt.days // 7).to_numpy(np.int64)
@@ -510,6 +620,12 @@ def estimate_remaining(
         rows = items.iloc[indices]
         result[indices] = profiles[str(key)].quantiles(
             leads[indices], rows["q50"].to_numpy(float), rows["on_books"].to_numpy(float)
+        )
+    if long_lead_store is not None:
+        if week_start(long_lead_store.config.as_of) != week_start(as_of):
+            raise ValueError("Long-lead pickup history must end at the last visible week")
+        _apply_long_lead_pickup(
+            items, result, long_lead_store, week_start(as_of) + pd.Timedelta(weeks=1)
         )
     return result
 

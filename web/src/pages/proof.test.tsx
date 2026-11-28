@@ -45,13 +45,19 @@ describe('Proof', () => {
   );
   it('cancels a backtest while polling and keeps the previous report', async () => {
     const create = vi.spyOn(api, 'createBacktest');
-    const report = mockBacktest(defaultBacktestRequest);
+    const report = mockBacktest({
+      ...defaultBacktestRequest,
+      decision_lead_weeks: 8,
+    });
     server.use(
       http.get('*/api/v1/backtests/latest', () => HttpResponse.json(report)),
     );
     vi.spyOn(Date, 'now').mockReturnValue(Date.now());
     openProof();
     await screen.findByRole('table', { name: 'Strategy summary' });
+    expect(
+      screen.getByText(/8 weeks before the first travel Monday/),
+    ).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Run backtest' }));
     const progress = await screen.findByRole('region', {
       name: 'Backtest progress',
@@ -129,6 +135,9 @@ describe('Proof', () => {
     expect(screen.getByLabelText('Seasons used')).toHaveTextContent(
       'Diwali 2024',
     );
+    expect(
+      screen.getByText(/12 weeks before the first travel Monday/),
+    ).toBeInTheDocument();
     expect(screen.getByText(/point-in-time decisions/)).toBeInTheDocument();
     expect(
       screen.getByRole('img', { name: 'Strategy profit comparison' }),

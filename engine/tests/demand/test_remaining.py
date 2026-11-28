@@ -17,6 +17,7 @@ from optivoyage.demand.remaining import (
     net_on_books,
     pickup_estimate,
 )
+from optivoyage.domain.time import week_start
 
 
 def test_pickup_blend_weights_and_zero_cases() -> None:
@@ -112,6 +113,54 @@ def test_only_completed_observed_stays_calibrate(observed_store: ObservedStore) 
         ignore_index=True,
     )
     assert fit_pickup_profiles(replace(observed_store, manifest=changed), max_lead=3) == original
+
+
+def test_long_lead_blend_is_gated_and_uses_only_visible_history(
+    observed_store: ObservedStore,
+) -> None:
+    as_of = week_start(observed_store.config.as_of)
+    items = pd.DataFrame(
+        {
+            "product_id": "p",
+            "destination_id": "d",
+            "kind": "hotel_room",
+            "travel_week": as_of + pd.to_timedelta([12, 13, 14, 15, 16, 17], unit="W"),
+            "q50": 200.0,
+            "on_books": 0,
+        }
+    )
+    profiles = fit_pickup_profiles(observed_store, max_lead=17)
+    baseline = estimate_remaining(items, profiles, as_of=as_of)
+    enabled = estimate_remaining(items, profiles, as_of=as_of, long_lead_store=observed_store)
+    np.testing.assert_array_equal(enabled[[0, 5]], baseline[[0, 5]])
+    assert np.all(baseline[1:5, 3] > 80)
+    np.testing.assert_allclose(enabled[1:5], np.full((4, 7), 80.0))
+
+    changed = dict(observed_store.manifest)
+    completed_stay = observed_store.table("bookings")["stay_week"].max()
+    changed["bookings"] = pd.concat(
+        [
+            observed_store.table("bookings"),
+            pd.DataFrame(
+                {
+                    "product_id": ["p", "p"],
+                    "stay_week": [completed_stay, items["travel_week"].iloc[1]],
+                    "booking_week": [as_of + pd.Timedelta(weeks=1), as_of],
+                    "units": [1_000_000, 1_000_000],
+                }
+            ),
+        ],
+        ignore_index=True,
+    )
+    changed_store = replace(observed_store, manifest=changed)
+    np.testing.assert_array_equal(
+        estimate_remaining(items, profiles, as_of=as_of, long_lead_store=changed_store), enabled
+    )
+
+    with pytest.raises(ValueError, match="last visible week"):
+        estimate_remaining(
+            items, profiles, as_of=as_of - pd.Timedelta(weeks=1), long_lead_store=observed_store
+        )
 
 
 def test_ratio_reference_accounts_for_observed_unserved_searches(

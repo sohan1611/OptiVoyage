@@ -149,7 +149,7 @@ No future observations should be included as if known today.
 | Pickup / retention / cancellation | Completed observed booking/cancellation curves, pooled with fallback segments; explicit full lead histories improve reliability |
 | Price response and price support | Matched completed booking/quote observations with price variation; constant prices cannot identify actionable price elasticity/support |
 | Calendar | Known inclusive event windows; no historical demand required; empty calendar yields neutral event features |
-| Seasonal strategy backtest | Full prior year: every travel week minus 52 weeks must be >=history_start; also >=26 weeks before the decision, decision <=as_of, travel end <=horizon_end |
+| Seasonal strategy backtest | Decision defaults to 12 weeks before the first travel Monday. Full prior year: every travel week minus 52 weeks must be >=history_start; also >=26 weeks before the decision, decision <=as_of, travel end <=horizon_end |
 
 Coverage diagnostics include event/stay date ranges per product and table,
 observed completed stay-week counts and history versus feature requirements.

@@ -3,7 +3,7 @@
 Diwali is the Monday containing the calendar's Diwali festival plus/minus one
 week (three travel weeks). Christmas selects Mondays starting December 18
 through January 7 of the following year. Summer selects Mondays starting May 1
-through June 15. Decisions default to eight weeks before the first travel Monday.
+through June 15. Decisions default to twelve weeks before the first travel Monday.
 A window requires a full prior year of observed stays (every travel Monday
 minus 52 weeks on or after the history start, so the last-year baselines have
 data), at least 26 history weeks before the decision, a decision on or before

@@ -139,6 +139,11 @@ def test_backtest_job_get_latest_and_restart(m4_settings: Settings) -> None:
         assert set(report) == {"request", "results", "summary", "generated_at", "simulated"}
         seasons = [s.value for s in supported_seasons(application.state.planning_context.store)]
         assert report["request"]["seasons"] == seasons
+        assert report["request"]["decision_lead_weeks"] == 12
+        legacy_request = dict(report["request"])
+        del legacy_request["decision_lead_weeks"]
+        legacy = BacktestReport.model_validate({**report, "request": legacy_request})
+        assert legacy.request.decision_lead_weeks == 8
         assert report["results"]
         assert report["summary"]
         assert {r["season"] for r in report["results"]} == set(seasons)
@@ -459,6 +464,7 @@ def test_bootstrap_with_backtest_populates_api_database(
         assert request.seed == 7
         assert request.strategies == tuple(StrategyId)
         assert request.seasons == supported_seasons(store)
+        assert request.decision_lead_weeks == 12
         return EngineReport(
             request=request,
             results=tuple(
@@ -514,5 +520,6 @@ def test_bootstrap_with_backtest_populates_api_database(
         assert report.status_code == 200
         parsed = BacktestReport.model_validate(report.json())
         assert parsed.simulated is True
+        assert parsed.request.decision_lead_weeks == 12
         assert parsed.results
         assert parsed.summary

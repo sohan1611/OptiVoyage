@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type { BacktestRequest, Problem } from '@/api/types';
 import { plans, createMockTask } from './optimizer-fixtures';
 import {
+  defaultBacktestRequest,
   strategies,
   seasons,
   reports,
@@ -49,6 +50,11 @@ const backtestRequest = z.object({
     .refine((values) => new Set(values).size === values.length)
     .default(seasons),
   risk_aversion: z.number().nonnegative().default(0.5),
+  decision_lead_weeks: z
+    .number()
+    .int()
+    .positive()
+    .default(defaultBacktestRequest.decision_lead_weeks),
 });
 function failure(status: number, detail: string) {
   return HttpResponse.json<Problem>(

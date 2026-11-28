@@ -52,6 +52,7 @@ export default function Proof() {
       { onSuccess: setAccepted },
     );
   const data = report.data ?? latest.data;
+  const decisionLead = data?.request.decision_lead_weeks;
   return (
     <div className="min-w-0 space-y-5">
       <PageHeader
@@ -128,9 +129,16 @@ export default function Proof() {
         <h2 className="font-display text-xl font-bold">How we test</h2>
         <div className="mt-4 grid gap-5 text-sm leading-relaxed text-subtle md:grid-cols-3">
           <p>
-            <strong className="text-foreground">Rolling origins.</strong> Each
-            season starts at an earlier decision date. Forecasts use only
-            information available then, before sales are revealed.
+            <strong className="text-foreground">Rolling origins.</strong>{' '}
+            {decisionLead === undefined ? (
+              'Each decision precedes the first travel Monday.'
+            ) : (
+              <>
+                Each decision was {decisionLead} weeks before the first travel
+                Monday.
+              </>
+            )}{' '}
+            Forecasts use only information available at that decision.
           </p>
           <p>
             <strong className="text-foreground">Equal budget.</strong> Every

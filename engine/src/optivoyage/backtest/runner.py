@@ -21,7 +21,7 @@ from optivoyage.backtest.evaluate import (
     realized_result,
 )
 from optivoyage.backtest.models import (
-    DEFAULT_DECISION_LEAD_WEEKS,
+    LEGACY_DECISION_LEAD_WEEKS,
     BacktestReport,
     BacktestRequest,
     BacktestResult,
@@ -107,9 +107,10 @@ def run_backtest(
                 window,
                 seed=request.seed,
                 sale_price_calibration=request.sale_price_calibration,
+                long_lead_pickup=request.long_lead_pickup,
             )
         except NoSeasonOffersError:
-            if request.decision_lead_weeks == DEFAULT_DECISION_LEAD_WEEKS:
+            if request.decision_lead_weeks == LEGACY_DECISION_LEAD_WEEKS:
                 raise
             # A decision before any eligible offer buys nothing, even with perfect foresight.
             oracle_profit[window.season.value] = 0.0

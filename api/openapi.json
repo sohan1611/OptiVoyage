@@ -4479,6 +4479,13 @@
             "type": "integer",
             "minimum": 0.0,
             "title": "Seed"
+          },
+          "decision_lead_weeks": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Decision Lead Weeks",
+            "description": "Whole weeks before the first travel Monday to make the decision.",
+            "default": 12
           }
         },
         "type": "object",

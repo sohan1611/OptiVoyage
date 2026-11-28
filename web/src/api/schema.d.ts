@@ -1107,6 +1107,11 @@ export interface components {
       risk_aversion: number;
       /** @description Explicit random seed for reproducible backtests */
       seed: number;
+      /**
+       * @description Whole weeks before the first travel Monday to make the decision.
+       * @default 12
+       */
+      decision_lead_weeks: number;
     };
     BacktestResult: {
       strategy: components['schemas']['StrategyId'];

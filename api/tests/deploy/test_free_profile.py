@@ -133,9 +133,11 @@ def test_free_startup_only_reads_baked_artifacts(
             assert len(frontier["points"]) == 6
             for point in frontier["points"]:
                 assert client.get(f"/api/v1/plans/{point['plan_id']}").status_code == 200
-        assert client.get("/api/v1/backtests/latest").json() == BacktestReport.model_validate_json(
+        report = client.get("/api/v1/backtests/latest").json()
+        assert report == BacktestReport.model_validate_json(
             (root / "free-backtest.json").read_text(encoding="utf-8")
         ).model_dump(mode="json")
+        assert report["request"]["decision_lead_weeks"] == 12
         before = list(client.app.state.jobs._records)
         for path, body in [
             ("/backtests", {"budget": 50_000_000, "seed": 7}),

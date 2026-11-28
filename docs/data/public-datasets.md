@@ -2452,3 +2452,39 @@ Keep gamma hotel timing and the eight-week decision as defaults.
 
 Per-window results are in
 [`artifacts/reports/hotel-pace-recheck.json`](../../artifacts/reports/hotel-pace-recheck.json).
+
+#### Remaining-demand pickup at longer decision leads
+
+Six rolling decisions on each preset measured net bookings arriving from
+the decision Monday onward, with cancellations subtracted and the result
+floored at zero by product and stay week. Forecasts used events strictly
+before each decision. Additive pickup used mean historical net arrivals
+at the same lead. Multiplicative pickup scaled net bookings on hand by
+the ratio of historical mean net arrivals to mean bookings on hand.
+
+The blend selected an additive weight from 0 to 1 in steps of 0.1 by
+minimizing absolute error on earlier point-in-time forecasts, separately
+for hotels and flights. It pooled 12-, 14- and 16-week forecasts for
+weight selection and used later completed history to fit interval
+widths. The blend lowered WAPE at 12 and 14 weeks on both presets.
+Small WAPE at 16 weeks rose from 27.46% to 29.77% in the diagnostic,
+so the candidate applies only when both the decision lead and the
+individual stay lead are from 12 to 15 weeks.
+
+| Preset | 12-week WAPE, current / candidate | 12-week P10–P90 coverage, current / candidate | A12 OptiVoyage oracle share, data-driven | A12 OptiVoyage oracle share, fixed |
+| --- | ---: | ---: | ---: | ---: |
+| Small | 30.17% / 25.23% | 93.47% / 80.28% | 70.78% → 74.30% | 66.87% → 65.96% |
+| Tiny | 27.09% / 25.70% | 84.44% / 73.33% | 37.31% → 45.90% | 48.27% → 55.39% |
+
+The tiny A8 strategy reports for five data-driven windows and one fixed
+window were byte-identical with the blend enabled and disabled. Both
+serialized to SHA-256
+`7a2c427ab6d05c6e36223bd8743370b3b960b7afdd514352824419473907666f`.
+
+**Decision.** Leave the blend off by default. The small fixed A12 share
+fell by 0.91 percentage points, exceeding the allowed 0.50-point loss.
+The strategy backtest exposes the experiment through `--long-lead-pickup`.
+Per-kind forecast metrics and per-window strategy results are in
+[`artifacts/reports/long-lead-pickup.json`](../../artifacts/reports/long-lead-pickup.json).
+
+On 28 November 2026, the published backtest decision moved to 12 weeks before the first travel Monday.

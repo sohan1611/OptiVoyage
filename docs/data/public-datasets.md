@@ -2488,3 +2488,58 @@ Per-kind forecast metrics and per-window strategy results are in
 [`artifacts/reports/long-lead-pickup.json`](../../artifacts/reports/long-lead-pickup.json).
 
 On 28 November 2026, the published backtest decision moved to 12 weeks before the first travel Monday.
+
+#### Flight-fare realism
+
+The local files support descriptive comparisons for domestic flight fares.
+They supply no comparable Indian quote target for dispersion, the distance
+slope or seasonality, so the existing flight-fare parameters stay in place.
+
+**Dispersion.** The DB1B market-quarter Parquet retains a carrier count.
+The raw CSVs retain ticketing and operating carrier codes and the number
+of market coupons, so they can isolate a carrier and one-coupon nonstop
+markets. Paid fares still mix fare classes and booking leads, fields absent
+from these archives. Twin dispersion measures repeated quotes for a product.
+
+**Distance.** The shared distance range is the descriptive comparison for
+the twin route mix. Small spans 396–1,525 km across 14 products and overlaps
+4,371 DB1B markets. The full-support DB1B slope is 0.289 and the shared-range
+slope is 0.051. Restricting the range does not align route weights, fare mix
+or markets. Tiny has three domestic products, at 410–920 km.
+
+**Seasonality.** DB1B pools US transaction fares over quarters. Indian
+festival effects need an Indian fare series. The local DGCA workbooks and
+monthly PDFs provide route traffic and aggregate capacity and utilization
+data. DGCA passenger seasonality provides evidence about demand.
+
+Each pair below is twin / DB1B. Small uses 2024 Q3 through 2025 Q2 and tiny
+uses the two overlapping quarters, 2025 Q1–Q2. Tiny’s four-quarter twin-only
+swing in 2025 was 38.41%.
+
+| Preset | Median P90/P10 | Shared-range log-log slope | Pooled fare swing |
+| --- | ---: | ---: | ---: |
+| Small | 1.27× / 3.21× | 0.461 / 0.051 | 36.18% / 8.87% |
+| Tiny | 1.23× / 3.19× | 0.374 / 0.039 | 7.22% / 4.96% |
+
+Seed 7 generated both datasets in temporary roots. The strategy replay uses
+a ₹5 Cr budget, risk aversion 0.5 and the published 12-week decision.
+Forecast WAPE and coverage come from the Fourier calibration replay using
+the default feature leads of 4, 8 and 12 weeks. The exact 12-week metrics
+use those rows only. The existing small calibration test passed all bands.
+
+| Preset | Wait share | Ceiling share | Expected ROI | Last-minute premium | Pooled WAPE | Pooled coverage | 12-week WAPE | 12-week coverage | Generate and write |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Small | 14.11% | 45.01% | 18.75% | 5.13% | 10.36% | 77.97% | 12.92% | 76.09% | 2.14 s |
+| Tiny | 15.88% | 30.59% | 7.74% | 3.51% | 14.61% | 78.03% | 17.39% | 76.56% | 1.08 s |
+
+On small, OptiVoyage earned 70.78% of oracle on data-driven windows and
+66.87% on fixed windows. Tiny reached 37.31% and 48.27%. Two independent
+tiny runs produced byte-identical datasets with the same manifest clock.
+The regenerated tiny fixed CLI report matched the prior 12-week output
+byte for byte. The data-driven replay matched every prior A12 strategy row.
+
+**Decision.** Keep the existing flight-fare parameters. All three observed
+differences lack a comparable target, so there is no candidate to score
+against the adoption thresholds. The per-strategy results, source fields,
+decision checks and byte proofs are in
+[`artifacts/reports/flight-fare-realism.json`](../../artifacts/reports/flight-fare-realism.json).

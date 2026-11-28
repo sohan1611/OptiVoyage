@@ -1,29 +1,36 @@
 """Binomial price response from completed observed booking/search funnels."""
 
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from math import isfinite, log
+from typing import Literal
 
 import numpy as np
 import pandas as pd
-from scipy.special import expit, logit
+from scipy.special import expit, logit, ndtri
 
 from optivoyage.data.store import DatasetStore
+from optivoyage.domain.time import week_start
 
 logger = logging.getLogger(__name__)
 PRIOR_A = float(logit(0.05))
 PRIOR_B = -2.1
+type PriceExtrapolation = Literal["baseline", "conservative_tail"]
+DEFAULT_PRICE_EXTRAPOLATION: PriceExtrapolation = "conservative_tail"
 
 
 @dataclass(frozen=True, slots=True)
 class PriceResponse:
-    """Logit intercept and negative log-relative-price coefficient; rate is INR/unit."""
+    """Logit response in relative price, with an optional conservative upper tail."""
 
     a: float = PRIOR_A
     b: float = PRIOR_B
     market_rate: float = 1.0
     sample_size: int = 0
+    support_edge: float | None = None
+    tail_slope: float | None = None
+    slope_error: float | None = None
 
     def __post_init__(self) -> None:
         if not all(isfinite(v) for v in (self.a, self.b, self.market_rate)):
@@ -32,19 +39,40 @@ class PriceResponse:
             raise ValueError(
                 "Response needs a negative slope, positive rate and nonnegative sample"
             )
+        if self.support_edge is not None and not 0.70 <= self.support_edge <= 1.40:
+            raise ValueError("Support edge must be between 0.70 and 1.40 times market")
+        if self.tail_slope is not None and (
+            self.support_edge is None or not isfinite(self.tail_slope) or self.tail_slope >= 0
+        ):
+            raise ValueError("A tail needs a support edge and a finite negative slope")
 
     def conversion(self, price: float) -> float:
         """Return a probability at a finite positive selling price in INR/unit."""
         if not isfinite(price) or price <= 0:
             raise ValueError("price must be finite and positive INR/unit")
-        return float(expit(self.a + self.b * log(price / self.market_rate)))
+        relative = price / self.market_rate
+        estimate = self.a + self.b * log(relative)
+        if self.support_edge is not None and self.tail_slope is not None:
+            estimate += (min(self.b, self.tail_slope) - self.b) * max(
+                0.0, log(relative / self.support_edge)
+            )
+        return float(expit(estimate))
 
     def elasticity(self, price: float) -> float:
-        """Return dimensionless demand elasticity b * (1-conversion) at an INR price."""
-        return self.b * (1 - self.conversion(price))
+        """Return local dimensionless demand elasticity at an INR price."""
+        slope = self.b
+        if (
+            self.support_edge is not None
+            and self.tail_slope is not None
+            and price / self.market_rate > self.support_edge
+        ):
+            slope = min(self.b, self.tail_slope)
+        return slope * (1 - self.conversion(price))
 
 
-def _fit(frame: pd.DataFrame, prior: PriceResponse) -> PriceResponse:
+def _fit(
+    frame: pd.DataFrame, prior: PriceResponse, *, estimate_slope_error: bool = False
+) -> PriceResponse:
     trials = frame["trials"].to_numpy(dtype=np.float64)
     successes = frame["units"].to_numpy(dtype=np.float64)
     size = int(trials.sum())
@@ -85,22 +113,39 @@ def _fit(frame: pd.DataFrame, prior: PriceResponse) -> PriceResponse:
     # Partial pooling uses exposure, not the number of price observations.
     shrink = size / (size + 10_000)
     a = float(np.average(intercepts - slope * centers, weights=totals))
+    slope_error = None
+    if estimate_slope_error:
+        probability = expit(intercepts[codes] + slope * x)
+        weight = np.maximum(trials * probability * (1 - probability), 1e-10)
+        diagonal = np.bincount(codes, weights=weight) + 1e-6
+        cross = np.bincount(codes, weights=weight * x)
+        information = float(np.sum(weight * x**2) + 1 - np.sum(cross**2 / diagonal))
+        slope_error = 1 / information**0.5
     return PriceResponse(
         shrink * a + (1 - shrink) * prior.a,
         shrink * slope + (1 - shrink) * prior.b,
         sample_size=size,
+        slope_error=slope_error,
     )
 
 
 def fit_price_responses(
-    store: DatasetStore, *, as_of: date | None = None
+    store: DatasetStore,
+    *,
+    as_of: date | None = None,
+    extrapolation: PriceExtrapolation = DEFAULT_PRICE_EXTRAPOLATION,
 ) -> dict[tuple[str, str], PriceResponse]:
     """Fit destination/kind logit responses from completed stays and as-of public facts.
 
     Search exposures exclude sold-out searches; bookings and quotes join on the
     same event week. Kind fits use product intercepts, then destination fits
-    shrink toward kind fits by search sample size. No future stays enter fitting.
+    shrink toward kind fits by search sample size. The conservative response
+    extends the body past the kind's observed P99 with a slope fitted to its
+    upper quartile, lowered by a one-sided 95% Wald adjustment. Tail rows need
+    to precede the decision week. Thin upper tails use the body response.
     """
+    if extrapolation not in ("baseline", "conservative_tail"):
+        raise ValueError("Unknown price extrapolation policy")
     cutoff = pd.Timestamp(min(as_of or store.config.as_of, store.config.as_of))
     searches = store.table("searches")
     bookings = store.table("bookings")
@@ -136,4 +181,19 @@ def fit_price_responses(
         if key not in result:
             logger.warning("No completed price-response observations for %s; using prior", key)
             result[key] = kinds.get(str(row.kind), PriceResponse())
+    if extrapolation == "conservative_tail":
+        completed = frame.loc[frame["stay_week"] < week_start(cutoff)]
+        for kind, group in completed.groupby("kind", sort=True):
+            if group["x"].nunique() < 2:
+                continue
+            known = float(np.exp(group["x"].quantile(0.99)))
+            edge = max(0.70, min(known, 1.40))
+            upper = group.loc[group["x"] >= group["x"].quantile(0.75)]
+            tail = _fit(upper, kinds[str(kind)], estimate_slope_error=True)
+            if tail.slope_error is None:
+                continue
+            slope = tail.b - float(ndtri(0.95)) * tail.slope_error
+            for key, response in result.items():
+                if key[1] == kind:
+                    result[key] = replace(response, support_edge=edge, tail_slope=slope)
     return result

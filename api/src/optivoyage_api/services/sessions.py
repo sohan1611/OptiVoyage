@@ -24,6 +24,7 @@ from optivoyage.ops.models import (
 )
 from optivoyage.ops.session import OpsSession
 from optivoyage.pipeline.planning import PlanLine
+from optivoyage.pricing.response import DEFAULT_PRICE_EXTRAPOLATION, PriceExtrapolation
 from optivoyage_api.db.models import AuditLog
 from optivoyage_api.db.models import SimSession as SessionRecord
 from optivoyage_api.errors import ProblemError
@@ -35,8 +36,16 @@ T = TypeVar("T")
 class SessionStore:
     """Serialize mutations within one application; cache only successfully committed state."""
 
-    def __init__(self, engine: Engine, store: DatasetStore, capacity: int = 50) -> None:
+    def __init__(
+        self,
+        engine: Engine,
+        store: DatasetStore,
+        capacity: int = 50,
+        *,
+        price_extrapolation: PriceExtrapolation = DEFAULT_PRICE_EXTRAPOLATION,
+    ) -> None:
         self.engine, self.store, self.capacity = engine, store, capacity
+        self._price_extrapolation = price_extrapolation
         self._cache: OrderedDict[str, OpsSession] = OrderedDict()
         self._lock = RLock()
 
@@ -94,7 +103,9 @@ class SessionStore:
             [line.model_dump() for line in plan.lines]
         )
         try:
-            value = OpsSession(self.store, lines, request)
+            value = OpsSession(
+                self.store, lines, request, price_extrapolation=self._price_extrapolation
+            )
         except ValueError as exc:
             raise ProblemError(422, "Invalid session", str(exc)) from exc
         with self._lock:

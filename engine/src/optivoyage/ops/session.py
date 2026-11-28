@@ -42,7 +42,12 @@ from optivoyage.ops.models import (
 )
 from optivoyage.optimize.distributions import WEIGHTS, QuantileDistributions
 from optivoyage.pipeline.planning import PlanLine
-from optivoyage.pricing.response import PriceResponse, fit_price_responses
+from optivoyage.pricing.response import (
+    DEFAULT_PRICE_EXTRAPOLATION,
+    PriceExtrapolation,
+    PriceResponse,
+    fit_price_responses,
+)
 
 MIN_PRICE_MULTIPLIER = 0.5
 MAX_PRICE_MULTIPLIER = 1.5
@@ -164,7 +169,12 @@ class OpsSession:
     """
 
     def __init__(
-        self, store: DatasetStore, plan: Sequence[PlanLine], request: SimSessionRequest
+        self,
+        store: DatasetStore,
+        plan: Sequence[PlanLine],
+        request: SimSessionRequest,
+        *,
+        price_extrapolation: PriceExtrapolation = DEFAULT_PRICE_EXTRAPOLATION,
     ) -> None:
         if store.allow_hidden:
             raise ValueError("Operations requires a public DatasetStore")
@@ -285,7 +295,7 @@ class OpsSession:
         self._kpis_cache: (
             tuple[tuple[LineState, ...], tuple[LineState, ...], date, SimKpis] | None
         ) = None
-        self._responses = fit_price_responses(store)
+        self._responses = fit_price_responses(store, extrapolation=price_extrapolation)
         self._price_support = fit_price_support(store)
         self._alerts: tuple[SimAlert, ...] = ()
         self._events: tuple[SimEvent, ...] = ()
@@ -294,6 +304,11 @@ class OpsSession:
                 "dataset": self._dataset,
                 "request": request.to_dict(),
                 "plan": [state.to_dict()["plan"] for state in states],
+                **(
+                    {"price_extrapolation": price_extrapolation}
+                    if price_extrapolation != "baseline"
+                    else {}
+                ),
             },
             sort_keys=True,
         )
@@ -1207,6 +1222,8 @@ class OpsSession:
                         "b": v.b,
                         "market_rate": v.market_rate,
                         "sample_size": v.sample_size,
+                        **({"support_edge": v.support_edge} if v.support_edge is not None else {}),
+                        **({"tail_slope": v.tail_slope} if v.tail_slope is not None else {}),
                     },
                 }
                 for k, v in self._responses.items()

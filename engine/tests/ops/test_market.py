@@ -56,6 +56,21 @@ def test_fitted_response_changes_advice_but_not_executed_price_effect(
     assert left.kpis().static_plan_profit == right.kpis().static_plan_profit
 
 
+def test_price_policy_distinguishes_sessions_and_survives_resume(
+    ops_store: DatasetStore, ops_plan: tuple[PlanLine, ...]
+) -> None:
+    request = SimSessionRequest("price-policy", 7)
+    legacy = OpsSession(ops_store, ops_plan, request, price_extrapolation="baseline")
+    current = OpsSession(ops_store, ops_plan, request)
+    assert current.summary().session_id != legacy.summary().session_id
+    state = current.line_states[0]
+    response = current._response(state)
+    assert response.tail_slope is not None
+    restored = OpsSession.from_dict(current.to_dict(), ops_store)
+    assert restored.summary() == current.summary()
+    assert restored._response(state) == response
+
+
 def test_resale_depth_partial_fills_price_cap_and_resume(
     constructed: tuple[DatasetStore, tuple[PlanLine, ...]],
 ) -> None:

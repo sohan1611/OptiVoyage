@@ -39,6 +39,15 @@ def test_binding_capacity_raises_optimal_price(inputs: PricingInputs) -> None:
     assert binding.optimal_price >= unconstrained.optimal_price
 
 
+def test_conservative_tail_keeps_guardrails_and_lot_capacity(inputs: PricingInputs) -> None:
+    candidate = replace(inputs, response=replace(inputs.response, support_edge=1.20, tail_slope=-4))
+    curve = pricing_curve(candidate)
+    assert curve.points[0].price == pytest.approx(700)
+    assert curve.points[-1].price == pytest.approx(1_400)
+    assert curve.points[0].price <= curve.optimal_price <= curve.points[-1].price
+    assert candidate.capacity() == inputs.capacity()
+
+
 def test_markdowns_nonincreasing_and_above_salvage(inputs: PricingInputs) -> None:
     ladder = pricing_curve(inputs).markdown_ladder
     assert [step.days_before for step in ladder] == [60, 30, 14, 7, 3]

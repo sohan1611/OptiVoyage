@@ -37,7 +37,12 @@ from optivoyage.optimize.purchase import purchase_distributions
 from optivoyage.optimize.reasons import ReasonCode, reason_codes
 from optivoyage.optimize.sale_price import DEFAULT_SALE_PRICE_CALIBRATION
 from optivoyage.pricing.curve import PricingInputs, pricing_curve
-from optivoyage.pricing.response import PriceResponse, fit_price_responses
+from optivoyage.pricing.response import (
+    DEFAULT_PRICE_EXTRAPOLATION,
+    PriceExtrapolation,
+    PriceResponse,
+    fit_price_responses,
+)
 from optivoyage.pricing.timing import LeadTimeCurve, fit_timing_curves, timing_analysis
 from optivoyage.risk.inputs import ScenarioInputs
 from optivoyage.risk.models import StressTest
@@ -209,6 +214,7 @@ class PlanningContext:
     history_frame: pd.DataFrame
     calendar: pd.DataFrame
     pickup_profiles: dict[str, PickupProfile]
+    price_extrapolation: PriceExtrapolation = DEFAULT_PRICE_EXTRAPOLATION
     _read_cache: dict[str, dict[str, object]] = field(default_factory=dict, compare=False)
     _explainers: dict[str, Any] = field(default_factory=dict, compare=False)
 
@@ -219,6 +225,7 @@ class PlanningContext:
         *,
         forecaster: Literal["auto", "baseline", "lightgbm"] = "auto",
         sale_price_calibration: bool = DEFAULT_SALE_PRICE_CALIBRATION,
+        price_extrapolation: PriceExtrapolation = DEFAULT_PRICE_EXTRAPOLATION,
     ) -> Self:
         """Cache freshest weekly forecasts; baseline skips models, auto allows a training fallback.
 
@@ -325,6 +332,7 @@ class PlanningContext:
             frame.loc[frame["is_train"]].drop_duplicates(["product_id", "stay_week"]),
             store.table("calendar_events"),
             profiles,
+            price_extrapolation=price_extrapolation,
         )
 
     def model_info(self) -> dict[str, str]:
@@ -518,7 +526,9 @@ class PlanningContext:
             )
         row = candidates.iloc[0]
         if "pricing:responses" not in self._read_cache:
-            self._read_cache["pricing:responses"] = {"models": fit_price_responses(self.store)}
+            self._read_cache["pricing:responses"] = {
+                "models": fit_price_responses(self.store, extrapolation=self.price_extrapolation)
+            }
         responses = cast(
             dict[tuple[str, str], PriceResponse], self._read_cache["pricing:responses"]["models"]
         )

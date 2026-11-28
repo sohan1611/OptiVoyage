@@ -163,6 +163,160 @@ mean zero recorded cancellations. Missing searches reduce censoring evidence.
 Season identifiers are currently the fixed supported 2024–2026 windows in
 `backtest/models.py`; importing later dates does not create new season IDs.
 
+### Pricing beyond observed markups
+
+The pricing endpoint applies a price response to the remaining-demand
+distribution and recommends a retail price for a fixed lot. The plan's
+selling-price anchor is the visible market quote times the base markup
+and the point-in-time sale-price calibration. The allocation optimizer
+and risk simulation use that anchor. The seasonal backtest buys against
+the same economics and scores bought units at realized booked prices.
+Its buying and scoring paths do not call the recommended-price curve.
+
+The live operations comparison applies accepted repricing instructions
+to future bookings and compares realized cash against an untouched copy
+of the purchase plan. The conditional price replay isolates pricing at
+fixed lots and fixed INR prices. It integrates weekly binomial bookings
+and cancellations over the original twin search and quote paths, then
+repeats with the decision quote held fixed. Only evaluation opens the
+future paths and simulated market response. The price policy fits on
+public search, booking and quote rows.
+
+The seed-7 horizon comparison at 20 November 2026 uses every offered
+product/week in the calibration fixture, including zero-quantity rows.
+Equality to the 0.70× and 1.40× endpoints uses relative tolerance `1e-6`. Quantities
+are identical across pricing policies. The comparison judges realized
+pricing value by the forward operations comparison as well as the
+conditional replay. The replay holds market search and quote paths
+fixed and places no portfolio budget on the sum of independently priced
+lots.
+
+| Baseline | Rows | Ceiling | Floor | Interior | Ceiling elasticity (median) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Tiny | 170 | 108 (63.53%) | 42 (24.71%) | 20 (11.76%) | −2.508 |
+| Small | 1,453 | 1,067 (73.43%) | 267 (18.38%) | 119 (8.19%) | −2.511 |
+
+The 81.3% small A8 ceiling share from the seasonal sale-price experiment
+uses season-specific decision snapshots. The 73.4% here is for the
+single November pricing horizon. The historical markup support below
+uses completed, quote-matched booking rows before funnel exclusions.
+
+| Preset | Kind | Price rows | P95 | P99 | Maximum |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Tiny | Hotel | 26,460 | 1.1796× | 1.2095× | 1.2615× |
+| Tiny | Flight | 13,230 | 1.1776× | 1.2108× | 1.2775× |
+| Small | Hotel | 391,392 | 1.1671× | 1.1970× | 1.2920× |
+| Small | Flight | 97,848 | 1.1818× | 1.2105× | 1.2873× |
+
+The two candidates use the same historical support edge per product
+kind. Estimate the unweighted P99 of log markups on the eligible
+observed search, booking and quote funnel, then convert it back to a
+markup inside the guardrails. For this fit a stay Monday must precede
+the decision week. The cap candidate ends its price search at that
+edge. The conservative tail keeps the full 0.70×–1.40× search and the
+existing conversion through the edge. Past it, the logit continues
+with the steeper of the fitted body slope and a conservative
+upper-quartile slope. The upper-quartile slope is fitted with product
+intercepts and the existing kind prior. Subtract 1.645 times its
+profile-information standard error for a one-sided 95% Wald adjustment.
+The additional penalty in the logit grows with log distance past
+support. If upper-tail information is insufficient, use the body
+response. The pooling, percentiles and confidence level were set
+from observed history before replay.
+
+| Preset | Kind | Funnel support edge | Conservative slope bound |
+| --- | --- | ---: | ---: |
+| Tiny | Hotel | 1.2091× | −3.369 |
+| Tiny | Flight | 1.2119× | −3.916 |
+| Small | Hotel | 1.1970× | −3.183 |
+| Small | Flight | 1.2100× | −3.416 |
+
+The twin-price optimum is scanned in 0.01× increments through 2.00×
+for evaluation. The above / at / below counts classify that optimum
+against 1.40× among each policy's 1.40× recommendations. The replay
+P&L sums all priced rows, including zero-quantity rows.
+
+| Preset | Policy | At ceiling | At floor | Interior | Original-quote replay, ₹ lakh | Frozen-quote replay, ₹ lakh | Above / at / below, original | Above / at / below, frozen |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Tiny | Baseline | 108 | 42 | 20 | 118.53 | 105.96 | 49 / 7 / 52 | 37 / 4 / 67 |
+| Tiny | Support cap | 0 | 42 | 128 | 93.15 | 93.65 | — | — |
+| Tiny | Conservative tail | 52 | 42 | 76 | 126.37 | 118.59 | 34 / 2 / 16 | 22 / 3 / 27 |
+| Small | Baseline | 1,067 | 267 | 119 | 1,862.96 | 1,527.29 | 586 / 34 / 447 | 390 / 33 / 644 |
+| Small | Support cap | 0 | 267 | 1,186 | 1,272.54 | 1,282.46 | — | — |
+| Small | Conservative tail | 654 | 267 | 532 | 1,905.64 | 1,616.09 | 429 / 21 / 204 | 280 / 24 / 350 |
+
+At the remaining ceiling rows the conservative median elasticity is
+−3.307 on tiny and −3.129 on small. Among *all* positive quantities,
+the fixed-lot twin classifications above / at / below are 53 / 7 / 68
+on tiny and 629 / 34 / 523 on small with original quotes. On frozen
+quotes they are 42 / 4 / 82 and 429 / 33 / 724, respectively.
+Policies share these classifications because they share their lots.
+
+The 1.45× sensitivity uses the baseline's ceiling cohort. It is an
+evaluation outside the production guardrail.
+
+| Preset / path | P&L at 1.40×, ₹ lakh | P&L at 1.45×, ₹ lakh | Delta, ₹ lakh | Rows where 1.45× wins |
+| --- | ---: | ---: | ---: | ---: |
+| Tiny / original | 105.09 | 98.29 | −6.80 | 45 / 108 |
+| Tiny / frozen | 93.82 | 78.03 | −15.79 | 33 / 108 |
+| Small / original | 1,712.49 | 1,632.55 | −79.94 | 528 / 1,067 |
+| Small / frozen | 1,375.25 | 1,121.33 | −253.92 | 326 / 1,067 |
+
+The operations comparison uses the same starting plans and common
+simulation seeds. The six established small cases are seeds 7, 11 and 13
+at ₹5 Cr and ₹50 Cr. Tiny adds the two budgets at seed 7. Operations
+already restricts its recommended reprices using destination/kind
+P05–P95 evidence, so the pricing changes are smaller there.
+
+| Preset | Policy | Managed, ₹ lakh | Untouched, ₹ lakh | Managed wins |
+| --- | --- | ---: | ---: | ---: |
+| Tiny | Baseline | 105.43 | 69.40 | 2 / 2 |
+| Tiny | Support cap | 105.43 | 69.40 | 2 / 2 |
+| Tiny | Conservative tail | 105.43 | 69.40 | 2 / 2 |
+| Small | Baseline | 2,365.27 | 1,683.37 | 6 / 6 |
+| Small | Support cap | 2,365.44 | 1,683.37 | 6 / 6 |
+| Small | Conservative tail | 2,365.36 | 1,683.37 | 6 / 6 |
+
+HTTP timings use the same in-process API route and a loaded forecasting
+context. First call includes fitting the price response. The second
+column measures new product/week calls after the fit. The last column
+uses repeat calls from the response cache. The replay retains every
+candidate. Small HTTP timings use the 1,332 rows accepted by the route,
+and 121 Port Blair rows with underscore product IDs use the engine
+directly because the existing HTTP validator rejects those IDs.
+
+| Preset | Policy | First call, ms | New-call median, ms | Cached median, ms |
+| --- | --- | ---: | ---: | ---: |
+| Tiny | Baseline | 93.30 | 5.24 | 1.86 |
+| Tiny | Support cap | 92.17 | 5.08 | 1.91 |
+| Tiny | Conservative tail | 88.02 | 5.28 | 1.83 |
+| Small | Baseline | 1,994.79 | 9.18 | 3.42 |
+| Small | Support cap | 1,719.44 | 8.09 | 3.15 |
+| Small | Conservative tail | 1,613.34 | 7.04 | 2.74 |
+
+The conservative tail is the default. It increased original-path
+replay P&L by ₹7.83 lakh on tiny and ₹42.68 lakh on small, increased
+frozen-path P&L on both, and preserved all eight operations wins.
+The support cap reduced replay P&L on both paths and was discarded.
+Set `OPTIVOYAGE_PRICE_EXTRAPOLATION=baseline` to use the previous
+response in either API profile.
+
+Twin calibration measures 45.01% ceilings and 14.11% waits under the
+new default. The wait bound still holds. The ceiling bound was
+re-pinned to 40–50% after the measured replay gains. Expected fast-plan
+ROI is 18.75%, unchanged by this pricing curve and higher than the
+pre-sale-calibration reference. The old 10–15% band was re-pinned to
+17–20% for the earlier sale-price calibration.
+
+Tiny's complete A8 JSON reports are byte-identical before and after
+adoption for both fixed and data-driven windows. The two policies
+also produced identical complete per-window JSON for all 28 small
+A8 windows, with zero calls to either the recommendation curve or
+the response fitter. Every small realized outcome matched the previous
+A8 replay across all five strategies.
+
+[Machine-readable replay, operations, timings and byte checks](../../artifacts/reports/pricing-extrapolation.json)
+
 ## Real-data truth and live operations
 
 Seasonal backtest truth is **accepted bookings arriving at or after the decision

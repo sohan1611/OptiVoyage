@@ -10,6 +10,7 @@ import pytest
 from scipy.special import expit
 
 from optivoyage.data.store import DatasetStore
+from optivoyage.domain.time import week_start
 from optivoyage.pricing.response import PriceResponse, fit_price_responses
 
 
@@ -40,6 +41,74 @@ def test_completed_stays_only(pricing_store: DatasetStore) -> None:
         tables[name] = pd.concat([tables[name], future], ignore_index=True)
     with patch.object(DatasetStore, "table", side_effect=tables.__getitem__):
         assert fit_price_responses(pricing_store) == expected
+
+
+def test_conservative_support_uses_only_visible_completed_funnels(
+    pricing_store: DatasetStore,
+) -> None:
+    cutoff = week_start(pricing_store.config.as_of)
+    tables = {
+        name: pricing_store.table(name)
+        for name in ("products", "searches", "bookings", "rate_quotes")
+    }
+    keys = ["product_id", "stay_week", "search_week"]
+    joined = (
+        tables["searches"]
+        .merge(tables["bookings"].rename(columns={"booking_week": "search_week"}), on=keys)
+        .merge(tables["rate_quotes"].rename(columns={"quote_week": "search_week"}), on=keys)
+        .merge(tables["products"][["product_id", "kind"]], on="product_id")
+    )
+    trials = joined["searches"] - joined["sold_out_searches"]
+    eligible = joined.loc[
+        joined["stay_week"].lt(cutoff)
+        & joined["search_week"].le(cutoff)
+        & trials.gt(0)
+        & joined["units"].le(trials)
+        & joined["avg_price"].gt(0)
+        & joined["market_rate"].gt(0)
+    ].copy()
+    eligible["log_markup"] = np.log(eligible["avg_price"] / eligible["market_rate"])
+    edges = np.exp(eligible.groupby("kind")["log_markup"].quantile(0.99)).clip(0.70, 1.40)
+    with patch.object(DatasetStore, "hidden", side_effect=AssertionError("hidden fit input")):
+        models = fit_price_responses(
+            pricing_store, as_of=cutoff.date(), extrapolation="conservative_tail"
+        )
+        for (_, kind), fitted in models.items():
+            assert fitted.support_edge == pytest.approx(float(edges[kind]))
+            assert fitted.tail_slope is not None
+        for name, event_week in (
+            ("searches", "search_week"),
+            ("bookings", "booking_week"),
+            ("rate_quotes", "quote_week"),
+        ):
+            message = tables[name].iloc[[0]]
+            # One incomplete stay seen today and one late event on an earlier stay.
+            additions = [
+                message.assign(stay_week=stay, **{event_week: event})
+                for stay, event in (
+                    (cutoff + pd.Timedelta(weeks=100), cutoff),
+                    (cutoff - pd.Timedelta(weeks=100), cutoff + pd.Timedelta(weeks=1)),
+                )
+            ]
+            tables[name] = pd.concat([tables[name], *additions], ignore_index=True)
+        with patch.object(DatasetStore, "table", side_effect=tables.__getitem__):
+            assert (
+                fit_price_responses(
+                    pricing_store, as_of=cutoff.date(), extrapolation="conservative_tail"
+                )
+                == models
+            )
+
+
+def test_conservative_tail_preserves_conversion_through_support() -> None:
+    body = PriceResponse(market_rate=1_000)
+    tail = replace(body, support_edge=1.20, tail_slope=-4)
+    for price in (700, 1_060, 1_200):
+        assert tail.conversion(price) == body.conversion(price)
+        assert tail.elasticity(price) == body.elasticity(price)
+    assert tail.conversion(1_200 + 1e-6) == pytest.approx(body.conversion(1_200))
+    assert tail.conversion(1_400) < body.conversion(1_400)
+    assert tail.elasticity(1_400) < body.elasticity(1_400)
 
 
 def test_synthetic_logit_recovery_and_thin_prior(pricing_store: DatasetStore) -> None:

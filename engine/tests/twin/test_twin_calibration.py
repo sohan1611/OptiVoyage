@@ -83,16 +83,14 @@ def test_twin_calibration(
         record_property(name, value)
     print(measurements)
     assert set(decisions) == {"buy_now", "wait"}
-    # Re-measured because DGCA calibration reshapes domestic-flight pickup at seed 7.
-    # Wait 10.81%, price ceilings 67.03%, remaining p50/offer 0.4473, fast ROI 11.60%.
-    # Final rate below the eight-week quote: 38.09% overall, 70.91% soft, 5.26% firm.
-    # Last-minute premium 5.13%, WAPE 10.36% vs naive 39.47%, coverage 77.97%.
     assert 0.10 <= wait_share <= 0.15
-    assert 0.60 <= upper_share <= 0.80
+    # The conservative tail raised replay profit on both quote paths at 45.01% ceiling picks.
+    assert 0.40 <= upper_share <= 0.50
     assert 0.40 <= demand_to_offer <= 0.55
     assert 0.30 <= falling.mean() <= 0.45
     assert falling[soft].mean() > falling[~soft].mean()
-    assert 0.10 <= roi <= 0.15
+    # Point-in-time sale-price calibration raised expected fast-plan ROI to 18.75%.
+    assert 0.17 <= roi <= 0.20
     assert 0 <= measurements["mean_last_minute_premium"] <= 0.10
     assert report.wape <= 0.6 * report.baselines["seasonal_naive"].wape
     assert 0.70 <= report.coverage_p10_p90 <= 0.90

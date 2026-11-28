@@ -3,6 +3,7 @@
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from typing import Any
 
 from fastapi import FastAPI
@@ -63,7 +64,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             if active_settings.profile == "free":
                 from optivoyage_api.services.snapshot import load_snapshot
 
-                app.state.planning_context = load_snapshot(store, active_settings.artifacts_dir)
+                app.state.planning_context = replace(
+                    load_snapshot(store, active_settings.artifacts_dir),
+                    price_extrapolation=active_settings.price_extrapolation,
+                )
             else:
                 forecaster = active_settings.forecaster
                 if forecaster != "baseline" and load_latest(store) is None:
@@ -79,6 +83,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     store,
                     forecaster=forecaster,
                     sale_price_calibration=active_settings.sale_price_calibration,
+                    price_extrapolation=active_settings.price_extrapolation,
                 )
             app.state.compute_gate = ComputeGate()
             app.state.plan_cache = PlanCache(
@@ -89,6 +94,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 database,
                 app.state.planning_context.store,
                 capacity=2 if active_settings.profile == "free" else 50,
+                price_extrapolation=active_settings.price_extrapolation,
             )
             app.state.intelligence_cache = IntelligenceCache()
             app.state.settings = active_settings

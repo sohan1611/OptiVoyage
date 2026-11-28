@@ -8,6 +8,7 @@ from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 from optivoyage.optimize.sale_price import DEFAULT_SALE_PRICE_CALIBRATION
+from optivoyage.pricing.response import DEFAULT_PRICE_EXTRAPOLATION, PriceExtrapolation
 
 if TYPE_CHECKING:
     from optivoyage.data import DatasetStore
@@ -33,6 +34,7 @@ class Settings(BaseSettings):
     dataset: str | None = None
     forecaster: Literal["auto", "baseline", "lightgbm"] = "auto"
     sale_price_calibration: bool = DEFAULT_SALE_PRICE_CALIBRATION
+    price_extrapolation: PriceExtrapolation = DEFAULT_PRICE_EXTRAPOLATION
 
     @model_validator(mode="after")
     def dataset_selection(self) -> Self:

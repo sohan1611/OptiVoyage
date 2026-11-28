@@ -2391,3 +2391,64 @@ held-out objective and solve seconds. Money is in ₹ lakh.
 Machine-readable results, including both portfolios' absolute scores and solver
 diagnostics, are in
 [`artifacts/reports/optivoyage-vs-newsvendor.json`](../../artifacts/reports/optivoyage-vs-newsvendor.json).
+
+#### Realistic hotel pace after sale-price calibration
+
+The replay used a ₹5 Cr budget per window, seed 7, risk aversion 0.5 and
+enabled sale-price calibration. The engine source snapshot was taken at
+`46349e9`. The backtest does not call the live pricing code, so concurrent
+edits to that code did not affect these results.
+
+A uses gamma hotel timing and the standard 20–2-week offer schedule. B
+uses empirical hotel timing with the same schedule. C uses empirical
+timing and opens hotel offers at 26, 24, 22, 20, …, 2 weeks. The number
+in each run label is the decision lead before the first stay Monday.
+
+**Small preset.** Each strategy cell shows the share of realized oracle
+profit on 24 data-driven / four fixed windows. WAPE and P10–P90 coverage
+pool six rolling origins at the tested lead. A8 reproduced the published
+calibrated results, including OptiVoyage's 48.25% / 58.33% shares.
+
+| Run | Last year | Proportional | Newsvendor | OptiVoyage | Oracle | WAPE | P10–P90 coverage |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| A8 | 57.72% / 40.15% | 57.64% / 35.55% | 47.59% / 57.02% | 48.25% / 58.33% | 100.00% / 100.00% | 10.19% | 83.05% |
+| A12 | 61.67% / 40.46% | 61.78% / 37.44% | 74.13% / 63.18% | 70.78% / 66.87% | 100.00% / 100.00% | 13.81% | 79.08% |
+| A16 | 60.42% / 43.14% | 61.47% / 42.21% | 75.50% / 67.57% | 72.14% / 67.88% | 100.00% / 100.00% | 16.39% | 77.98% |
+| B8 | −2.72% / 23.75% | −1.16% / 26.94% | −3.52% / 29.41% | 7.99% / 30.54% | 100.00% / 100.00% | 5.58% | 82.88% |
+| B12 | 26.30% / 37.02% | 27.31% / 34.90% | 31.64% / 51.31% | 32.59% / 49.77% | 100.00% / 100.00% | 6.33% | 81.02% |
+| B16 | 41.84% / 37.49% | 43.41% / 40.88% | 47.24% / 53.15% | 43.79% / 55.55% | 100.00% / 100.00% | 7.03% | 80.14% |
+| B20 | — / — | — / — | — / — | — / — | — / — | 7.69% | 79.79% |
+| C20 | 53.50% / 48.83% | 54.97% / 52.68% | 53.45% / 63.75% | 44.15% / 63.01% | 100.00% / 100.00% | 7.77% | 79.63% |
+| C26 | — / — | — / — | — / — | — / — | — / — | 9.17% | 80.46% |
+
+B20 and C26 had no eligible offers because each decision fell on its
+offer-opening week and the backtest uses offers strictly before the
+decision. Every strategy earned zero profit, so oracle shares are undefined.
+
+On the current twin, deciding 12–16 weeks ahead raised the oracle share
+of every non-oracle strategy on both small window sets. On data-driven
+windows, OptiVoyage rose from 48.25% to 70.78–72.14% and newsvendor gained
+slightly more, rising from 47.59% to 74.13–75.50%. Forecast WAPE rose
+from 10.19% to 13.81–16.39%.
+
+On small data-driven windows, calibration raised B16's OptiVoyage share
+from 22.72% to 43.79%. C20 led the empirical settings at 44.15%.
+
+**Decision rule for C20.** The checks use data-driven windows. Each
+preset's share threshold is its calibrated A8 share minus three points.
+The history gap subtracts the profit of the stronger history strategy
+from OptiVoyage's profit. A20 is the same-lead comparison and has a zero
+history gap on both presets because the standard offer schedule supplies
+no eligible offers at that lead.
+
+| Check | Small measured | Small required | Small result | Tiny measured | Tiny required | Tiny result |
+| --- | ---: | ---: | --- | ---: | ---: | --- |
+| Share of oracle | 44.15% | ≥ 45.25% | Fail | 29.86% | ≥ 36.77% | Fail |
+| Profit gap to best history (₹ lakh) | −59.60 | ≥ 0.00 | Fail | +44.45 | ≥ 0.00 | Pass |
+| Oracle-share gap to newsvendor | −9.30 pp | ≥ −3.00 pp | Fail | −22.31 pp | ≥ −3.00 pp | Fail |
+| Forecast WAPE | 7.77% | < 15.00% | Pass | 13.53% | < 15.00% | Pass |
+
+Keep gamma hotel timing and the eight-week decision as defaults.
+
+Per-window results are in
+[`artifacts/reports/hotel-pace-recheck.json`](../../artifacts/reports/hotel-pace-recheck.json).

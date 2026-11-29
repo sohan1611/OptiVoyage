@@ -1,3 +1,4 @@
+import { GlossaryLabel } from '@/components/ui/glossary';
 import type { PlanResponse } from '@/api/types';
 import { Card } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -7,7 +8,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from '@/components/ui/tooltip';
-import { formatINR, formatPct } from '@/lib/format';
+import { formatINR, formatPct, formatSignedINR } from '@/lib/format';
 
 export function RiskUnavailable({
   reason = 'Available after exact optimization',
@@ -63,7 +64,9 @@ export function OptimizerKpis({
           aria-label={label ?? ''}
           className="min-h-[124px] min-w-0 p-4"
         >
-          <h2 className="text-xs font-medium text-subtle">{label}</h2>
+          <h2 className="text-xs font-medium text-subtle">
+            <GlossaryLabel label={label ?? ''} />
+          </h2>
           {loading ? (
             <Skeleton className="optimizer-shimmer mt-3 h-8 w-3/4" />
           ) : (
@@ -87,9 +90,6 @@ export function OptimizerKpis({
     </div>
   );
 }
-function signedINR(value: number) {
-  return (value > 0 ? '+' : '') + formatINR(value);
-}
 export function PlanDelta({
   plan,
   baseline,
@@ -112,16 +112,18 @@ export function PlanDelta({
         <div>
           <dt className="text-subtle">Profit Δ</dt>
           <dd className="mt-1 font-mono">
-            {signedINR(
+            {formatSignedINR(
               plan.metrics.expected_profit - baseline.metrics.expected_profit,
             )}
           </dd>
         </div>
         <div>
-          <dt className="text-subtle">CVaR Δ</dt>
+          <dt className="text-subtle">
+            <GlossaryLabel label="CVaR Δ" />
+          </dt>
           <dd className="mt-1 font-mono">
             {cvar != null && previousCvar != null ? (
-              signedINR(cvar - previousCvar)
+              formatSignedINR(cvar - previousCvar)
             ) : (
               <RiskUnavailable reason="The fast estimate has no CVaR baseline" />
             )}

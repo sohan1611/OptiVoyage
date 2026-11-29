@@ -1,4 +1,5 @@
 import createClient from 'openapi-fetch';
+import { requestWithRecovery } from './request-transport';
 import { API_BASE_URL } from './base-url';
 import type { paths } from './schema';
 import { toFrontierRequest, toPlanRequest } from './requests';
@@ -18,12 +19,14 @@ export class ApiError extends Error {
   readonly status: number;
   readonly title: string;
   readonly detail: string | undefined;
+  readonly issues: readonly unknown[];
   constructor(status: number, problem?: Partial<Problem>) {
     super(problem?.detail ?? problem?.title ?? `Request failed (${status})`);
     this.name = 'ApiError';
     this.status = status;
     this.title = problem?.title ?? 'Request failed';
     this.detail = problem?.detail;
+    this.issues = Array.isArray(problem?.errors) ? problem.errors : [];
   }
 }
 
@@ -39,7 +42,7 @@ type ApiPaths = Omit<paths, '/backtests'> & {
 export const client = createClient<ApiPaths>({
   baseUrl: API_BASE_URL,
   // Resolve relative requests in Node/jsdom as well as the browser.
-  fetch: (request) => globalThis.fetch(request),
+  fetch: requestWithRecovery,
   Request: class extends Request {
     constructor(input: RequestInfo | URL, init?: RequestInit) {
       super(

@@ -1,3 +1,5 @@
+import { MIN_BUDGET, MAX_BUDGET } from '@/lib/planning-preferences';
+
 /** Parses rupees, lakh or crore notation and enforces the decision desk's INR limits. */
 export function parseBudget(input: string): number {
   const match =
@@ -15,7 +17,19 @@ export function parseBudget(input: string): number {
       : match[2]?.toLowerCase() === 'l'
         ? 100_000
         : 1);
-  if (!Number.isFinite(amount) || amount < 5_000_000 || amount > 250_000_000)
+  if (!Number.isFinite(amount) || amount < MIN_BUDGET || amount > MAX_BUDGET)
     throw new Error('Budget must be between ₹50 L and ₹25 Cr.');
   return Math.round(amount * 100) / 100;
+}
+
+/** Validates a draft budget while preserving the last submitted value. */
+export function validateBudget(input: string) {
+  try {
+    return { value: parseBudget(input), error: null };
+  } catch (error) {
+    return {
+      value: null,
+      error: error instanceof Error ? error.message : 'Enter a valid budget.',
+    };
+  }
 }

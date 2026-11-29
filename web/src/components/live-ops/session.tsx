@@ -1,3 +1,5 @@
+import { downloadSnapshot } from '@/lib/download';
+import { useMeta } from '@/api/hooks';
 import { useCallback, useState } from 'react';
 import type { PlanResponse, SimAlert } from '@/api/types';
 import { usePickup, useSimulation, weekDistance } from '@/api/operations-hooks';
@@ -26,6 +28,7 @@ export function LiveSession({
   onSession: (id: string) => void;
 }) {
   const { resolvedTheme } = useTheme();
+  const meta = useMeta();
   const simulation = useSimulation(plan.plan_id, sessionId, onSession);
   const { session, clock, alerts, timeline, action } = simulation;
   const current = session.data;
@@ -99,6 +102,24 @@ export function LiveSession({
                 Week {formatNumber(step + 1)} of {formatNumber(last + 1)} ·{' '}
                 {current.current_week}
               </h2>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={meta.isPending}
+                onClick={() =>
+                  downloadSnapshot(
+                    `optivoyage-session-${current.session_id}.json`,
+                    {
+                      session: current,
+                      alerts: alerts.data,
+                      timeline: timeline.data,
+                    },
+                    meta.data,
+                  )
+                }
+              >
+                Download JSON
+              </Button>
               <Badge
                 variant={current.status === 'finished' ? 'success' : 'info'}
               >
@@ -239,6 +260,23 @@ export function LiveSession({
                         className="rounded-lg border p-4"
                       >
                         <div className="flex flex-wrap items-center gap-2">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() =>
+                              downloadSnapshot(
+                                `optivoyage-session-${current.session_id}.json`,
+                                {
+                                  session: current,
+                                  alerts: alerts.data,
+                                  timeline: timeline.data,
+                                },
+                                meta.data,
+                              )
+                            }
+                          >
+                            Download JSON
+                          </Button>
                           <Badge
                             variant={
                               alert.severity === 'critical'

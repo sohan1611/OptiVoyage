@@ -1,4 +1,4 @@
-﻿import {
+import {
   ArrowDown,
   ArrowRight,
   ChartNoAxesCombined,
@@ -25,7 +25,7 @@ const steps = [
     icon: SlidersHorizontal,
   },
   { title: 'Price & time', detail: 'Sell price + buy-by date', icon: Tags },
-  { title: 'Live ops', detail: 'Actual pickup + actions', icon: RefreshCw },
+  { title: 'Live ops', detail: 'Simulated pickup + actions', icon: RefreshCw },
 ] as const;
 
 const ideas = [
@@ -41,7 +41,8 @@ const ideas = [
   },
   {
     title: 'Risk-aware',
-    detail: 'CVaR caps the loss tail; slow stock is released or resold.',
+    detail:
+      'The plan weighs average losses in the worst scenarios. Simulated actions include release and resale.',
     icon: ShieldCheck,
   },
 ] as const;
@@ -114,7 +115,7 @@ export function Pipeline() {
         </svg>
         <figcaption className="mt-5 flex items-center justify-center gap-2 pl-7 text-center font-mono text-xs leading-relaxed text-info lg:mt-0 lg:ml-[35.7%] lg:w-[57.2%] lg:pl-0">
           <RefreshCw className="size-4 shrink-0" aria-hidden="true" />
-          daily re-forecast from actual pickup
+          re-forecast from simulated pickup
         </figcaption>
       </figure>
       <div className="mt-10 grid gap-4 md:grid-cols-3">

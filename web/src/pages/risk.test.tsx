@@ -1,12 +1,12 @@
-﻿import { render, screen, waitFor, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClient } from '@tanstack/react-query';
 import { http, HttpResponse } from 'msw';
 import { describe, expect, it, vi } from 'vitest';
 import { api } from '@/api/client';
 import { usePlanningStore } from '@/api/planning-store';
 import type { PlanResponse } from '@/api/types';
-import { ThemeProvider } from '@/app/theme-provider';
+import { renderWorkspace } from '@/test/render-workspace';
 import { mockPlan } from '@/mocks/fixtures';
 import { mockRisk } from '@/mocks/analysis-fixtures';
 import { plans } from '@/mocks/optimizer-fixtures';
@@ -32,13 +32,7 @@ function openRisk(cached: PlanResponse[] = []) {
       { updatedAt: index + 1 },
     );
   });
-  render(
-    <QueryClientProvider client={cache}>
-      <ThemeProvider>
-        <Risk />
-      </ThemeProvider>
-    </QueryClientProvider>,
-  );
+  renderWorkspace('/app/risk', Risk, cache);
   return cache;
 }
 const simulate = async () => {
@@ -54,7 +48,7 @@ describe('Risk Lab', () => {
     const run = vi.spyOn(api, 'simulateRisk');
     openRisk();
     expect(
-      screen.getByRole('status', { name: 'Loading plan' }),
+      await screen.findByRole('status', { name: 'Loading plan' }),
     ).toBeInTheDocument();
     await simulate();
     await screen.findByRole('heading', { name: 'P&L distribution' });
@@ -85,7 +79,7 @@ describe('Risk Lab', () => {
     const create = vi.spyOn(api, 'fastPlan');
     const run = vi.spyOn(api, 'simulateRisk');
     openRisk([older, latest]);
-    expect(screen.getByRole('combobox', { name: 'Plan' })).toHaveValue(
+    expect(await screen.findByRole('combobox', { name: 'Plan' })).toHaveValue(
       latest.plan_id,
     );
     await userEvent.click(

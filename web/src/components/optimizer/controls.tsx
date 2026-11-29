@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import type { PlanFieldErrors } from '@/api/plan-validation';
 import type { Destination, PlanRequest } from '@/api/types';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -18,6 +19,8 @@ type Props = {
   destinations: Destination[];
   onChange: (patch: Partial<PlanRequest>) => void;
   onExact: () => void;
+  onBudgetInvalid: (invalid: boolean) => void;
+  fieldErrors: PlanFieldErrors;
   exactDisabled: boolean;
 };
 export function OptimizerControls({
@@ -25,6 +28,8 @@ export function OptimizerControls({
   destinations,
   onChange,
   onExact,
+  onBudgetInvalid,
+  fieldErrors,
   exactDisabled,
 }: Props) {
   const [draft, setDraft] = useState<{ budget: number; text: string }>();
@@ -55,6 +60,7 @@ export function OptimizerControls({
             onValueChange={([position]) => {
               if (position !== undefined) {
                 setDraft(undefined);
+                onBudgetInvalid(false);
                 onChange({ budget: sliderToBudget(position) });
               }
             }}
@@ -71,7 +77,7 @@ export function OptimizerControls({
             max={MAX_BUDGET}
             step="any"
             value={budgetText}
-            aria-invalid={budgetInvalid}
+            aria-invalid={budgetInvalid || Boolean(fieldErrors.budget)}
             aria-describedby="optimizer-budget-help"
             className="font-mono"
             onChange={(event) => {
@@ -83,20 +89,21 @@ export function OptimizerControls({
                 value >= MIN_BUDGET &&
                 value <= MAX_BUDGET;
               setDraft({ budget: valid ? value : request.budget, text });
+              onBudgetInvalid(!valid);
               if (valid) onChange({ budget: value });
             }}
           />
           <p
             id="optimizer-budget-help"
             className={
-              budgetInvalid
+              budgetInvalid || fieldErrors.budget
                 ? 'mt-2 text-xs text-destructive'
                 : 'mt-2 text-xs text-subtle'
             }
           >
             {budgetInvalid
               ? 'Enter a budget between ₹50 L and ₹25 Cr.'
-              : 'Rupees · logarithmic slider'}
+              : (fieldErrors.budget ?? 'Rupees · logarithmic slider')}
           </p>
         </div>
         <div>
@@ -108,6 +115,9 @@ export function OptimizerControls({
           </p>
           <Slider
             aria-label="Risk appetite λ"
+            aria-describedby={
+              fieldErrors.risk_aversion ? 'optimizer-risk-error' : undefined
+            }
             aria-valuetext={formatNumber(request.risk_aversion, 2)}
             min={0}
             max={Math.max(2, request.risk_aversion)}
@@ -116,6 +126,10 @@ export function OptimizerControls({
             onValueChange={([value]) => {
               if (value !== undefined) onChange({ risk_aversion: value });
             }}
+          />
+          <FieldError
+            id="optimizer-risk-error"
+            message={fieldErrors.risk_aversion}
           />
           <p className="mt-2 flex justify-between gap-2 text-xs text-subtle">
             <span>Profit-seeking</span>
@@ -127,6 +141,10 @@ export function OptimizerControls({
           <Label htmlFor="optimizer-alpha">Tail confidence α</Label>
           <select
             id="optimizer-alpha"
+            aria-invalid={Boolean(fieldErrors.alpha)}
+            aria-describedby={
+              fieldErrors.alpha ? 'optimizer-alpha-error' : undefined
+            }
             className="mt-2 h-10 w-full rounded-md border bg-card px-3 text-sm"
             value={request.alpha}
             onChange={(event) =>
@@ -139,6 +157,7 @@ export function OptimizerControls({
               </option>
             ))}
           </select>
+          <FieldError id="optimizer-alpha-error" message={fieldErrors.alpha} />
         </div>
         {(['max_destination_share', 'max_supplier_share'] as const).map(
           (field) => {
@@ -156,6 +175,9 @@ export function OptimizerControls({
                 </p>
                 <Slider
                   aria-label={label}
+                  aria-describedby={
+                    fieldErrors[field] ? field + '-error' : undefined
+                  }
                   aria-valuetext={formatPct(request[field], 0)}
                   min={0.05}
                   max={1}
@@ -164,6 +186,10 @@ export function OptimizerControls({
                   onValueChange={([value]) => {
                     if (value !== undefined) onChange({ [field]: value });
                   }}
+                />
+                <FieldError
+                  id={field + '-error'}
+                  message={fieldErrors[field]}
                 />
                 <p className="mt-1 text-xs text-subtle">
                   Maximum share of total spend
@@ -176,6 +202,10 @@ export function OptimizerControls({
           <Label htmlFor="optimizer-kind">Inventory kind</Label>
           <select
             id="optimizer-kind"
+            aria-invalid={Boolean(fieldErrors.kinds)}
+            aria-describedby={
+              fieldErrors.kinds ? 'optimizer-kind-error' : undefined
+            }
             className="mt-2 h-10 w-full rounded-md border bg-card px-3 text-sm"
             value={request.kinds?.[0] ?? 'all'}
             onChange={(event) => {
@@ -189,9 +219,20 @@ export function OptimizerControls({
             <option value="hotel_room">Hotel rooms</option>
             <option value="flight_block">Flight blocks</option>
           </select>
+          <FieldError id="optimizer-kind-error" message={fieldErrors.kinds} />
         </div>
-        <fieldset>
+        <fieldset
+          aria-describedby={
+            fieldErrors.destination_ids
+              ? 'optimizer-destinations-error'
+              : undefined
+          }
+        >
           <legend className="mb-3 text-sm font-medium">Destinations</legend>
+          <FieldError
+            id="optimizer-destinations-error"
+            message={fieldErrors.destination_ids}
+          />
           <label className="mb-3 flex items-center gap-2 text-sm">
             <input
               type="checkbox"
@@ -236,7 +277,9 @@ export function OptimizerControls({
         </fieldset>
         <Button
           className="h-auto w-full whitespace-normal"
-          disabled={exactDisabled || budgetInvalid}
+          disabled={
+            exactDisabled || budgetInvalid || Boolean(fieldErrors.budget)
+          }
           onClick={onExact}
         >
           Run exact optimization
@@ -248,4 +291,12 @@ export function OptimizerControls({
       </div>
     </Card>
   );
+}
+
+function FieldError({ id, message }: { id: string; message?: string }) {
+  return message ? (
+    <p id={id} className="mt-1 text-xs text-destructive">
+      {message}
+    </p>
+  ) : null;
 }

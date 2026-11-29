@@ -1,4 +1,5 @@
-﻿import type { OpportunityPage } from '@/api/types';
+import { GlossaryLabel } from '@/components/ui/glossary';
+import type { OpportunityPage } from '@/api/types';
 import { formatNumber, formatPct } from '@/lib/format';
 
 export function OpportunitySummary({
@@ -31,7 +32,9 @@ export function OpportunitySummary({
     >
       {fields.map(([label, value]) => (
         <div key={label} className="rounded-xl border bg-card p-5">
-          <dt className="text-sm text-subtle">{label}</dt>
+          <dt className="text-sm text-subtle">
+            <GlossaryLabel label={label ?? ''} />
+          </dt>
           <dd className="mt-2 text-2xl font-semibold tabular-nums">{value}</dd>
           {label === 'Total P50 demand' && (
             <p className="mt-1 text-xs text-subtle">

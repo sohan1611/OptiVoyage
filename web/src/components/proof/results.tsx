@@ -1,3 +1,4 @@
+import { GlossaryLabel } from '@/components/ui/glossary';
 import type { BacktestReport } from '@/api/types';
 import { EChart } from '@/components/charts/EChart';
 import {
@@ -5,11 +6,22 @@ import {
   buildStrategyBarsOption,
 } from '@/components/charts/operations-options';
 import { Card } from '@/components/ui/card';
-import { formatINR, formatPct } from '@/lib/format';
-import { seasonName, strategyNames, summarizeBacktest } from './summary';
+import {
+  formatINR,
+  formatNumber,
+  formatPct,
+  formatSignedINR,
+} from '@/lib/format';
+import {
+  compareNewsvendor,
+  seasonName,
+  strategyNames,
+  summarizeBacktest,
+} from './summary';
 
 export function ProofResults({ report }: { report: BacktestReport }) {
   const rows = summarizeBacktest(report);
+  const comparison = compareNewsvendor(report);
   return (
     <div className="space-y-5">
       <Card className="min-w-0 p-5">
@@ -17,9 +29,10 @@ export function ProofResults({ report }: { report: BacktestReport }) {
           Realized profit by season
         </h2>
         <p className="mt-2 text-sm text-subtle">
-          Equal maximum budget of {formatINR(report.request.budget)} per
-          strategy and season. Results come from the simulated market, with
-          point-in-time decisions using only information available then.
+          Simulated market · {formatINR(report.request.budget)} budget per
+          strategy and season · Seed {formatNumber(report.request.seed)} ·
+          Decision lead {formatNumber(report.request.decision_lead_weeks)}{' '}
+          weeks. Decisions use the information available at the time.
         </p>
         <p className="mt-2 text-sm text-subtle" aria-label="Seasons used">
           Seasons used:{' '}
@@ -56,7 +69,7 @@ export function ProofResults({ report }: { report: BacktestReport }) {
                   'Worst-5% avg profit',
                 ].map((label) => (
                   <th key={label} className="p-3 whitespace-nowrap">
-                    {label}
+                    <GlossaryLabel label={label} />
                   </th>
                 ))}
               </tr>
@@ -72,12 +85,7 @@ export function ProofResults({ report }: { report: BacktestReport }) {
                   }
                 >
                   <th scope="row" className="p-3">
-                    {strategyNames[row.strategy]}
-                    {row.strategy === 'optivoyage' && (
-                      <span className="ml-2 text-xs text-primary">
-                        Recommended
-                      </span>
-                    )}
+                    <GlossaryLabel label={strategyNames[row.strategy]} />
                   </th>
                   <td className="p-3 whitespace-nowrap">
                     {formatINR(row.total_realized_profit)}
@@ -112,9 +120,83 @@ export function ProofResults({ report }: { report: BacktestReport }) {
           </table>
         </div>
         <p className="mt-3 text-xs text-subtle">
-          Oracle is a hindsight upper bound. Average profit in the worst 5% of
-          simulated scenarios each season; higher is better.
+          The oracle is a hindsight upper bound. Worst-5% profit averages the
+          lowest simulated profits for each season.
         </p>
+      </Card>
+      <Card className="min-w-0 p-5">
+        <h2 className="font-display text-xl font-bold">
+          OptiVoyage minus newsvendor greedy
+        </h2>
+        <dl className="my-4 grid gap-4 sm:grid-cols-2">
+          <div>
+            <dt className="text-sm text-subtle">
+              Total profit difference (INR)
+            </dt>
+            <dd className="font-mono">
+              {comparison.totalDelta === null
+                ? 'Unavailable'
+                : formatSignedINR(comparison.totalDelta, {
+                    compact: false,
+                    decimals: 2,
+                  })}
+            </dd>
+          </div>
+          <div>
+            <dt className="text-sm text-subtle">Seasons led</dt>
+            <dd>
+              {formatNumber(comparison.seasonsLed)} of{' '}
+              {formatNumber(comparison.totalSeasons)}
+              {comparison.comparedSeasons !== comparison.totalSeasons &&
+                ` (${formatNumber(comparison.comparedSeasons)} comparable)`}
+            </dd>
+          </div>
+        </dl>
+        <div className="overflow-x-auto">
+          <table
+            aria-label="Seasonal newsvendor comparison"
+            className="w-full text-left text-sm tabular-nums"
+          >
+            <thead>
+              <tr className="border-b">
+                <th className="p-2" scope="col">
+                  Season
+                </th>
+                <th className="p-2" scope="col">
+                  Profit difference (INR)
+                </th>
+                <th className="p-2" scope="col">
+                  <GlossaryLabel label="Worst-5% average-profit difference (INR)" />
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {comparison.paired.map(({ season, profit, worst5Profit }) => (
+                <tr key={season} className="border-b">
+                  <th className="p-2 font-medium" scope="row">
+                    {seasonName(season)}
+                  </th>
+                  <td className="p-2 whitespace-nowrap">
+                    {profit === null
+                      ? 'Unavailable'
+                      : formatSignedINR(profit, {
+                          compact: false,
+                          decimals: 2,
+                        })}
+                  </td>
+                  <td className="p-2 whitespace-nowrap">
+                    {worst5Profit === null
+                      ? 'Unavailable'
+                      : formatSignedINR(worst5Profit, {
+                          compact: false,
+                          decimals: 2,
+                        })}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </Card>
       <Card className="min-w-0 p-5">
         <h2 className="font-display text-xl font-bold">

@@ -27,7 +27,7 @@ export function QueryState({
           retryLabel={'Retry ' + label}
         />
       ) : (
-        <LoadingState label={label} height={height}>
+        <LoadingState label={label} height={height} retry={retry}>
           {children}
         </LoadingState>
       )}

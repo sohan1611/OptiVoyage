@@ -5,7 +5,7 @@ import {
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query';
-import { api } from './client';
+import { api, ApiError } from './client';
 import { isJobFinished, subscribeJob } from './job-events';
 import { toPlanRequest } from './requests';
 import type {
@@ -35,6 +35,7 @@ export function useFastPlan(input: PlanInput, enabled = true) {
   const query = useQuery({
     queryKey: optimizerKeys.fast(settledKey),
     enabled: enabled && settledKey !== null,
+    retry: false,
     queryFn: ({ signal }) =>
       api.fastPlan(JSON.parse(settledKey!) as PlanRequest, signal),
     placeholderData: keepPreviousData,
@@ -42,7 +43,7 @@ export function useFastPlan(input: PlanInput, enabled = true) {
   return {
     ...query,
     requestKey,
-    isUpdating: requestKey !== settledKey || query.isFetching,
+    isUpdating: enabled && (requestKey !== settledKey || query.isFetching),
   };
 }
 
@@ -71,6 +72,9 @@ export function useFrontier(id: string | undefined) {
   });
 }
 
+const jobExpired = (error: unknown) =>
+  error instanceof ApiError && [404, 410].includes(error.status);
+
 /** Tracks progress over SSE, refreshes result references on completion, and polls after stream failure. */
 export function useJob(accepted: JobAccepted | undefined) {
   const cache = useQueryClient();
@@ -87,15 +91,17 @@ export function useJob(accepted: JobAccepted | undefined) {
       (typeof EventSource === 'undefined' ||
         pollingId === id ||
         isJobFinished(liveEvent?.status)) &&
+      !query.state.error &&
       !isJobFinished(query.state.data?.status)
         ? 1000
         : false,
     refetchIntervalInBackground: true,
   });
-  const terminal = isJobFinished(query.data?.status);
+  const expired = jobExpired(query.error);
+  const terminal = expired || isJobFinished(query.data?.status);
   const eventsUrl = accepted?.events_url;
   useEffect(() => {
-    if (!id || !eventsUrl || terminal) return;
+    if (!id || !eventsUrl || terminal || pollingId === id) return;
     return subscribeJob(
       { job_id: id, events_url: eventsUrl, status_url: '' },
       (next) => {
@@ -114,7 +120,7 @@ export function useJob(accepted: JobAccepted | undefined) {
         void cache.invalidateQueries({ queryKey: optimizerKeys.job(id) });
       },
     );
-  }, [id, eventsUrl, terminal, cache]);
+  }, [id, eventsUrl, terminal, cache, pollingId]);
   const cancel = useMutation({
     mutationFn: () => api.cancelJob(id),
     onSuccess: async () => {
@@ -141,9 +147,15 @@ export function useJob(accepted: JobAccepted | undefined) {
       : query.data;
   return {
     ...query,
+    error: expired ? null : query.error,
+    expired,
     progress,
     cancel,
-    isRunning: Boolean(id) && !isJobFinished(progress?.status),
+    isRunning: Boolean(id) && !expired && !isJobFinished(progress?.status),
+    retryWatching: () => {
+      setPollingId(id);
+      void query.refetch();
+    },
     polling: typeof EventSource === 'undefined' || pollingId === id,
   };
 }

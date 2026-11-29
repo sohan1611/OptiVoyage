@@ -1,20 +1,24 @@
-﻿import { useEffect, useState } from 'react';
+import { useSyncExternalStore } from 'react';
 import { useServerHealth } from '@/api/health';
+import {
+  hasSlowRequests,
+  subscribeToSlowRequests,
+} from '@/api/request-transport';
 
 export function ServerWakeupBanner() {
-  const health = useServerHealth();
-  const [delayed, setDelayed] = useState(false);
-  useEffect(() => {
-    const timer = window.setTimeout(() => setDelayed(true), 3_000);
-    return () => window.clearTimeout(timer);
-  }, []);
-  if (!delayed || !health.isPending) return null;
+  useServerHealth();
+  const slow = useSyncExternalStore(
+    subscribeToSlowRequests,
+    hasSlowRequests,
+    hasSlowRequests,
+  );
+  if (!slow) return null;
   return (
     <div
       role="status"
       className="border-b border-info/20 bg-info-tint px-4 py-3 text-center text-sm text-ink"
     >
-      Starting the demo server, this can take about a minute on free hosting
+      Waking the demo server (free host, can take up to a minute)
     </div>
   );
 }

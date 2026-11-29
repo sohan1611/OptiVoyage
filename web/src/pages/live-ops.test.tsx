@@ -55,6 +55,7 @@ function openLive(
     component: LiveOps,
     validateSearch: (search: Record<string, unknown>) => ({
       session: typeof search.session === 'string' ? search.session : undefined,
+      plan: typeof search.plan === 'string' ? search.plan : undefined,
     }),
   });
   const router = createRouter({
@@ -105,6 +106,7 @@ describe('Live Operations', () => {
     );
     expect(create).not.toHaveBeenCalled();
     expect(view.router.state.location.search).toEqual({
+      plan: plan.plan_id,
       session: saved.session_id,
     });
     expect(await screen.findByText(/Historical alert/)).toBeInTheDocument();
@@ -435,6 +437,11 @@ describe('Live Operations', () => {
       ),
     );
     cache.setQueryData(['plan', plan.plan_id], plan);
+    await screen.findByRole('option', { name: new RegExp(plan.plan_id) });
+    await userEvent.selectOptions(
+      screen.getByRole('combobox', { name: 'Plan' }),
+      plan.plan_id,
+    );
     await start();
     await screen.findByRole('heading', { name: 'No pickup observations' });
   });

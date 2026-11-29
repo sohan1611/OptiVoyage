@@ -19,10 +19,12 @@ export function JobProgress({
   accepted,
   tracker,
   title,
+  restart,
 }: {
   accepted: JobAccepted;
   tracker: ReturnType<typeof useJob>;
   title: string;
+  restart?: () => void;
 }) {
   const [started] = useState(() => Date.now());
   const [elapsed, setElapsed] = useState(0);
@@ -44,19 +46,45 @@ export function JobProgress({
         </span>
       </div>
       <p role="status" className="mt-3 text-sm">
-        {progress?.status ?? 'queued'} · {formatPct(progress?.progress ?? 0, 0)}{' '}
-        · {progress?.message ?? 'Waiting for job updates'}
+        {tracker.expired ? (
+          'Expired. The job is no longer available on the demo server.'
+        ) : (
+          <>
+            {progress?.status ?? 'queued'} ·{' '}
+            {formatPct(progress?.progress ?? 0, 0)} ·{' '}
+            {progress?.message ?? 'Waiting for job updates'}
+          </>
+        )}
       </p>
-      <progress
-        className="mt-4 h-2 w-full accent-primary"
-        aria-label={title + ' progress'}
-        value={progress?.progress ?? 0}
-        max={1}
-      />
+      {!tracker.expired && (
+        <progress
+          className="mt-4 h-2 w-full accent-primary"
+          aria-label={title + ' progress'}
+          value={progress?.progress ?? 0}
+          max={1}
+        />
+      )}
       <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-        <span className="text-xs text-subtle">
-          {tracker.polling ? 'Polling every second' : 'Live progress'}
-        </span>
+        {tracker.isRunning && (
+          <span className="text-xs text-subtle">
+            {tracker.polling ? 'Polling every second' : 'Live progress'}
+          </span>
+        )}
+        {tracker.expired && restart && (
+          <Button variant="outline" size="sm" onClick={restart}>
+            Run again
+          </Button>
+        )}
+        {tracker.isRunning && elapsed >= 65 && (
+          <div className="flex flex-wrap items-center gap-2">
+            <span role="status" className="text-sm">
+              Job updates are taking longer than expected.
+            </span>
+            <Button variant="outline" size="sm" onClick={tracker.retryWatching}>
+              Retry job status
+            </Button>
+          </div>
+        )}
         {tracker.isRunning && (
           <Button
             variant="outline"

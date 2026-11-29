@@ -3,9 +3,15 @@ import { PrintPlan } from '@/components/plan/print-plan';
 import { EmptyState } from '@/components/ui/empty-state';
 import { QueryState } from '@/components/ui/query-state';
 import { optimizerSearch } from '@/components/optimizer/search';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { Link, useLocation } from '@tanstack/react-router';
+import { useJobSession } from '@/api/job-session';
+import { planFieldErrors } from '@/api/plan-validation';
+import { newPlanDefaults } from '@/lib/planning-preferences';
+import { temporaryStorage } from '@/lib/provenance';
 import { ApiError } from '@/api/client';
-import { useDestinations, useMeta, usePlan } from '@/api/hooks';
+import { queryKeys, useDestinations, useMeta, usePlan } from '@/api/hooks';
 import {
   useCreateFrontier,
   useExactPlan,
@@ -13,7 +19,7 @@ import {
   useFrontier,
   useJob,
 } from '@/api/optimizer-hooks';
-import { usePlanningStore } from '@/api/planning-store';
+import { usePlanningStore, useSelectedPlan } from '@/api/planning-store';
 import { toFrontierRequest, toPlanRequest } from '@/api/requests';
 import type { PlanRequest, PlanResponse, Problem } from '@/api/types';
 import { PageHeader } from '@/components/layout/page-header';
@@ -35,9 +41,16 @@ function jobError(problem: Problem | null | undefined) {
     : new Error('The job failed. Retry the optimization.');
 }
 export default function Optimizer() {
-  const [constraints, setConstraints] = useState<Partial<PlanRequest>>(() =>
-    optimizerSearch(window.location.search),
-  );
+  const search = useLocation({ select: (location) => location.searchStr });
+  const filters = optimizerSearch(search);
+  return <OptimizerWorkspace key={JSON.stringify(filters)} filters={filters} />;
+}
+
+function OptimizerWorkspace({ filters }: { filters: Partial<PlanRequest> }) {
+  const [constraints, setConstraints] = useState(filters);
+  const [budgetInvalid, setBudgetInvalid] = useState(false);
+  const { id: selectedId, select } = useSelectedPlan();
+  const cache = useQueryClient();
   const metadata = useMeta();
   const destinations = useDestinations();
   const storedBudget = usePlanningStore((state) => state.budget);
@@ -50,65 +63,107 @@ export default function Optimizer() {
   }, [storedBudget, metadata.data, setBudget, constraints.budget]);
   const [previousPlan, setPreviousPlan] = useState<PlanResponse>();
 
-  const budget =
-    constraints.budget ??
-    storedBudget ??
-    metadata.data?.default_budget ??
-    50_000_000;
-  const request = useMemo(
-    () => toPlanRequest({ ...constraints, budget, mode: 'fast' }),
-    [budget, constraints],
+  const defaults = newPlanDefaults(
+    metadata.data?.default_budget ?? 50_000_000,
+    storedBudget,
   );
-  const fast = useFastPlan(request, Boolean(metadata.data));
+  const request = toPlanRequest({ ...defaults, ...constraints, mode: 'fast' });
+  const fast = useFastPlan(request, Boolean(metadata.data) && !budgetInvalid);
   const exact = useExactPlan();
-  const exactJob = useJob(exact.data);
+  const exactSubmission = useJobSession('exact');
+  const exactJob = useJob(exactSubmission.accepted);
   const exactResult = usePlan(
     exactJob.data?.status === 'succeeded' &&
       exactJob.data.result_type === 'plan'
       ? (exactJob.data.result_id ?? undefined)
       : undefined,
   );
-  const exactMatches = Boolean(
-    exact.variables &&
-    JSON.stringify(exact.variables.request) === fast.requestKey,
-  );
+  const exactMatches = Boolean(exactSubmission.requestKey === fast.requestKey);
   const exactPlan = exactMatches ? exactResult.data : undefined;
+  const holdingPrevious = Boolean(fast.isUpdating || fast.error);
   const plan =
-    exactPlan ?? (fast.isUpdating ? (previousPlan ?? fast.data) : fast.data);
+    exactPlan ?? (holdingPrevious ? (previousPlan ?? fast.data) : fast.data);
+  useEffect(() => {
+    if (selectedId || !plan || fast.isUpdating) return;
+    const key = queryKeys.plan(plan.plan_id);
+    if (!cache.getQueryData(key)) cache.setQueryData(key, plan);
+    select(plan.plan_id, true);
+  }, [selectedId, plan, fast.isUpdating, cache, select]);
   const displayingExact = plan?.request.mode === 'exact';
   const frontierRequest = toFrontierRequest(request);
   const frontierKey = JSON.stringify(frontierRequest);
   const frontier = useCreateFrontier();
-  const frontierJob = useJob(frontier.data);
-  const frontierMatches = Boolean(
-    frontier.variables && JSON.stringify(frontier.variables) === frontierKey,
-  );
+  const frontierSubmission = useJobSession('frontier');
+  const frontierJob = useJob(frontierSubmission.accepted);
+  const frontierMatches = frontierSubmission.requestKey === frontierKey;
   const frontierResult = useFrontier(
-    frontierMatches &&
-      frontierJob.data?.status === 'succeeded' &&
+    frontierJob.data?.status === 'succeeded' &&
       frontierJob.data.result_type === 'frontier'
       ? (frontierJob.data.result_id ?? undefined)
       : undefined,
   );
   const launchExact = () => {
-    if (fast.data && !fast.isUpdating && !fast.error)
-      exact.mutate({ request, baseline: fast.data });
+    if (
+      !invalid &&
+      fast.data &&
+      !fast.isUpdating &&
+      !fast.error &&
+      !exact.isPending &&
+      !exactJob.isRunning
+    )
+      exact.mutate(
+        { request, baseline: fast.data },
+        {
+          onSuccess: (job) => exactSubmission.remember(job, fast.requestKey),
+        },
+      );
   };
-  const launchFrontier = () => frontier.mutate(frontierRequest);
+  const launchFrontier = () => {
+    if (!invalid && !frontier.isPending && !frontierJob.isRunning)
+      frontier.mutate(frontierRequest, {
+        onSuccess: (job) => frontierSubmission.remember(job, frontierKey),
+      });
+  };
   const update = (patch: Partial<PlanRequest>) => {
     if (plan) setPreviousPlan(plan);
     if (patch.budget !== undefined) setBudget(patch.budget);
     setConstraints((current) => ({ ...current, ...patch }));
   };
   const sourceError = metadata.error ?? destinations.error;
+  const fieldErrors = {
+    ...planFieldErrors(fast.isUpdating ? null : fast.error),
+    ...planFieldErrors(
+      JSON.stringify(exact.variables?.request) === fast.requestKey
+        ? exact.error
+        : null,
+    ),
+    ...planFieldErrors(
+      JSON.stringify(frontier.variables) === frontierKey
+        ? frontier.error
+        : null,
+    ),
+  };
+  const invalid = budgetInvalid || Object.keys(fieldErrors).length > 0;
+  const exportAllowed = Boolean(plan && plan.plan_id === selectedId);
   return (
     <div className="min-w-0">
-      {plan && <PrintPlan plan={plan} asOf={metadata.data?.dataset.as_of} />}
+      {plan && exportAllowed && <PrintPlan plan={plan} meta={metadata.data} />}
       <PageHeader
         eyebrow="Plan / Put capital to work"
         title="Optimizer Studio"
         description="Explore the trade-off between expected returns and portfolio downside, then run an exact risk-aware allocation."
       />
+      {!sourceError && (metadata.isPending || destinations.isPending) && (
+        <QueryState
+          label="planning inputs"
+          error={null}
+          retry={() => {
+            void metadata.refetch();
+            void destinations.refetch();
+          }}
+          height={72}
+        />
+      )}
       {sourceError && (
         <div className="mb-5">
           <OptimizerError
@@ -125,8 +180,11 @@ export default function Optimizer() {
           request={request}
           destinations={destinations.data?.items ?? []}
           onChange={update}
+          onBudgetInvalid={setBudgetInvalid}
+          fieldErrors={fieldErrors}
           onExact={launchExact}
           exactDisabled={
+            invalid ||
             !fast.data ||
             fast.isUpdating ||
             Boolean(fast.error) ||
@@ -150,18 +208,27 @@ export default function Optimizer() {
               </span>
             )}
             {exact.isPending && (
-              <span role="status" className="text-xs text-subtle">
-                Submitting exact optimization…
-              </span>
+              <QueryState
+                label="exact optimization submission"
+                error={null}
+                retry={launchExact}
+                height={72}
+              />
             )}
           </div>
           {fast.error && (
-            <OptimizerError
-              error={fast.error}
-              retry={() => {
-                void fast.refetch();
-              }}
-            />
+            <>
+              <OptimizerError
+                error={fast.error}
+                retry={() => void fast.refetch()}
+              />
+              {plan && (
+                <p role="status" className="text-sm text-subtle">
+                  Showing the last valid plan. Review the planning inputs and
+                  retry.
+                </p>
+              )}
+            </>
           )}
           {exact.error && (
             <OptimizerError error={exact.error} retry={launchExact} />
@@ -170,28 +237,49 @@ export default function Optimizer() {
             <OptimizerError
               error={exactJob.error}
               retry={() => {
-                void exactJob.refetch();
+                exactJob.retryWatching();
               }}
             />
           )}
-          {exact.data && (
+          {exactSubmission.accepted && (
             <JobProgress
-              key={exact.data.job_id}
-              accepted={exact.data}
+              key={exactSubmission.accepted.job_id}
+              accepted={exactSubmission.accepted}
               tracker={exactJob}
               title="Exact optimization"
+              restart={launchExact}
             />
           )}
-          {exact.data && !exactMatches && (
-            <p className="text-xs text-subtle">
-              Controls changed since the exact run. Its result applies to the
-              earlier settings.
-            </p>
+          {exactSubmission.accepted && !exactMatches && (
+            <div className="flex flex-wrap items-center gap-2 text-xs text-subtle">
+              <p>
+                Controls changed since the exact run. Its result applies to the
+                earlier settings.
+              </p>
+              {exactResult.data && (
+                <Button asChild variant="outline" size="sm">
+                  <Link
+                    to="/app/command-center"
+                    search={{ plan: exactResult.data.plan_id }}
+                  >
+                    View completed plan
+                  </Link>
+                </Button>
+              )}
+            </div>
           )}
           {exactJob.data?.status === 'failed' && (
             <OptimizerError
               error={jobError(exactJob.data.error)}
               retry={launchExact}
+            />
+          )}
+          {exactJob.data?.status === 'succeeded' && exactResult.isLoading && (
+            <QueryState
+              label="exact plan"
+              error={null}
+              retry={() => void exactResult.refetch()}
+              height={72}
             />
           )}
           {exactResult.error && (
@@ -209,7 +297,7 @@ export default function Optimizer() {
           {exactPlan && exact.variables && (
             <PlanDelta plan={exactPlan} baseline={exact.variables.baseline} />
           )}
-          {!plan && fast.isUpdating ? (
+          {!plan && fast.isUpdating && !fast.error && !sourceError ? (
             <QueryState
               label="allocation"
               error={null}
@@ -251,6 +339,7 @@ export default function Optimizer() {
                 variant="outline"
                 disabled={
                   !metadata.data ||
+                  invalid ||
                   Boolean(sourceError) ||
                   frontier.isPending ||
                   frontierJob.isRunning
@@ -261,11 +350,6 @@ export default function Optimizer() {
               </Button>
             </CardHeader>
             <CardContent className="min-h-[420px] space-y-4">
-              {frontier.isPending && (
-                <p role="status" className="text-sm text-subtle">
-                  Submitting frontier computation…
-                </p>
-              )}
               {frontier.error && (
                 <OptimizerError error={frontier.error} retry={launchFrontier} />
               )}
@@ -273,16 +357,17 @@ export default function Optimizer() {
                 <OptimizerError
                   error={frontierJob.error}
                   retry={() => {
-                    void frontierJob.refetch();
+                    frontierJob.retryWatching();
                   }}
                 />
               )}
-              {frontier.data && (
+              {frontierSubmission.accepted && (
                 <JobProgress
-                  key={frontier.data.job_id}
-                  accepted={frontier.data}
+                  key={frontierSubmission.accepted.job_id}
+                  accepted={frontierSubmission.accepted}
                   tracker={frontierJob}
                   title="Frontier computation"
+                  restart={launchFrontier}
                 />
               )}
               {frontierJob.data?.status === 'failed' && (
@@ -299,13 +384,15 @@ export default function Optimizer() {
                   }}
                 />
               )}
-              {frontier.isPending ||
-              frontierJob.isRunning ||
-              frontierResult.isFetching ? (
+              {frontier.isPending || frontierResult.isFetching ? (
                 <QueryState
                   label="efficient frontier"
                   error={null}
-                  retry={launchFrontier}
+                  retry={
+                    frontierResult.isFetching
+                      ? () => void frontierResult.refetch()
+                      : launchFrontier
+                  }
                   height={388}
                 />
               ) : frontierMatches && frontierResult.data ? (
@@ -317,7 +404,7 @@ export default function Optimizer() {
                 <EmptyState
                   title="Explore the efficient frontier"
                   description={
-                    frontier.data && !frontierMatches
+                    frontierSubmission.accepted && !frontierMatches
                       ? 'Constraints changed. Compute a new frontier for these settings.'
                       : 'Compute the frontier to find the knee between profit and downside risk.'
                   }
@@ -325,8 +412,34 @@ export default function Optimizer() {
               )}
             </CardContent>
           </Card>
-          {plan && plan.lines.length > 0 && (
-            <BuyPlanTable key={plan.plan_id} plan={plan} />
+          {plan && (
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center gap-3">
+                <p className="text-sm text-subtle">{temporaryStorage}</p>
+                {selectedId !== plan.plan_id && (
+                  <Button
+                    variant="outline"
+                    onClick={() => select(plan.plan_id)}
+                  >
+                    Use this plan
+                  </Button>
+                )}
+              </div>
+              {!exportAllowed && (
+                <p role="status" className="text-sm break-all text-subtle">
+                  Results are for plan {plan.plan_id}. Use this plan to select
+                  it for exports and downstream analysis.
+                </p>
+              )}
+              {plan.lines.length > 0 && (
+                <BuyPlanTable
+                  key={plan.plan_id}
+                  plan={plan}
+                  meta={metadata.data}
+                  exportAllowed={exportAllowed}
+                />
+              )}
+            </div>
           )}
         </div>
       </div>

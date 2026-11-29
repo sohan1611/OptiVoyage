@@ -107,6 +107,23 @@ export function problem(
     { status, headers: { 'Content-Type': 'application/problem+json' } },
   );
 }
+function validationProblem(error: z.ZodError, instance: string) {
+  return HttpResponse.json(
+    {
+      type: 'about:blank',
+      title: 'Unprocessable Entity',
+      status: 422,
+      detail: 'Request validation failed.',
+      instance,
+      errors: error.issues.map((issue) => ({
+        loc: ['body', ...issue.path.map(String)],
+        msg: issue.message,
+      })),
+    },
+    { status: 422, headers: { 'Content-Type': 'application/problem+json' } },
+  );
+}
+
 export function createHandlers(browserLatency = false) {
   const pause = async () => {
     if (browserLatency) await delay(200);
@@ -302,13 +319,7 @@ export function createHandlers(browserLatency = false) {
         );
       }
       const result = frontierSchema.safeParse(body);
-      if (!result.success)
-        return problem(
-          422,
-          'Invalid request',
-          result.error.message,
-          request.url,
-        );
+      if (!result.success) return validationProblem(result.error, request.url);
       return HttpResponse.json(
         createMockJob(toFrontierRequest(result.data), 'frontier'),
         { status: 202 },
@@ -373,11 +384,7 @@ export function createHandlers(browserLatency = false) {
         offset,
       });
     }),
-    http.post<
-      Record<string, string>,
-      never,
-      PlanResponse | JobAccepted | Problem
-    >('*/api/v1/plans', async ({ request }) => {
+    http.post('*/api/v1/plans', async ({ request }) => {
       await pause();
       let body: unknown;
       try {
@@ -391,13 +398,7 @@ export function createHandlers(browserLatency = false) {
         );
       }
       const result = requestSchema.safeParse(body);
-      if (!result.success)
-        return problem(
-          422,
-          'Invalid request',
-          result.error.issues.map((issue) => issue.message).join('; '),
-          request.url,
-        );
+      if (!result.success) return validationProblem(result.error, request.url);
       const input = toPlanRequest(result.data);
       if (input.mode === 'exact')
         return HttpResponse.json(createMockJob(input, 'exact_plan'), {

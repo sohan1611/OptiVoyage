@@ -24,7 +24,7 @@ function NavLink({
       to={'/app/' + item.slug}
       onClick={onNavigate}
       aria-label={item.title}
-      activeOptions={{ exact: true }}
+      activeOptions={{ exact: true, includeSearch: false }}
       className={cn(
         'group relative flex h-10 items-center gap-3 rounded-lg px-3 text-sm font-medium text-subtle transition-colors hover:bg-secondary hover:text-foreground',
         collapsed && 'justify-center px-0',

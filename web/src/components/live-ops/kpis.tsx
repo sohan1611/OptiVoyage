@@ -1,3 +1,4 @@
+import { GlossaryLabel } from '@/components/ui/glossary';
 import type { SimSession } from '@/api/types';
 import { Card } from '@/components/ui/card';
 import { formatINR, formatNumber, formatPct } from '@/lib/format';
@@ -34,7 +35,9 @@ export function LiveKpis({ session }: { session: SimSession }) {
           key={item.label}
           className="p-5"
         >
-          <h2 className="text-sm text-subtle">{item.label}</h2>
+          <h2 className="text-sm text-subtle">
+            <GlossaryLabel label={item.label} />
+          </h2>
           <p className="mt-3 font-mono text-2xl font-semibold">{item.value}</p>
           <p className="mt-2 text-xs text-subtle">{item.detail}</p>
         </Card>

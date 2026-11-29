@@ -1,4 +1,4 @@
-﻿import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { mockPlan } from '@/mocks/fixtures';
 import { buildPlanCsv, downloadPlanCsv } from './csv';
 
@@ -64,7 +64,7 @@ describe('plan CSV download', () => {
         0xef, 0xbb, 0xbf,
       ]);
       const text = new TextDecoder().decode(bytes);
-      expect(text.split('\r\n')).toHaveLength(plan.lines.length + 1);
+      expect(text.split('\r\n')).toHaveLength(plan.lines.length + 2);
       expect(text).toContain('"Unit cost","Sell price","Spend"');
       await vi.waitFor(() =>
         expect(revoke).toHaveBeenCalledWith('blob:plan-export'),

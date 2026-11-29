@@ -1,14 +1,15 @@
 import { createPortal } from 'react-dom';
 import { format, parseISO } from 'date-fns';
-import type { PlanResponse } from '@/api/types';
+import { simulationLabel } from '@/lib/provenance';
+import type { MetaResponse, PlanResponse } from '@/api/types';
 import { formatINR, formatNumber, formatPct } from '@/lib/format';
 
 export function PrintPlan({
   plan,
-  asOf,
+  meta,
 }: {
   plan: PlanResponse;
-  asOf?: string;
+  meta?: MetaResponse;
 }) {
   const metrics = plan.metrics;
   const kpis = [
@@ -36,7 +37,7 @@ export function PrintPlan({
       <header>
         <h1>OptiVoyage · Buy plan</h1>
         <p>
-          As of {asOf ? format(parseISO(asOf), 'dd MMM yyyy') : 'unavailable'} ·{' '}
+          {simulationLabel(meta)} ·{' '}
           {plan.request.mode === 'exact' ? 'Exact allocation' : 'Fast estimate'}
         </p>
         <p>

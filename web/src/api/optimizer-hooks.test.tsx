@@ -102,7 +102,7 @@ describe('optimizer jobs', () => {
     expect(source.close).toHaveBeenCalled();
     unmount();
   });
-  it('polls every second after an EventSource failure', async () => {
+  it('polls every second after SSE reconnect attempts fail', async () => {
     vi.stubGlobal('EventSource', TestEventSource);
     const accepted = await api.exactPlan({ budget: 50_000_000 });
     let calls = 0;
@@ -116,6 +116,13 @@ describe('optimizer jobs', () => {
     await waitFor(() => expect(result.current.data?.status).toBe('queued'));
     expect(calls).toBe(1);
     act(() => TestEventSource.instances[0]!.onerror?.());
+    expect(result.current.polling).toBe(false);
+    await waitFor(() => expect(TestEventSource.instances).toHaveLength(2));
+    act(() => TestEventSource.instances[1]!.onerror?.());
+    await waitFor(() => expect(TestEventSource.instances).toHaveLength(3), {
+      timeout: 1500,
+    });
+    act(() => TestEventSource.instances[2]!.onerror?.());
     expect(result.current.polling).toBe(true);
     // The fallback refetches at once, then keeps polling every second.
     await waitFor(

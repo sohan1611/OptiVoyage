@@ -1,11 +1,16 @@
 import { PrintPlan } from '@/components/plan/print-plan';
 import { DestinationMap } from '@/components/command-center/destination-map';
+import { useRouter } from '@tanstack/react-router';
 import { useEffect, useRef } from 'react';
 import { format, parseISO } from 'date-fns';
 import { useCreatePlan, useMeta } from '@/api/hooks';
+import { planFieldErrors } from '@/api/plan-validation';
+import { PlanDownloads } from '@/components/plan/plan-downloads';
+import { LoadingState } from '@/components/ui/loading-state';
+import { newPlanDefaults } from '@/lib/planning-preferences';
 import { ErrorCard } from '@/components/ui/error-card';
 import { EmptyState } from '@/components/ui/empty-state';
-import { usePlanningStore } from '@/api/planning-store';
+import { usePlanningStore, useSelectedPlan } from '@/api/planning-store';
 import { AllocationChart } from '@/components/command-center/allocation-chart';
 import { BudgetControl } from '@/components/command-center/budget-control';
 import { BuyPlanTable } from '@/components/plan/buy-plan-table';
@@ -20,25 +25,48 @@ export default function CommandCenter() {
   const metadata = useMeta();
   const budget = usePlanningStore((state) => state.budget);
   const setBudget = usePlanningStore((state) => state.setBudget);
-  const { mutate, data: plan, isPending, error: planError } = useCreatePlan();
+  const { id, query, select } = useSelectedPlan();
+  const router = useRouter();
+  const { mutate, isPending, error: planError, variables } = useCreatePlan();
+  const defaults = newPlanDefaults(
+    metadata.data?.default_budget ?? 50_000_000,
+    budget,
+  );
+  const plan = query.data;
   const started = useRef(false);
+  const optimize = (value: number, replace = false) => {
+    mutate(
+      { ...defaults, budget: value, mode: 'fast' },
+      {
+        onSuccess: (result) => {
+          if (router.state.location.search.plan !== id) return;
+          setBudget(result.request.budget);
+          select(result.plan_id, replace);
+        },
+      },
+    );
+  };
   useEffect(() => {
-    if (!metadata.data || started.current) return;
+    if (!metadata.data || id || started.current) return;
     started.current = true;
-    const initialBudget = budget ?? metadata.data.default_budget;
-    setBudget(initialBudget);
-    mutate({ budget: initialBudget, mode: 'fast' });
-  }, [metadata.data, budget, setBudget, mutate]);
-  const error = metadata.error ?? planError;
-  const loading = metadata.isPending || isPending || (!plan && !error);
-  const optimize = (value: number) => {
-    setBudget(value);
-    mutate({ budget: value, mode: 'fast' });
+    optimize(defaults.budget, true);
+  });
+  const budgetError = planFieldErrors(planError).budget;
+  const error =
+    metadata.error ?? query.error ?? (budgetError ? null : planError);
+  const loading =
+    metadata.isPending ||
+    query.isLoading ||
+    (!plan && (isPending || (!planError && !error)));
+  const retry = () => {
+    if (metadata.error || !metadata.data) void metadata.refetch();
+    else if (query.error || query.isLoading) void query.refetch();
+    else if (!isPending) optimize(variables?.budget ?? defaults.budget, !id);
   };
   const dataset = metadata.data?.dataset;
   return (
     <div className="min-w-0">
-      {plan && <PrintPlan plan={plan} asOf={metadata.data?.dataset.as_of} />}
+      {plan && metadata.data && <PrintPlan plan={plan} meta={metadata.data} />}
       <PageHeader
         eyebrow="Plan / your decision desk"
         title="Command Center"
@@ -61,44 +89,47 @@ export default function CommandCenter() {
         )}
       </div>
       {!metadata.data ? (
-        <Skeleton className="mb-6 h-[224px] sm:h-[180px]" />
+        !metadata.error && <Skeleton className="mb-6 h-[224px] sm:h-[180px]" />
       ) : (
         <BudgetControl
-          budget={budget ?? metadata.data.default_budget}
-          pending={loading}
+          key={id}
+          budget={plan?.request.budget ?? defaults.budget}
+          pending={isPending}
           onOptimize={optimize}
+          serverError={budgetError}
+          serverIssue={planError}
         />
       )}
-      {error ? (
+      {isPending && plan && (
+        <LoadingState label="new budget estimate" height={0} retry={retry}>
+          <p className="mb-4 text-sm text-subtle">
+            Showing the selected plan while the new budget is evaluated.
+          </p>
+        </LoadingState>
+      )}
+      {error && (
         <ErrorCard
           error={error}
           title="Unable to load your decision desk"
-          retry={() => {
-            if (metadata.error) void metadata.refetch();
-            else if (metadata.data)
-              optimize(budget ?? metadata.data.default_budget);
-          }}
+          retry={retry}
         />
-      ) : (
+      )}
+      {(!error || plan) && (
         <>
-          <PlanKpis plan={plan} loading={loading} />
+          {(plan || loading) && <PlanKpis plan={plan} loading={loading} />}
           <DestinationMap />
           {loading ? (
-            <div
-              role="status"
-              aria-label="Building buy plan"
-              className="space-y-6"
-            >
+            <LoadingState label="buy plan" retry={retry}>
               <div className="grid gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
                 <Skeleton className="h-[470px]" />
                 <Skeleton className="h-[470px]" />
               </div>
               <Skeleton className="h-80" />
-              <span className="sr-only">Building your buy plan…</span>
-            </div>
+            </LoadingState>
           ) : (
             plan && (
-              <>
+              <div className="space-y-5">
+                <PlanDownloads plan={plan} meta={metadata.data} />
                 {plan.lines.length ? (
                   <>
                     <div className="mb-6 grid min-w-0 gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
@@ -144,7 +175,11 @@ export default function CommandCenter() {
                         </CardContent>
                       </Card>
                     </div>
-                    <BuyPlanTable key={plan.plan_id} plan={plan} />
+                    <BuyPlanTable
+                      key={plan.plan_id}
+                      plan={plan}
+                      meta={metadata.data}
+                    />
                   </>
                 ) : (
                   <EmptyState
@@ -152,7 +187,7 @@ export default function CommandCenter() {
                     description="Try another budget or review your planning constraints."
                   />
                 )}
-              </>
+              </div>
             )
           )}
         </>

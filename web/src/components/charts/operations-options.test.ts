@@ -60,7 +60,9 @@ describe('operations chart options', () => {
         .map((row) => row.realized_profit),
     );
     expect(
-      series.find((entry) => entry.name === 'Oracle')?.data?.[1],
+      series.find(
+        (entry) => entry.name === 'Oracle (hindsight, not deployable)',
+      )?.data?.[1],
     ).toBeNull();
   });
   it('compares unsold cost in rupees with lost sales in units for every seasonal result', () => {

@@ -1,11 +1,11 @@
-﻿import { render, screen, waitFor } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClient } from '@tanstack/react-query';
 import { http, HttpResponse } from 'msw';
 import { describe, expect, it, vi } from 'vitest';
 import { api } from '@/api/client';
 import type { PlanResponse } from '@/api/types';
-import { ThemeProvider } from '@/app/theme-provider';
+import { renderWorkspace } from '@/test/render-workspace';
 import { mockPlan, products } from '@/mocks/fixtures';
 import { mockPricing, mockTiming } from '@/mocks/analysis-fixtures';
 import { plans } from '@/mocks/optimizer-fixtures';
@@ -28,13 +28,7 @@ function openPricing(
     plans.set(plan.plan_id, plan);
     cache.setQueryData(['plan', plan.plan_id], plan, { updatedAt: index + 1 });
   });
-  return render(
-    <QueryClientProvider client={cache}>
-      <ThemeProvider>
-        <Pricing />
-      </ThemeProvider>
-    </QueryClientProvider>,
-  );
+  return renderWorkspace('/app/pricing', Pricing, cache);
 }
 
 describe('Pricing & Timing', () => {

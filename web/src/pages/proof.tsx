@@ -1,15 +1,17 @@
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useMeta } from '@/api/hooks';
-import { usePlanningStore } from '@/api/planning-store';
+import { usePlanningStore, useSelectedPlan } from '@/api/planning-store';
 import { useJob } from '@/api/optimizer-hooks';
+import { useJobSession } from '@/api/job-session';
+import { formatINR } from '@/lib/format';
+import { temporaryStorage } from '@/lib/provenance';
 import {
   operationsKeys,
   useBacktest,
   useCreateBacktest,
   useLatestBacktest,
 } from '@/api/operations-hooks';
-import type { JobAccepted } from '@/api/types';
 import { PageHeader } from '@/components/layout/page-header';
 import { JobProgress } from '@/components/optimizer/job-progress';
 import { ProofResults } from '@/components/proof/results';
@@ -25,7 +27,9 @@ export default function Proof() {
   const create = useCreateBacktest();
   const metadata = useMeta();
   const budget = usePlanningStore((state) => state.budget);
-  const [accepted, setAccepted] = useState<JobAccepted>();
+  const selected = useSelectedPlan();
+  const selectedBudget = selected.query.data?.request.budget;
+  const { accepted, remember } = useJobSession('backtest');
   const tracker = useJob(accepted);
   const report = useBacktest(
     tracker.data?.status === 'succeeded'
@@ -35,10 +39,15 @@ export default function Proof() {
   useEffect(() => {
     if (report.data) cache.setQueryData(operationsKeys.latest, report.data);
   }, [report.data, cache]);
-  const run = () =>
+  const run = () => {
+    if (create.isPending || tracker.isRunning) return;
     create.mutate(
       {
-        budget: budget ?? metadata.data?.default_budget ?? 50_000_000,
+        budget:
+          selectedBudget ??
+          budget ??
+          metadata.data?.default_budget ??
+          50_000_000,
         seed: 42,
         risk_aversion: 0.5,
         strategies: [
@@ -49,8 +58,9 @@ export default function Proof() {
           'oracle',
         ],
       },
-      { onSuccess: setAccepted },
+      { onSuccess: (job) => remember(job) },
     );
+  };
   const data = report.data ?? latest.data;
   const decisionLead = data?.request.decision_lead_weeks;
   return (
@@ -68,6 +78,36 @@ export default function Proof() {
           </Button>
         }
       />
+      {data && <p className="text-sm text-subtle">{temporaryStorage}</p>}
+      {data &&
+        selectedBudget !== undefined &&
+        data.request.budget !== selectedBudget && (
+          <Card className="flex flex-wrap items-center gap-3 border-info/30 bg-info-tint p-3">
+            <p role="status" className="min-w-0 text-sm text-ink">
+              Results are for a backtest with a {formatINR(data.request.budget)}{' '}
+              budget. Recompute for the selected plan’s{' '}
+              {formatINR(selectedBudget)} budget.
+            </p>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={create.isPending || tracker.isRunning}
+              onClick={run}
+            >
+              Recompute backtest
+            </Button>
+          </Card>
+        )}
+      {create.isPending && (
+        <QueryState
+          label="backtest submission"
+          error={null}
+          retry={() => {
+            if (!create.isPending) run();
+          }}
+          height={72}
+        />
+      )}
       {create.error && (
         <ErrorCard
           error={create.error}
@@ -81,6 +121,22 @@ export default function Proof() {
           accepted={accepted}
           tracker={tracker}
           title="Backtest progress"
+          restart={run}
+        />
+      )}
+      {tracker.error && (
+        <ErrorCard
+          error={tracker.error}
+          retry={tracker.retryWatching}
+          retryLabel="Retry job status"
+        />
+      )}
+      {tracker.data?.status === 'succeeded' && report.isLoading && (
+        <QueryState
+          label="backtest report"
+          error={null}
+          retry={() => void report.refetch()}
+          height={72}
         />
       )}
       {accepted && tracker.progress?.status === 'failed' && (

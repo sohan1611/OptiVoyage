@@ -1,5 +1,6 @@
-export const MIN_BUDGET = 5_000_000;
-export const MAX_BUDGET = 250_000_000;
+import { MIN_BUDGET, MAX_BUDGET } from '@/lib/planning-preferences';
+
+export { MIN_BUDGET, MAX_BUDGET };
 
 /** Maps a 0–1000 slider position to rounded INR on a logarithmic budget scale. */
 export function sliderToBudget(position: number): number {

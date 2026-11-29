@@ -22,6 +22,7 @@ import { demandColors } from '@/components/charts/theme';
 import { DemandSelector } from '@/components/demand/selector';
 import { DriversPanel } from '@/components/demand/drivers-panel';
 import { QueryState } from '@/components/demand/query-state';
+import { GlossaryLabel } from '@/components/ui/glossary';
 import { PageHeader } from '@/components/layout/page-header';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -153,7 +154,7 @@ export default function DemandExplorer() {
               <p className="sr-only">
                 {formatNumber(heatmap.data.destinations.length)} destinations
                 across {formatNumber(heatmap.data.weeks.length)} weeks. Total
-                P50 demand{' '}
+                <GlossaryLabel label="P50 demand" />{' '}
                 {formatNumber(
                   heatmap.data.cells.reduce((sum, c) => sum + c.p50, 0),
                 )}{' '}

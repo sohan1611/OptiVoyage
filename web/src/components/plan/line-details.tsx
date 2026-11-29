@@ -1,4 +1,5 @@
-﻿import { format, parseISO } from 'date-fns';
+import { format, parseISO } from 'date-fns';
+import { GlossaryLabel } from '@/components/ui/glossary';
 import type { PlanLine } from '@/api/types';
 import { Badge } from '@/components/ui/badge';
 import {
@@ -84,7 +85,9 @@ export function LineDetails({
                   key={label}
                   className="grid grid-cols-2 gap-3 border-b pb-3 text-sm"
                 >
-                  <dt className="text-subtle">{label}</dt>
+                  <dt className="text-subtle">
+                    <GlossaryLabel label={label} />
+                  </dt>
                   <dd className="min-w-0 text-right break-words tabular-nums">
                     {value}
                   </dd>

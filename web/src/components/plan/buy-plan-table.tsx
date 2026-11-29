@@ -9,9 +9,10 @@ import {
   type ColumnDef,
 } from '@tanstack/react-table';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import type { PlanLine, PlanResponse } from '@/api/types';
+import type { MetaResponse, PlanLine, PlanResponse } from '@/api/types';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { GlossaryDefinition } from '@/components/ui/glossary';
 import { Card, CardHeader, CardTitle } from '@/components/ui/card';
 import { formatINR, formatNumber, formatPct } from '@/lib/format';
 import { downloadPlanCsv } from './csv';
@@ -87,7 +88,15 @@ const columns: ColumnDef<typeof features, PlanLine>[] = [
     cell: ({ row }) => format(parseISO(row.original.buy_by), 'dd MMM yyyy'),
   },
 ];
-export function BuyPlanTable({ plan }: { plan: PlanResponse }) {
+export function BuyPlanTable({
+  plan,
+  meta,
+  exportAllowed = true,
+}: {
+  plan: PlanResponse;
+  meta?: MetaResponse;
+  exportAllowed?: boolean;
+}) {
   const [selected, setSelected] = useState<PlanLine | null>(null);
   const scroll = useRef<HTMLDivElement>(null);
   const table = useTable({
@@ -133,7 +142,8 @@ export function BuyPlanTable({ plan }: { plan: PlanResponse }) {
           <Button
             variant="outline"
             size="sm"
-            onClick={() => downloadPlanCsv(plan.lines, plan.plan_id)}
+            disabled={!exportAllowed}
+            onClick={() => downloadPlanCsv(plan.lines, plan.plan_id, meta)}
           >
             Export CSV
           </Button>
@@ -181,6 +191,9 @@ export function BuyPlanTable({ plan }: { plan: PlanResponse }) {
                               : '↕'}
                         </span>
                       </button>
+                      {header.column.id === 'sell_through_probability' && (
+                        <GlossaryDefinition label="Sell-through probability" />
+                      )}
                     </th>
                   ))}
                 </tr>

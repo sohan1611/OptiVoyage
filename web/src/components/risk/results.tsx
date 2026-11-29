@@ -1,3 +1,4 @@
+import { GlossaryLabel } from '@/components/ui/glossary';
 import { EmptyState } from '@/components/ui/empty-state';
 import { useTheme } from '@/app/theme-context';
 import type { PlanResponse, RiskReport } from '@/api/types';
@@ -42,7 +43,9 @@ export function RiskResults({
       <dl className="grid gap-3 sm:grid-cols-2 2xl:grid-cols-4">
         {kpis.map(([label, value]) => (
           <Card key={label} className="p-4" role="region" aria-label={label}>
-            <dt className="text-xs text-subtle">{label}</dt>
+            <dt className="text-xs text-subtle">
+              <GlossaryLabel label={label} />
+            </dt>
             <dd className="mt-2 font-display text-xl font-semibold tabular-nums">
               {value}
             </dd>
@@ -145,7 +148,7 @@ export function RiskResults({
                     'CVaR contribution',
                   ].map((label) => (
                     <TableHead key={label} scope="col">
-                      {label}
+                      <GlossaryLabel label={label} />
                     </TableHead>
                   ))}
                 </TableRow>

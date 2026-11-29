@@ -1,16 +1,15 @@
 import {
   act,
   fireEvent,
-  render,
   screen,
   waitFor,
   within,
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClient } from '@tanstack/react-query';
 import { http, HttpResponse } from 'msw';
 import { describe, expect, it, vi } from 'vitest';
-import { ThemeProvider } from '@/app/theme-provider';
+import { renderWorkspace } from '@/test/render-workspace';
 import { usePlanningStore } from '@/api/planning-store';
 import type { PlanRequest } from '@/api/types';
 import { mockPlan } from '@/mocks/fixtures';
@@ -28,12 +27,11 @@ function openStudio() {
   const cache = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
-  return render(
-    <QueryClientProvider client={cache}>
-      <ThemeProvider>
-        <Optimizer />
-      </ThemeProvider>
-    </QueryClientProvider>,
+  return renderWorkspace(
+    '/app/optimizer',
+    Optimizer,
+    cache,
+    window.location.search,
   );
 }
 async function ready() {
@@ -44,7 +42,9 @@ describe('Optimizer Studio', () => {
     openStudio();
     await ready();
     const print = screen.getByTestId('print-plan');
-    expect(print).toHaveTextContent('As of 20 Nov 2026');
+    expect(print).toHaveTextContent(
+      'Simulated data · small · as of 20 Nov 2026',
+    );
     expect(print).toHaveTextContent('Expected profit');
     expect(print.querySelectorAll('tbody tr').length).toBeGreaterThan(0);
     expect(print).toHaveAttribute('aria-hidden', 'true');
@@ -276,6 +276,50 @@ describe('Optimizer Studio', () => {
       screen.getByRole('region', { name: 'Spend / budget' }),
     ).toHaveTextContent(formatINR(25_000_000));
   });
+  it('keeps the last plan on rejected inputs and blocks both submissions while budget is invalid', async () => {
+    openStudio();
+    const table = await ready();
+    const input = screen.getByRole('spinbutton', {
+      name: 'Maximum budget (₹)',
+    });
+    fireEvent.change(input, { target: { value: '0' } });
+    expect(input).toHaveAttribute('aria-invalid', 'true');
+    expect(
+      screen.getByRole('button', { name: 'Run exact optimization' }),
+    ).toBeDisabled();
+    expect(
+      screen.getByRole('button', { name: 'Compute frontier' }),
+    ).toBeDisabled();
+    expect(screen.getByRole('table', { name: 'Buy plan' })).toBe(table);
+
+    server.use(
+      http.post('*/api/v1/plans', () =>
+        HttpResponse.json(
+          {
+            type: 'about:blank',
+            title: 'Unprocessable Entity',
+            status: 422,
+            detail: 'Request validation failed.',
+            errors: [
+              {
+                loc: ['body', 'budget'],
+                msg: 'The requested budget is unavailable.',
+              },
+            ],
+          },
+          { status: 422 },
+        ),
+      ),
+    );
+    fireEvent.change(input, { target: { value: '30000000' } });
+    await screen.findByText('The requested budget is unavailable.');
+    expect(input).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByRole('table', { name: 'Buy plan' })).toBe(table);
+    expect(
+      screen.getByRole('button', { name: 'Compute frontier' }),
+    ).toBeDisabled();
+  });
+
   it('shows problem details with retry and renders an honest empty plan', async () => {
     const user = userEvent.setup();
     server.use(

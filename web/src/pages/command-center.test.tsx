@@ -6,15 +6,20 @@ import {
   within,
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClient } from '@tanstack/react-query';
 import { http, HttpResponse } from 'msw';
 import { describe, expect, it, vi } from 'vitest';
-import { ThemeProvider } from '@/app/theme-provider';
+import { renderWorkspace } from '@/test/render-workspace';
 import { usePlanningStore } from '@/api/planning-store';
 import type { PlanRequest, PlanResponse } from '@/api/types';
-import { mockPlan } from '@/mocks/fixtures';
+import { meta, mockPlan } from '@/mocks/fixtures';
 import { problem } from '@/mocks/handlers';
 import { server } from '@/mocks/node';
+import { plans } from '@/mocks/optimizer-fixtures';
+import {
+  builtInPreferences,
+  savePlanningPreferences,
+} from '@/lib/planning-preferences';
 import { formatINR, formatPct } from '@/lib/format';
 import { BuyPlanTable } from '@/components/plan/buy-plan-table';
 import { buildPlanCsv } from '@/components/plan/csv';
@@ -26,17 +31,11 @@ vi.mock('@/components/charts/EChart', () => ({
     <div role="img" aria-label={ariaLabel} />
   ),
 }));
-function openDesk() {
+function openDesk(search = '') {
   const cache = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
-  return render(
-    <QueryClientProvider client={cache}>
-      <ThemeProvider>
-        <CommandCenter />
-      </ThemeProvider>
-    </QueryClientProvider>,
-  );
+  return renderWorkspace('/app/command-center', CommandCenter, cache, search);
 }
 async function ready() {
   return screen.findByRole('table', { name: 'Buy plan' });
@@ -49,11 +48,88 @@ function dataRows(table: HTMLElement) {
 const initial = mockPlan({ budget: 50_000_000 });
 
 describe('Command Center', () => {
+  it('loads the URL-selected plan without recreating it and applies preferences only to a new request', async () => {
+    const original = mockPlan({ budget: 40_000_000 });
+    plans.set(original.plan_id, original);
+    savePlanningPreferences({
+      ...builtInPreferences,
+      budget: 25_000_000,
+      risk_profile: 'Risk-averse',
+      max_destination_share: 0.4,
+    });
+    const create = vi.fn();
+    server.use(
+      http.post('*/api/v1/plans', async ({ request }) => {
+        const body = (await request.json()) as PlanRequest;
+        create(body);
+        const newPlan = mockPlan(body);
+        plans.set(newPlan.plan_id, newPlan);
+        return HttpResponse.json(newPlan, { status: 201 });
+      }),
+    );
+    const existing = openDesk('?plan=' + original.plan_id);
+    await ready();
+    expect(
+      screen.getByRole('textbox', { name: 'Maximum buy budget' }),
+    ).toHaveValue('₹4,00,00,000.00');
+    expect(create).not.toHaveBeenCalled();
+    expect(
+      screen.getByRole('button', {
+        name: 'Download draft purchase manifest (CSV)',
+      }),
+    ).toBeEnabled();
+    existing.unmount();
+    openDesk();
+    await ready();
+    expect(create).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        budget: 25_000_000,
+        risk_aversion: 1,
+        max_destination_share: 0.4,
+      }),
+    );
+  });
+
+  it('maps a 422 problem to the budget and keeps the selected plan available', async () => {
+    openDesk();
+    const table = await ready();
+    server.use(
+      http.post('*/api/v1/plans', () =>
+        HttpResponse.json(
+          {
+            type: 'about:blank',
+            title: 'Unprocessable Entity',
+            status: 422,
+            detail: 'Request validation failed.',
+            errors: [
+              {
+                loc: ['body', 'budget'],
+                msg: 'The budget exceeds the available limit.',
+              },
+            ],
+          },
+          { status: 422 },
+        ),
+      ),
+    );
+    const input = screen.getByRole('textbox', { name: 'Maximum buy budget' });
+    fireEvent.change(input, { target: { value: '3 Cr' } });
+    await userEvent.click(screen.getByRole('button', { name: 'Optimize' }));
+    await screen.findByText('The budget exceeds the available limit.');
+    expect(input).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByRole('button', { name: 'Optimize' })).toBeDisabled();
+    expect(screen.getByRole('table', { name: 'Buy plan' })).toBe(table);
+    expect(usePlanningStore.getState().budget).toBe(50_000_000);
+    fireEvent.change(input, { target: { value: '2 Cr' } });
+    expect(screen.getByRole('button', { name: 'Optimize' })).toBeEnabled();
+  });
   it('includes a print-only header and full plan table', async () => {
     openDesk();
     await ready();
     const print = screen.getByTestId('print-plan');
-    expect(print).toHaveTextContent('As of 20 Nov 2026');
+    expect(print).toHaveTextContent(
+      'Simulated data · small · as of 20 Nov 2026',
+    );
     expect(print).toHaveTextContent('Expected profit');
     expect(print.querySelectorAll('tbody tr').length).toBeGreaterThan(0);
     expect(print).toHaveAttribute('aria-hidden', 'true');
@@ -64,7 +140,9 @@ describe('Command Center', () => {
       http.post('*/api/v1/plans', async ({ request }) => {
         const body = (await request.json()) as PlanRequest;
         requests.push(body);
-        return HttpResponse.json(mockPlan(body), { status: 201 });
+        const plan = mockPlan(body);
+        plans.set(plan.plan_id, plan);
+        return HttpResponse.json(plan, { status: 201 });
       }),
     );
     openDesk();
@@ -108,7 +186,9 @@ describe('Command Center', () => {
       http.post('*/api/v1/plans', async ({ request }) => {
         const body = (await request.json()) as PlanRequest;
         requests.push(body);
-        return HttpResponse.json(mockPlan(body), { status: 201 });
+        const plan = mockPlan(body);
+        plans.set(plan.plan_id, plan);
+        return HttpResponse.json(plan, { status: 201 });
       }),
     );
     openDesk();
@@ -184,15 +264,15 @@ describe('Command Center', () => {
     openDesk();
     await ready();
     await userEvent.click(screen.getByRole('button', { name: 'Export CSV' }));
-    expect(download).toHaveBeenCalledWith(initial.lines, initial.plan_id);
-    const result = buildPlanCsv(download.mock.calls[0]![0]);
+    expect(download).toHaveBeenCalledWith(initial.lines, initial.plan_id, meta);
+    const result = buildPlanCsv(download.mock.calls[0]![0], meta);
     expect(result.charCodeAt(0)).toBe(0xfeff);
     const rows = result.slice(1).split('\r\n');
-    expect(rows[0]).toContain(
+    expect(rows[1]).toContain(
       '"Destination","Product","Kind","Travel week","Quantity","Unit cost","Sell price","Spend","Expected profit"',
     );
-    expect(rows).toHaveLength(initial.lines.length + 1);
-    expect(rows[1]).toContain(
+    expect(rows).toHaveLength(initial.lines.length + 2);
+    expect(rows[2]).toContain(
       `,${initial.lines[0]!.unit_cost},${initial.lines[0]!.selling_price},${initial.lines[0]!.spend},`,
     );
     expect(result).not.toContain('₹');
@@ -204,7 +284,7 @@ describe('Command Center', () => {
     const input = screen.getByRole('textbox', { name: 'Maximum buy budget' });
     await user.clear(input);
     await user.type(input, '49 L');
-    await user.click(screen.getByRole('button', { name: 'Optimize' }));
+    expect(screen.getByRole('button', { name: 'Optimize' })).toBeDisabled();
     expect(screen.getByRole('alert')).toHaveTextContent(
       'between ₹50 L and ₹25 Cr',
     );
@@ -227,7 +307,7 @@ describe('Command Center', () => {
     );
     openDesk();
     expect(
-      await screen.findByRole('status', { name: 'Building buy plan' }),
+      await screen.findByRole('status', { name: 'Loading buy plan' }),
     ).toBeInTheDocument();
     expect(
       screen.getByRole('region', { name: 'Budget used' }),
@@ -313,7 +393,7 @@ describe('Command Center', () => {
         Number(dataRows(table)[0]?.getAttribute('aria-rowindex')),
       ).toBeGreaterThan(100),
     );
-    expect(buildPlanCsv(large.lines).split('\r\n')).toHaveLength(241);
+    expect(buildPlanCsv(large.lines).split('\r\n')).toHaveLength(242);
     height.mockRestore();
     width.mockRestore();
   });

@@ -1,4 +1,4 @@
-import { useCallback, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useSyncExternalStore } from 'react';
 import {
   notifyManager,
   useMutation,
@@ -6,9 +6,10 @@ import {
   useQueryClient,
 } from '@tanstack/react-query';
 import { api } from './client';
-import { useMeta } from './hooks';
+import { queryKeys, useMeta } from './hooks';
+import { newPlanDefaults } from '@/lib/planning-preferences';
 import { useFastPlan } from './optimizer-hooks';
-import { usePlanningStore } from './planning-store';
+import { usePlanningStore, useSelectedPlan } from './planning-store';
 import type { PlanResponse, RiskRequest } from './types';
 
 export const analysisKeys = {
@@ -48,18 +49,31 @@ export function useAnalysisPlans(enabled = true) {
     const plan = client.getQueryData<PlanResponse>(key);
     if (plan && !unique.has(plan.plan_id)) unique.set(plan.plan_id, plan);
   }
+  const { id, query, select } = useSelectedPlan();
   const plans = [...unique.values()];
   const metadata = useMeta();
   const budget = usePlanningStore((state) => state.budget);
   const fast = useFastPlan(
-    { budget: budget ?? metadata.data?.default_budget ?? 50_000_000 },
-    enabled && plans.length === 0 && Boolean(metadata.data),
+    newPlanDefaults(metadata.data?.default_budget ?? 50_000_000, budget),
+    enabled && !id && plans.length === 0 && Boolean(metadata.data),
   );
+  const plan = id ? (query.data ?? unique.get(id)) : plans[0];
+  useEffect(() => {
+    if (!enabled || id || !plan) return;
+    const key = queryKeys.plan(plan.plan_id);
+    if (!client.getQueryData(key)) client.setQueryData(key, plan);
+    select(plan.plan_id, true);
+  }, [enabled, id, plan, select, client]);
+
   return {
+    id,
+    plan,
     plans,
-    error: plans.length ? null : (metadata.error ?? fast.error),
+    select,
+    error: id ? query.error : plan ? null : (metadata.error ?? fast.error),
     retry: () => {
-      if (metadata.data) void fast.refetch();
+      if (id) void query.refetch();
+      else if (metadata.data) void fast.refetch();
       else void metadata.refetch();
     },
   };

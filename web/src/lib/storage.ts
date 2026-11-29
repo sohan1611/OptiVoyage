@@ -6,10 +6,11 @@ export function readPreference(key: string): string | null {
     return null;
   }
 }
-export function writePreference(key: string, value: string): void {
+export function writePreference(key: string, value: string): boolean {
   try {
     window.localStorage.setItem(key, value);
+    return true;
   } catch {
-    /* Preferences are best effort when the browser denies storage. */
+    return false;
   }
 }

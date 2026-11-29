@@ -6,6 +6,7 @@ import {
   lazyRouteComponent,
   Outlet,
   redirect,
+  retainSearchParams,
   type RouterHistory,
 } from '@tanstack/react-router';
 const rootRoute = createRootRoute({
@@ -20,13 +21,20 @@ const landingRoute = createRoute({
 const appRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/app',
+  validateSearch: (search: Record<string, unknown>): { plan?: string } => ({
+    plan:
+      typeof search.plan === 'string' && search.plan.trim()
+        ? search.plan
+        : undefined,
+  }),
+  search: { middlewares: [retainSearchParams(['plan'])] },
   component: lazyRouteComponent(() => import('@/components/layout/app-shell')),
 });
 const appIndex = createRoute({
   getParentRoute: () => appRoute,
   path: '/',
-  beforeLoad: () =>
-    redirect({ to: '/app/command-center', replace: true, throw: true }),
+  beforeLoad: ({ search }) =>
+    redirect({ to: '/app/command-center', search, replace: true, throw: true }),
 });
 const commandCenterRoute = createRoute({
   getParentRoute: () => appRoute,

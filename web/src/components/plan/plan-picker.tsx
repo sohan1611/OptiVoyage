@@ -1,4 +1,5 @@
-﻿import { formatINR } from '@/lib/format';
+import { temporaryStorage } from '@/lib/provenance';
+import { formatINR } from '@/lib/format';
 import type { PlanResponse } from '@/api/types';
 
 export function PlanPicker({
@@ -11,25 +12,35 @@ export function PlanPicker({
   onChange: (id: string) => void;
 }) {
   return (
-    <label className="grid min-w-0 gap-2 text-sm font-medium">
-      Plan
-      <select
-        className="h-10 min-w-0 rounded-md border bg-card px-3 text-sm focus-visible:outline-2 focus-visible:outline-ring"
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-        disabled={!plans.length}
-      >
-        {!plans.length && (
-          <option value="">Preparing current-budget plan…</option>
-        )}
-        {plans.map((plan, index) => (
-          <option key={plan.plan_id} value={plan.plan_id}>
-            {index === 0 ? 'Latest · ' : ''}
-            {plan.request.mode === 'exact' ? 'Exact' : 'Fast'} ·{' '}
-            {formatINR(plan.metrics.budget)} · {plan.plan_id}
-          </option>
-        ))}
-      </select>
-    </label>
+    <div className="space-y-2">
+      <label className="grid min-w-0 gap-2 text-sm font-medium">
+        Plan
+        <select
+          className="h-10 min-w-0 rounded-md border bg-card px-3 text-sm focus-visible:outline-2 focus-visible:outline-ring"
+          value={value}
+          onChange={(event) => onChange(event.target.value)}
+          disabled={!plans.length}
+        >
+          {!plans.length && (
+            <option value={value}>No plans available yet</option>
+          )}
+          {plans.length > 0 &&
+            value &&
+            !plans.some((plan) => plan.plan_id === value) && (
+              <option value={value}>Selected plan · {value}</option>
+            )}
+          {plans.map((plan, index) => (
+            <option key={plan.plan_id} value={plan.plan_id}>
+              {index === 0 ? 'Latest · ' : ''}
+              {plan.request.mode === 'exact' ? 'Exact' : 'Fast'} ·{' '}
+              {formatINR(plan.metrics.budget)} · {plan.plan_id}
+            </option>
+          ))}
+        </select>
+      </label>
+      {plans.length > 0 && (
+        <p className="text-xs text-subtle">{temporaryStorage}</p>
+      )}
+    </div>
   );
 }

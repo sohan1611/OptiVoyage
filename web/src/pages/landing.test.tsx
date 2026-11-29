@@ -1,4 +1,4 @@
-﻿import { act, render, screen, within } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { RouterProvider, createMemoryHistory } from '@tanstack/react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -182,7 +182,7 @@ describe('landing page', () => {
       'Live ops',
     ]);
     expect(
-      screen.getByText('daily re-forecast from actual pickup'),
+      screen.getByText('re-forecast from simulated pickup'),
     ).toBeInTheDocument();
     expect(screen.getByText('₹1.35 L')).toBeInTheDocument();
     expect(screen.getByText('6%')).toBeInTheDocument();

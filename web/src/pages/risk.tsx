@@ -1,5 +1,4 @@
 import { EmptyState } from '@/components/ui/empty-state';
-import { useState } from 'react';
 import { useAnalysisPlans } from '@/api/analysis-hooks';
 import { PageHeader } from '@/components/layout/page-header';
 import { AnalysisState } from '@/components/plan/analysis-state';
@@ -9,9 +8,7 @@ import { Card } from '@/components/ui/card';
 
 export default function Risk() {
   const source = useAnalysisPlans();
-  const [selected, setSelected] = useState('');
-  const plan =
-    source.plans.find((plan) => plan.plan_id === selected) ?? source.plans[0];
+  const plan = source.plan;
   return (
     <div className="min-w-0 space-y-5">
       <PageHeader
@@ -23,13 +20,13 @@ export default function Risk() {
         <PlanPicker
           plans={source.plans}
           value={plan?.plan_id ?? ''}
-          onChange={setSelected}
+          onChange={source.select}
         />
       </Card>
       {!plan ? (
         <AnalysisState label="plan" error={source.error} retry={source.retry} />
       ) : plan.lines.length ? (
-        <RiskSimulation key={plan.plan_id} plan={plan} />
+        <RiskSimulation plan={plan} />
       ) : (
         <EmptyState
           title="No inventory to simulate"

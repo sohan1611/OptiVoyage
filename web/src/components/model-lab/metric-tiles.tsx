@@ -1,4 +1,5 @@
-﻿import type { ModelMetrics } from '@/api/types';
+import { GlossaryLabel } from '@/components/ui/glossary';
+import type { ModelMetrics } from '@/api/types';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { formatNumber, formatPct } from '@/lib/format';
@@ -15,7 +16,9 @@ export function MetricTiles({ metrics }: { metrics: ModelMetrics }) {
     <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
       <Card className="min-h-56">
         <CardHeader>
-          <CardTitle className="text-sm text-subtle">Forecast WAPE</CardTitle>
+          <CardTitle className="text-sm text-subtle">
+            <GlossaryLabel label="Forecast WAPE" />
+          </CardTitle>
         </CardHeader>
         <CardContent>
           <p className="text-3xl font-semibold tabular-nums">
@@ -33,7 +36,7 @@ export function MetricTiles({ metrics }: { metrics: ModelMetrics }) {
       <Card className="min-h-56">
         <CardHeader>
           <CardTitle className="text-sm text-subtle">
-            P10–P90 coverage
+            <GlossaryLabel label="P10–P90 coverage" />
           </CardTitle>
         </CardHeader>
         <CardContent>

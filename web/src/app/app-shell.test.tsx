@@ -1,9 +1,11 @@
-import { render, screen, within, waitFor } from '@testing-library/react';
+import { act, render, screen, within, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { RouterProvider, createMemoryHistory } from '@tanstack/react-router';
 import { beforeEach, describe, it, expect, vi } from 'vitest';
 import { createAppRouter } from './router';
 import { Providers } from './providers';
+import { mockPlan } from '@/mocks/fixtures';
+import { plans } from '@/mocks/optimizer-fixtures';
 import { allNavItems } from '@/components/layout/navigation';
 vi.mock('@/components/charts/EChart', () => ({
   EChart: ({ ariaLabel }: { ariaLabel: string }) => (
@@ -49,9 +51,10 @@ describe('console shell', () => {
         item.slug === 'settings'
           ? screen.getByRole('complementary', { name: 'Desktop sidebar' })
           : nav;
+      const link = within(container).getByRole('link', { name: item.title });
       expect(
-        within(container).getByRole('link', { name: item.title }),
-      ).toHaveAttribute('href', '/app/' + item.slug);
+        new URL(link.getAttribute('href')!, window.location.href).pathname,
+      ).toBe('/app/' + item.slug);
     }
   });
   it.each(['light', 'dark'])(
@@ -82,6 +85,69 @@ describe('console shell', () => {
       }
     },
   );
+  it('preserves deep-linked plan selection across navigation and browser history', async () => {
+    const old = mockPlan({ budget: 25_000_000 });
+    const next = mockPlan({ budget: 50_000_000 });
+    plans.set(old.plan_id, old);
+    plans.set(next.plan_id, next);
+    const { router } = await openRoute(
+      '/app/command-center?plan=' + old.plan_id,
+    );
+    await screen.findByRole('table', { name: 'Buy plan' });
+    expect(
+      screen.getByRole('textbox', { name: 'Maximum buy budget' }),
+    ).toHaveValue('₹2,50,00,000.00');
+
+    await act(async () =>
+      router.navigate({
+        to: '/app/command-center',
+        search: { plan: next.plan_id },
+      }),
+    );
+    await waitFor(() =>
+      expect(
+        screen.getByRole('textbox', { name: 'Maximum buy budget' }),
+      ).toHaveValue('₹5,00,00,000.00'),
+    );
+    await userEvent.click(
+      screen.getByRole('link', { name: 'Pricing & Timing' }),
+    );
+    expect(await screen.findByRole('combobox', { name: 'Plan' })).toHaveValue(
+      next.plan_id,
+    );
+    expect(router.state.location.search.plan).toBe(next.plan_id);
+
+    act(() => router.history.back());
+    await screen.findByRole('table', { name: 'Buy plan' });
+    act(() => router.history.back());
+    await waitFor(() =>
+      expect(
+        screen.getByRole('textbox', { name: 'Maximum buy budget' }),
+      ).toHaveValue('₹2,50,00,000.00'),
+    );
+    act(() => router.history.forward());
+    await waitFor(() =>
+      expect(
+        screen.getByRole('textbox', { name: 'Maximum buy budget' }),
+      ).toHaveValue('₹5,00,00,000.00'),
+    );
+  });
+
+  it('opens dataset provenance from the shell', async () => {
+    await openRoute('/app/settings');
+    await userEvent.click(
+      await screen.findByRole('button', {
+        name: 'Simulated data · small · as of 20 Nov 2026',
+      }),
+    );
+    const panel = screen.getByRole('dialog', { name: 'Dataset provenance' });
+    expect(panel).toHaveTextContent('Synthetic market twin');
+    expect(panel).toHaveTextContent('Engine version');
+    expect(panel).toHaveTextContent('Open offers');
+    await userEvent.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
   it('redirects the app index', async () => {
     const { router } = await openRoute('/app');
     expect(

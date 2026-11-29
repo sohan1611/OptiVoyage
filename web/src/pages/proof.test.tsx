@@ -1,12 +1,12 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClient } from '@tanstack/react-query';
 import { http, HttpResponse } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '@/api/client';
 import type { Job, JobAccepted } from '@/api/types';
 import { usePlanningStore } from '@/api/planning-store';
-import { ThemeProvider } from '@/app/theme-provider';
+import { renderWorkspace } from '@/test/render-workspace';
 import {
   defaultBacktestRequest,
   mockBacktest,
@@ -14,7 +14,10 @@ import {
 import { problem } from '@/mocks/handlers';
 import { server } from '@/mocks/node';
 import { formatINR } from '@/lib/format';
-import { summarizeBacktest } from '@/components/proof/summary';
+import {
+  compareNewsvendor,
+  summarizeBacktest,
+} from '@/components/proof/summary';
 import Proof from './proof';
 
 vi.mock('@/components/charts/EChart', () => ({
@@ -26,14 +29,7 @@ function openProof() {
   const cache = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
-  render(
-    <QueryClientProvider client={cache}>
-      <ThemeProvider>
-        <Proof />
-      </ThemeProvider>
-    </QueryClientProvider>,
-  );
-  return cache;
+  return Object.assign(cache, renderWorkspace('/app/proof', Proof, cache));
 }
 describe('Proof', () => {
   beforeEach(() =>
@@ -43,6 +39,94 @@ describe('Proof', () => {
       ),
     ),
   );
+  it('resumes a submitted job after remount and shows expiry when the job is gone', async () => {
+    const create = vi.spyOn(api, 'createBacktest');
+    const jobStatus = vi.spyOn(api, 'job');
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now());
+    const first = openProof();
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Run backtest' }),
+    );
+    await screen.findByRole('region', { name: 'Backtest progress' });
+    const accepted = (await create.mock.results[0]!.value) as JobAccepted;
+    first.unmount();
+    jobStatus.mockClear();
+    const restored = openProof();
+    await screen.findByRole('region', { name: 'Backtest progress' });
+    await waitFor(() =>
+      expect(jobStatus).toHaveBeenCalledWith(
+        accepted.job_id,
+        expect.any(AbortSignal),
+      ),
+    );
+    expect(create).toHaveBeenCalledOnce();
+    server.use(
+      http.get('*/api/v1/jobs/:job_id', () =>
+        problem(404, 'Job not found', 'Job expired.'),
+      ),
+    );
+    await restored.invalidateQueries({ queryKey: ['job'] });
+    await screen.findByText(
+      'Expired. The job is no longer available on the demo server.',
+    );
+    expect(screen.getByRole('button', { name: 'Run again' })).toBeEnabled();
+  });
+
+  it('reports a signed profit delta and paired worst-5% seasonal profit changes', async () => {
+    const report = mockBacktest(defaultBacktestRequest);
+    const template = report.results[0]!;
+    report.results = [
+      {
+        ...template,
+        season: 'diwali_2024',
+        strategy: 'optivoyage',
+        realized_profit: 90,
+        cvar_95: -20,
+      },
+      {
+        ...template,
+        season: 'diwali_2024',
+        strategy: 'newsvendor_greedy',
+        realized_profit: 120,
+        cvar_95: -15,
+      },
+      {
+        ...template,
+        season: 'christmas_2024',
+        strategy: 'optivoyage',
+        realized_profit: 80,
+        cvar_95: 6,
+      },
+      {
+        ...template,
+        season: 'christmas_2024',
+        strategy: 'newsvendor_greedy',
+        realized_profit: 60,
+        cvar_95: 10,
+      },
+    ];
+    server.use(
+      http.get('*/api/v1/backtests/latest', () => HttpResponse.json(report)),
+    );
+    openProof();
+    const table = await screen.findByRole('table', {
+      name: 'Seasonal newsvendor comparison',
+    });
+    expect(screen.getByText('−₹10.00')).toBeInTheDocument();
+    expect(screen.getByText('1 of 2')).toBeInTheDocument();
+    expect(
+      within(table).getByRole('row', { name: /Diwali 2024/ }),
+    ).toHaveTextContent('+₹5.00');
+    expect(
+      within(table).getByRole('row', { name: /Christmas 2024/ }),
+    ).toHaveTextContent('+₹4.00');
+    report.results.pop();
+    expect(compareNewsvendor(report)).toMatchObject({
+      totalDelta: null,
+      comparedSeasons: 1,
+    });
+  });
+
   it('cancels a backtest while polling and keeps the previous report', async () => {
     const create = vi.spyOn(api, 'createBacktest');
     const report = mockBacktest({
@@ -121,7 +205,7 @@ describe('Proof', () => {
     );
     openProof();
     expect(
-      screen.getByText(
+      await screen.findByText(
         'Simulated market — results until TBO data is connected',
       ),
     ).toBeInTheDocument();
@@ -130,7 +214,9 @@ describe('Proof', () => {
     });
     const row = within(table).getByRole('row', { name: /OptiVoyage/ });
     expect(row).toHaveClass('bg-coral-tint');
-    expect(within(row).getByText('Recommended')).toBeInTheDocument();
+    expect(
+      within(table).getByText('Oracle (hindsight, not deployable)'),
+    ).toBeInTheDocument();
     expect(within(row).getByText('80.0%')).toBeInTheDocument();
     expect(screen.getByLabelText('Seasons used')).toHaveTextContent(
       'Diwali 2024',
@@ -138,7 +224,9 @@ describe('Proof', () => {
     expect(
       screen.getByText(/12 weeks before the first travel Monday/),
     ).toBeInTheDocument();
-    expect(screen.getByText(/point-in-time decisions/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/Decisions use the information available at the time/),
+    ).toBeInTheDocument();
     expect(
       screen.getByRole('img', { name: 'Strategy profit comparison' }),
     ).toBeInTheDocument();
@@ -181,7 +269,7 @@ describe('Proof', () => {
     ).toHaveTextContent('Unavailable');
     expect(
       screen.getByText(
-        /Average profit in the worst 5% of simulated scenarios each season; higher is better\./,
+        /Worst-5% profit averages the lowest simulated profits for each season/,
       ),
     ).toBeInTheDocument();
   });

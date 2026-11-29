@@ -1,5 +1,6 @@
 import { EmptyState } from '@/components/ui/empty-state';
 import { useState } from 'react';
+import { GlossaryLabel } from '@/components/ui/glossary';
 import type { ModelMetrics } from '@/api/types';
 import { EChart } from '@/components/charts/EChart';
 import {
@@ -95,7 +96,7 @@ export function SegmentPanel({
                       scope="col"
                       className="border-b p-2 font-medium"
                     >
-                      {label}
+                      <GlossaryLabel label={label} />
                     </th>
                   ))}
                 </tr>

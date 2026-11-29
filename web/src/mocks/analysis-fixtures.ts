@@ -1,4 +1,4 @@
-﻿import type {
+import type {
   PlanResponse,
   PricingCurve,
   RiskReport,
@@ -225,7 +225,7 @@ export function mockPricing(productId: string, week: string): PricingCurve {
       {
         days_before: 28,
         price: optimal.price,
-        trigger: 'Open at the expected-profit maximizing price.',
+        trigger: 'Open at the modeled price with the highest expected profit.',
       },
       {
         days_before: 14,

@@ -10,52 +10,88 @@ const eventSchema = z.object({
   at: z.iso.datetime({ offset: true }),
 });
 
-export function isJobFinished(status: JobEvent['status'] | undefined) {
+export function isJobFinished(
+  status: JobEvent['status'] | 'expired' | undefined,
+) {
   return (
-    status === 'succeeded' || status === 'failed' || status === 'cancelled'
+    status === 'succeeded' ||
+    status === 'failed' ||
+    status === 'cancelled' ||
+    status === 'expired'
   );
 }
 
-/** Opens the contract's named SSE events; malformed or disconnected streams fall back to polling. */
+/** Reconnects to the named SSE stream after drops, then hands off to job polling. */
 export function subscribeJob(
   accepted: JobAccepted,
   onEvent: (event: JobEvent) => void,
   onFailure: () => void,
 ): () => void {
   let source: EventSource | undefined;
+  let reconnect: ReturnType<typeof setTimeout> | undefined;
+  let silence: ReturnType<typeof setTimeout> | undefined;
+  let attempts = 0;
   let closed = false;
+  const disconnect = () => {
+    clearTimeout(silence);
+    source?.close();
+    source = undefined;
+  };
   const close = () => {
     closed = true;
-    source?.close();
+    clearTimeout(reconnect);
+    disconnect();
   };
-  const fail = () => {
+  const fallback = () => {
     if (closed) return;
     close();
     onFailure();
   };
-  try {
-    source = new EventSource(apiEventUrl(accepted.events_url), {
-      withCredentials: false,
-    });
-    const receive = (event: MessageEvent<string>) => {
-      if (closed) return;
-      try {
-        const parsed = eventSchema.safeParse(JSON.parse(event.data) as unknown);
-        if (!parsed.success || parsed.data.job_id !== accepted.job_id) {
-          fail();
-          return;
+  const connect = () => {
+    if (closed) return;
+    try {
+      const connection = new EventSource(apiEventUrl(accepted.events_url), {
+        withCredentials: false,
+      });
+      source = connection;
+      const drop = () => {
+        if (source !== connection || closed) return;
+        disconnect();
+        if (attempts === 2) fallback();
+        else {
+          reconnect = setTimeout(connect, 500 * 2 ** attempts);
+          attempts += 1;
         }
-        onEvent(parsed.data);
-        if (isJobFinished(parsed.data.status)) close();
-      } catch {
-        fail();
-      }
-    };
-    for (const name of ['progress', 'succeeded', 'failed', 'cancelled'])
-      source.addEventListener(name, receive as EventListener);
-    source.onerror = fail;
-  } catch {
-    fail();
-  }
+      };
+      const watchSilence = () => {
+        clearTimeout(silence);
+        silence = setTimeout(drop, 12_000);
+      };
+      watchSilence();
+      const receive = (event: MessageEvent<string>) => {
+        if (source !== connection || closed) return;
+        try {
+          const parsed = eventSchema.safeParse(
+            JSON.parse(event.data) as unknown,
+          );
+          if (!parsed.success || parsed.data.job_id !== accepted.job_id) {
+            fallback();
+            return;
+          }
+          onEvent(parsed.data);
+          if (isJobFinished(parsed.data.status)) close();
+          else watchSilence();
+        } catch {
+          fallback();
+        }
+      };
+      for (const name of ['progress', 'succeeded', 'failed', 'cancelled'])
+        connection.addEventListener(name, receive as EventListener);
+      connection.onerror = drop;
+    } catch {
+      fallback();
+    }
+  };
+  connect();
   return close;
 }

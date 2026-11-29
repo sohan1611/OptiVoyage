@@ -13,11 +13,13 @@ describe('print buy plan', () => {
       line_id: 'print-' + index,
       product_name: 'Product ' + index,
     }));
-    const view = render(<PrintPlan plan={plan} asOf={meta.dataset.as_of} />);
+    const view = render(<PrintPlan plan={plan} meta={meta} />);
     const print = screen.getByTestId('print-plan');
     expect(print.parentElement).toBe(document.body);
     expect(print).toHaveAttribute('aria-hidden', 'true');
-    expect(print).toHaveTextContent('As of 20 Nov 2026');
+    expect(print).toHaveTextContent(
+      'Simulated data · small · as of 20 Nov 2026',
+    );
     expect(print).toHaveTextContent(formatINR(plan.metrics.budget));
     expect(print).toHaveTextContent('Expected profit');
     expect(print).toHaveTextContent('CVaR 95');
@@ -29,9 +31,7 @@ describe('print buy plan', () => {
   });
   it('prints an empty plan header with an explicit empty result', () => {
     const plan = mockPlan({ budget: 50_000_000 });
-    render(
-      <PrintPlan plan={{ ...plan, lines: [] }} asOf={meta.dataset.as_of} />,
-    );
+    render(<PrintPlan plan={{ ...plan, lines: [] }} meta={meta} />);
     expect(screen.getByTestId('print-plan')).toHaveTextContent(
       'No inventory fits this plan.',
     );

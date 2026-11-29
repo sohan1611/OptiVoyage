@@ -1,3 +1,4 @@
+import { GlossaryLabel } from '@/components/ui/glossary';
 import { PageMetadata } from '@/components/layout/page-metadata';
 import { Link } from '@tanstack/react-router';
 import { motion, useReducedMotion } from 'motion/react';
@@ -26,7 +27,7 @@ export default function Landing() {
     <div className="min-h-dvh bg-background">
       <PageMetadata
         title="Inventory decisions, with conviction"
-        description="Plan hotel and flight inventory purchases to maximize risk-adjusted profit within your budget."
+        description="Plan hotel and flight inventory purchases by weighing expected profit against downside risk within your budget."
       />
       <LandingHeader />
       <main id="main-content">
@@ -54,9 +55,9 @@ export default function Landing() {
                 <span className="text-primary">Right budget.</span>
               </h1>
               <p className="mt-7 max-w-xl text-base leading-relaxed text-subtle sm:text-lg">
-                OptiVoyage tells TBO.com what to pre-buy, when, how much and at
-                what price — within a fixed budget, maximizing risk-adjusted
-                profit.
+                OptiVoyage recommends what to pre-buy, when, how much and at
+                what price. It balances expected profit and downside risk within
+                a fixed budget, using a simulated market.
               </p>
               <div className="mt-8 flex flex-wrap gap-3">
                 <ConsoleButton />
@@ -65,7 +66,8 @@ export default function Landing() {
                 </Button>
               </div>
               <p className="mt-8 border-t pt-5 font-mono text-xs leading-relaxed tracking-wider text-subtle uppercase">
-                Hotels + flights · Fixed capital · Risk-adjusted returns
+                Hotels + flights · Fixed capital ·{' '}
+                <GlossaryLabel label="Risk-adjusted profit" />
               </p>
             </motion.div>
             <motion.div
@@ -114,8 +116,8 @@ export default function Landing() {
             </Card>
           </div>
           <p className="mt-7 max-w-3xl text-lg leading-relaxed text-subtle">
-            With a fixed budget, every rupee has to be placed where the
-            risk-adjusted return is highest.
+            With a fixed budget, weigh potential returns against the cost of
+            unsold rooms and seats.
           </p>
         </section>
 
@@ -188,7 +190,9 @@ export default function Landing() {
             <div className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
               {proofMetrics.map(({ id, label, value }) => (
                 <Card key={id} className="bg-background p-6">
-                  <h3 className="min-h-12 text-base font-semibold">{label}</h3>
+                  <h3 className="min-h-12 text-base font-semibold">
+                    <GlossaryLabel label={label} />
+                  </h3>
                   <p
                     className="mt-6 border-t pt-5 text-sm leading-relaxed text-subtle"
                     data-proof-value

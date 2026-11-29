@@ -1,6 +1,8 @@
+import { GlossaryLabel } from '@/components/ui/glossary';
 import { EmptyState } from '@/components/ui/empty-state';
 import { QueryState } from '@/components/ui/query-state';
 import { useState } from 'react';
+import { PlanContextWarning } from '@/components/plan/plan-context-warning';
 import { useSimulateRisk, useStressTests } from '@/api/analysis-hooks';
 import type { PlanResponse } from '@/api/types';
 import { AnalysisState } from '@/components/plan/analysis-state';
@@ -21,7 +23,11 @@ import { RiskResults } from './results';
 export function RiskSimulation({ plan }: { plan: PlanResponse }) {
   const tests = useStressTests();
   const simulation = useSimulateRisk();
-  const [selected, setSelected] = useState<string[]>([]);
+  const [selection, setSelection] = useState<{
+    planId: string;
+    ids: string[];
+  }>();
+  const selected = selection?.planId === plan.plan_id ? selection.ids : [];
   const simulate = () =>
     simulation.mutate({
       plan_id: plan.plan_id,
@@ -29,9 +35,13 @@ export function RiskSimulation({ plan }: { plan: PlanResponse }) {
       seed: 42,
       stress_ids: selected,
     });
+  const previousPlanId =
+    simulation.data?.plan_id ?? simulation.variables?.plan_id;
+  const matchesPlan = previousPlanId === plan.plan_id;
   const matches =
+    matchesPlan &&
     JSON.stringify(simulation.variables?.stress_ids) ===
-    JSON.stringify(selected);
+      JSON.stringify(selected);
   const report = matches ? simulation.data : undefined;
   const stressQuery = new URLSearchParams({
     budget: String(plan.request.budget),
@@ -68,11 +78,12 @@ export function RiskSimulation({ plan }: { plan: PlanResponse }) {
                       className="mt-1 accent-primary"
                       checked={selected.includes(test.stress_id)}
                       onChange={(event) =>
-                        setSelected((current) =>
-                          event.target.checked
-                            ? [...current, test.stress_id].sort()
-                            : current.filter((id) => id !== test.stress_id),
-                        )
+                        setSelection({
+                          planId: plan.plan_id,
+                          ids: event.target.checked
+                            ? [...selected, test.stress_id].sort()
+                            : selected.filter((id) => id !== test.stress_id),
+                        })
                       }
                     />
                     <span>
@@ -109,7 +120,7 @@ export function RiskSimulation({ plan }: { plan: PlanResponse }) {
             </Button>
             <a
               className={buttonVariants({ variant: 'outline' })}
-              href={`/app/optimizer?${stressQuery.toString()}`}
+              href={`/app/optimizer?${stressQuery.toString()}&plan=${encodeURIComponent(plan.plan_id)}`}
             >
               Re-optimize under stress
             </a>
@@ -121,6 +132,9 @@ export function RiskSimulation({ plan }: { plan: PlanResponse }) {
           )}
         </CardContent>
       </Card>
+      {previousPlanId && !matchesPlan && (
+        <PlanContextWarning planId={previousPlanId} recompute={simulate} />
+      )}
       {matches && simulation.error && (
         <AnalysisState
           label="risk simulation"
@@ -128,7 +142,7 @@ export function RiskSimulation({ plan }: { plan: PlanResponse }) {
           retry={simulate}
         />
       )}
-      {simulation.isPending ? (
+      {simulation.isPending && matchesPlan ? (
         <QueryState
           label="risk simulation"
           error={null}
@@ -155,7 +169,7 @@ export function RiskSimulation({ plan }: { plan: PlanResponse }) {
                       {['Stress test', 'Δ profit', 'CVaR₉₅', 'P(loss)'].map(
                         (label) => (
                           <TableHead key={label} scope="col">
-                            {label}
+                            <GlossaryLabel label={label} />
                           </TableHead>
                         ),
                       )}
@@ -190,7 +204,7 @@ export function RiskSimulation({ plan }: { plan: PlanResponse }) {
           />
         )
       )}
-      {!matches && simulation.data && (
+      {matchesPlan && !matches && simulation.data && (
         <p role="status" className="text-sm text-subtle">
           Stress selection changed. Simulate again to update the results.
         </p>

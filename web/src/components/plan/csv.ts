@@ -1,4 +1,6 @@
-﻿import type { PlanLine } from '@/api/types';
+import type { MetaResponse, PlanLine } from '@/api/types';
+import { downloadCsv, encodeCsv } from '@/lib/csv';
+import { simulationLabel } from '@/lib/provenance';
 
 const columns = [
   ['line_id', 'Line ID'],
@@ -26,44 +28,25 @@ const columns = [
   ['offer_id', 'Offer ID'],
   ['lot_size', 'Lot size'],
 ] as const satisfies readonly (readonly [keyof PlanLine, string])[];
-function cell(value: string | number) {
-  if (typeof value === 'number') return String(value);
-  const safe = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
-  return `"${safe.replaceAll('"', '""')}"`;
+
+/** Builds BOM-prefixed UTF-8 CSV with raw numeric INR values. */
+export function buildPlanCsv(lines: PlanLine[], meta?: MetaResponse): string {
+  return encodeCsv([
+    [simulationLabel(meta)],
+    [...columns.map(([, label]) => label), 'Reasons'],
+    ...lines.map((line) => [
+      ...columns.map(([key]) => line[key]),
+      line.reasons
+        .map((reason) => `${reason.code}: ${reason.label}`)
+        .join('; '),
+    ]),
+  ]);
 }
-/** Builds BOM-prefixed UTF-8 CSV; all rupee columns are raw numeric INR values. */
-export function buildPlanCsv(lines: PlanLine[]): string {
-  return (
-    '\uFEFF' +
-    [
-      columns
-        .map(([, label]) => cell(label))
-        .concat(cell('Reasons'))
-        .join(','),
-      ...lines.map((line) =>
-        columns
-          .map(([key]) => cell(line[key]))
-          .concat(
-            cell(
-              line.reasons
-                .map((reason) => `${reason.code}: ${reason.label}`)
-                .join('; '),
-            ),
-          )
-          .join(','),
-      ),
-    ].join('\r\n')
-  );
-}
-export function downloadPlanCsv(lines: PlanLine[], planId: string) {
-  const url = URL.createObjectURL(
-    new Blob([buildPlanCsv(lines)], { type: 'text/csv;charset=utf-8' }),
-  );
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = `optivoyage-${planId}.csv`;
-  document.body.append(link);
-  link.click();
-  link.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 0);
+
+export function downloadPlanCsv(
+  lines: PlanLine[],
+  planId: string,
+  meta?: MetaResponse,
+) {
+  downloadCsv(`optivoyage-${planId}.csv`, buildPlanCsv(lines, meta));
 }

@@ -1,4 +1,8 @@
 import { server } from '@/mocks/node';
+import {
+  builtInPreferences,
+  savePlanningPreferences,
+} from '@/lib/planning-preferences';
 import { resetPlans } from '@/mocks/handlers';
 import { usePlanningStore } from '@/api/planning-store';
 import '@testing-library/jest-dom/vitest';
@@ -38,7 +42,11 @@ Element.prototype.scrollTo = vi.fn();
 Element.prototype.scrollIntoView = vi.fn();
 
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
-beforeEach(() => usePlanningStore.setState({ budget: null }));
+beforeEach(() => {
+  window.sessionStorage.clear();
+  savePlanningPreferences(builtInPreferences);
+  usePlanningStore.setState({ budget: null });
+});
 afterEach(() => {
   server.resetHandlers();
   resetPlans();

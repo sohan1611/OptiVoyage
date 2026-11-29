@@ -1,17 +1,19 @@
-import { format, parseISO } from 'date-fns';
+import { DatasetBadge } from './dataset-badge';
 import { useMeta } from '@/api/hooks';
-import { usePlanningStore } from '@/api/planning-store';
+import { useSelectedPlan } from '@/api/planning-store';
 import { useRouterState } from '@tanstack/react-router';
 import { Menu } from 'lucide-react';
 import { allNavItems } from './navigation';
 import { ThemeToggle } from './theme-toggle';
 import { Button } from '@/components/ui/button';
 import { SheetTrigger } from '@/components/ui/sheet';
+import { usePlanningPreferences } from '@/lib/planning-preferences';
 import { formatINR } from '@/lib/format';
 export function Topbar() {
   const { data: meta } = useMeta();
-  const budget =
-    usePlanningStore((state) => state.budget) ?? meta?.default_budget;
+  const selected = useSelectedPlan();
+  const { number_display } = usePlanningPreferences();
+  const budget = selected.id ? selected.query.data?.request.budget : undefined;
   const pathname = useRouterState({
     select: (state) => state.location.pathname,
   });
@@ -38,16 +40,15 @@ export function Topbar() {
         </span>
       </div>
       <div className="flex max-w-full flex-wrap items-center gap-2">
-        <span className="hidden rounded-full border bg-card px-3 py-2 text-xs text-subtle md:inline-flex">
-          As of{' '}
-          {meta ? format(parseISO(meta.dataset.as_of), 'dd MMM yyyy') : '…'}
-        </span>
-        <span className="rounded-full border bg-card px-3 py-2 text-xs font-medium tabular-nums">
-          Budget{' '}
-          <span className="ml-1">
-            {budget === undefined ? '…' : formatINR(budget)}
+        <DatasetBadge meta={meta} />
+        {budget !== undefined && (
+          <span className="rounded-full border bg-card px-3 py-2 text-xs font-medium tabular-nums">
+            Budget{' '}
+            <span className="ml-1">
+              {formatINR(budget, { compact: number_display === 'compact' })}
+            </span>
           </span>
-        </span>
+        )}
         <ThemeToggle />
       </div>
     </header>

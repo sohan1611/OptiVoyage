@@ -1,3 +1,5 @@
+import { planningPreferences } from './planning-preferences';
+
 const dash = '—';
 function precision(decimals: number): number {
   return Number.isFinite(decimals)
@@ -17,7 +19,8 @@ export function formatINR(
 ): string {
   if (!Number.isFinite(value)) return dash;
   const amount = Math.abs(value);
-  const compact = options.compact ?? true;
+  const compact =
+    options.compact ?? planningPreferences().number_display === 'compact';
   const digits = precision(options.decimals ?? 2);
   const factor = 10 ** digits;
   const roundedLakhs = Math.round((amount / 1e5) * factor) / factor;
@@ -33,6 +36,16 @@ export function formatINR(
   const nonzero = /[1-9]/.test(body);
   return (value < 0 && nonzero ? '−' : '') + '₹' + body;
 }
+/** Formats a signed INR change, with a plus sign for improvements above zero. */
+export function formatSignedINR(
+  value: number,
+  options?: Parameters<typeof formatINR>[1],
+) {
+  return (
+    (Number.isFinite(value) && value > 0 ? '+' : '') + formatINR(value, options)
+  );
+}
+
 /** Formats a finite number with en-IN grouping and a true minus sign. */
 export function formatNumber(value: number, decimals = 0): string {
   if (!Number.isFinite(value)) return dash;

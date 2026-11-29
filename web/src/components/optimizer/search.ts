@@ -1,4 +1,5 @@
-﻿import type { PlanRequest } from '@/api/types';
+import { MIN_BUDGET, MAX_BUDGET } from './budget';
+import type { PlanRequest } from '@/api/types';
 
 /** Reads optional optimizer controls from navigation, ignoring invalid or unbounded values. */
 export function optimizerSearch(search: string): Partial<PlanRequest> {
@@ -9,8 +10,8 @@ export function optimizerSearch(search: string): Partial<PlanRequest> {
   if (
     params.has('budget') &&
     Number.isFinite(budget) &&
-    budget > 0 &&
-    budget <= 10_000_000_000
+    budget >= MIN_BUDGET &&
+    budget <= MAX_BUDGET
   )
     result.budget = budget;
   if (params.get('risk_aversion')?.trim() && Number.isFinite(risk) && risk >= 0)

@@ -1,4 +1,5 @@
-﻿import { useEffect } from 'react';
+import { GlossaryLabel } from '@/components/ui/glossary';
+import { useEffect } from 'react';
 import {
   animate,
   motion,
@@ -82,7 +83,9 @@ export function PlanKpis({
           role="region"
           aria-label={title}
         >
-          <h2 className="text-xs font-medium text-subtle">{title}</h2>
+          <h2 className="text-xs font-medium text-subtle">
+            <GlossaryLabel label={title} />
+          </h2>
           {loading || !metrics ? (
             <Skeleton className="mt-3 h-9 w-3/4" />
           ) : (

@@ -1,11 +1,11 @@
-import { useState } from 'react';
+import { useEffect } from 'react';
 import { useNavigate, useSearch } from '@tanstack/react-router';
 import { useAnalysisPlans } from '@/api/analysis-hooks';
-import { usePlan } from '@/api/hooks';
 import { useSimSession } from '@/api/operations-hooks';
 import { PageHeader } from '@/components/layout/page-header';
 import { LiveSession } from '@/components/live-ops/session';
 import { PlanPicker } from '@/components/plan/plan-picker';
+import { PlanContextWarning } from '@/components/plan/plan-context-warning';
 import { QueryState } from '@/components/ui/query-state';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Button } from '@/components/ui/button';
@@ -15,19 +15,21 @@ export default function LiveOps() {
   const { session: sessionId = '' } = useSearch({ from: '/app/live-ops' });
   const navigate = useNavigate({ from: '/app/live-ops' });
   const setSession = (session?: string) =>
-    void navigate({ search: { session }, replace: true });
+    void navigate({
+      search: (search) => ({ ...search, session }),
+      replace: true,
+    });
   const restored = useSimSession(sessionId);
-  const savedPlan = usePlan(restored.data?.plan_id);
   const source = useAnalysisPlans(!sessionId);
-  const [selected, setSelected] = useState('');
-  const plan = sessionId
-    ? savedPlan.data
-    : (source.plans.find((item) => item.plan_id === selected) ??
-      source.plans[0]);
-  const plans =
-    plan && !source.plans.some((item) => item.plan_id === plan.plan_id)
-      ? [plan, ...source.plans]
-      : source.plans;
+  const sessionPlanId = restored.data?.plan_id;
+  const { select, id, plan } = source;
+  useEffect(() => {
+    if (!id && sessionPlanId) select(sessionPlanId, true);
+  }, [id, sessionPlanId, select]);
+  const mismatch = Boolean(id && sessionPlanId && id !== sessionPlanId);
+  const restoring = Boolean(sessionId && !restored.data);
+  const plans = source.plans;
+
   return (
     <div className="min-w-0 space-y-5">
       <PageHeader
@@ -35,36 +37,34 @@ export default function LiveOps() {
         title="Live Ops"
         description="Simulated market — track pickup, act on inventory alerts and compare profit with the untouched plan."
       />
-      <Card className="p-5">
+      <Card className="space-y-3 p-5">
         <PlanPicker
           plans={plans}
-          value={plan?.plan_id ?? ''}
-          onChange={(value) => {
-            setSelected(value);
-            setSession();
-          }}
+          value={id ?? plan?.plan_id ?? ''}
+          onChange={(value) =>
+            void navigate({ search: { plan: value, session: undefined } })
+          }
         />
       </Card>
-      {sessionId && (restored.error || savedPlan.error) ? (
+      {mismatch && sessionPlanId ? (
+        <PlanContextWarning
+          planId={sessionPlanId}
+          recompute={() => setSession()}
+          action="Choose a new session"
+        />
+      ) : restoring || !plan || (sessionId && !id) ? (
         <div className="space-y-3">
           <QueryState
-            label="saved session"
-            error={restored.error ?? savedPlan.error}
-            retry={() => {
-              if (restored.error) void restored.refetch();
-              else void savedPlan.refetch();
-            }}
+            label={sessionId ? 'saved session' : 'plan'}
+            error={restored.error ?? (restoring ? null : source.error)}
+            retry={restoring ? () => void restored.refetch() : source.retry}
           />
-          <Button variant="outline" onClick={() => setSession()}>
-            Choose a plan
-          </Button>
+          {sessionId && (restored.error || source.error) && (
+            <Button variant="outline" onClick={() => setSession()}>
+              Choose a plan
+            </Button>
+          )}
         </div>
-      ) : !plan ? (
-        <QueryState
-          label={sessionId ? 'saved session' : 'plan'}
-          error={source.error}
-          retry={source.retry}
-        />
       ) : plan.lines.length ? (
         <LiveSession
           key={plan.plan_id}

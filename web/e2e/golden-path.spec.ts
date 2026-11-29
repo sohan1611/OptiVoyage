@@ -47,6 +47,8 @@ test('builds and exports a plan, explores demand and operates the inventory', as
     expect(path).not.toBeNull();
     const csv = await readFile(path, 'utf8');
     expect(csv).toContain('"Destination"');
+    expect(csv).toContain('Simulated data · small · as of 20 Nov 2026');
+    expect(new URL(page.url()).searchParams.get('plan')).toBeTruthy();
     expect(csv.trim().split(/\r?\n/).length).toBeGreaterThan(1);
   });
 
@@ -131,7 +133,11 @@ test('builds and exports a plan, explores demand and operates the inventory', as
     await expect(
       page.getByRole('heading', { name: 'How we test', exact: true }),
     ).toBeVisible();
+    const selectedPlan = new URL(page.url()).searchParams.get('plan');
     await navigate(page, 'Live Ops');
+    await expect(page.getByRole('combobox', { name: 'Plan' })).toHaveValue(
+      selectedPlan!,
+    );
     await page
       .getByRole('button', { name: 'Start session', exact: true })
       .click();

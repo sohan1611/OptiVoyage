@@ -19,15 +19,20 @@ import {
 } from '@/components/ui/table';
 import { formatINR, formatPct } from '@/lib/format';
 import { RiskResults } from './results';
+import { isUnavailable, useCapability } from '@/api/capabilities';
+import { CapabilityNotice } from '@/components/ui/capability-notice';
 
 export function RiskSimulation({ plan }: { plan: PlanResponse }) {
   const tests = useStressTests();
   const simulation = useSimulateRisk();
+  const stressCapability = useCapability('stress_tests');
+  const stressDisabled = isUnavailable(stressCapability);
   const [selection, setSelection] = useState<{
     planId: string;
     ids: string[];
   }>();
-  const selected = selection?.planId === plan.plan_id ? selection.ids : [];
+  const selected =
+    !stressDisabled && selection?.planId === plan.plan_id ? selection.ids : [];
   const simulate = () =>
     simulation.mutate({
       plan_id: plan.plan_id,
@@ -58,6 +63,10 @@ export function RiskSimulation({ plan }: { plan: PlanResponse }) {
           </p>
         </CardHeader>
         <CardContent className="space-y-4">
+          <CapabilityNotice
+            capability={stressCapability}
+            feature="Stress overlays"
+          />
           {tests.data ? (
             tests.data.length ? (
               <fieldset
@@ -76,6 +85,7 @@ export function RiskSimulation({ plan }: { plan: PlanResponse }) {
                       id={`stress-${test.stress_id}`}
                       type="checkbox"
                       className="mt-1 accent-primary"
+                      disabled={stressDisabled}
                       checked={selected.includes(test.stress_id)}
                       onChange={(event) =>
                         setSelection({

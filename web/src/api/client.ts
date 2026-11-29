@@ -12,7 +12,9 @@ import type {
   RiskRequest,
   BacktestInput,
   SimSessionRequest,
-  SimActionRequest,
+  SimActionInput,
+  JobAccepted,
+  SubmittedJob,
 } from './types';
 
 export class ApiError extends Error {
@@ -68,17 +70,34 @@ function unwrap<T>(result: {
   return result.data;
 }
 
-async function createPlan(body: PlanInput, signal?: AbortSignal) {
-  return unwrap(
-    await client.POST('/plans', { body: toPlanRequest(body), signal }),
-  );
+const idempotency = (key?: string) =>
+  key ? { 'Idempotency-Key': key } : undefined;
+
+/** Marks a 200 job acknowledgement as attached to an equivalent job that was already accepted. */
+function submitted(accepted: JobAccepted, response: Response): SubmittedJob {
+  return { ...accepted, attached: response.status === 200 };
+}
+
+async function createPlan(body: PlanInput, signal?: AbortSignal, key?: string) {
+  const result = await client.POST('/plans', {
+    body: toPlanRequest(body),
+    params: { header: idempotency(key) },
+    signal,
+  });
+  const data = unwrap(result);
+  return 'job_id' in data ? submitted(data, result.response) : data;
 }
 
 export const api = {
   health: async (signal?: AbortSignal) =>
     unwrap(await client.GET('/health', { signal })),
-  createBacktest: async (body: BacktestInput) =>
-    unwrap(await client.POST('/backtests', { body })),
+  createBacktest: async (body: BacktestInput, key?: string) => {
+    const result = await client.POST('/backtests', {
+      body,
+      params: { header: idempotency(key) },
+    });
+    return submitted(unwrap(result), result.response);
+  },
   latestBacktest: async (signal?: AbortSignal) => {
     const result = await client.GET('/backtests/latest', { signal });
     if (result.response.status === 404) return null;
@@ -100,11 +119,16 @@ export const api = {
         signal,
       }),
     ),
-  advanceSimSession: async (id: string, weeks = 1) =>
+  advanceSimSession: async (
+    id: string,
+    weeks = 1,
+    expectedVersion: number | null = null,
+    key?: string,
+  ) =>
     unwrap(
       await client.POST('/sim/sessions/{session_id}/advance', {
-        params: { path: { session_id: id } },
-        body: { weeks },
+        params: { path: { session_id: id }, header: idempotency(key) },
+        body: { weeks, expected_version: expectedVersion },
       }),
     ),
   simPickup: async (
@@ -136,11 +160,16 @@ export const api = {
         signal,
       }),
     ),
-  applySimAction: async (id: string, body: SimActionRequest) =>
+  applySimAction: async (id: string, body: SimActionInput, key?: string) =>
     unwrap(
       await client.POST('/sim/sessions/{session_id}/actions', {
-        params: { path: { session_id: id } },
-        body,
+        params: { path: { session_id: id }, header: idempotency(key) },
+        body: {
+          expected_version: null,
+          dry_run: false,
+          allow_budget_overrun: false,
+          ...body,
+        },
       }),
     ),
   simulateRisk: async (body: RiskRequest) =>
@@ -221,8 +250,8 @@ export const api = {
       });
     return result;
   },
-  exactPlan: async (body: PlanInput) => {
-    const result = await createPlan({ ...body, mode: 'exact' });
+  exactPlan: async (body: PlanInput, key?: string) => {
+    const result = await createPlan({ ...body, mode: 'exact' }, undefined, key);
     if (!('job_id' in result))
       throw new ApiError(201, {
         title: 'Expected an optimization job',
@@ -244,10 +273,13 @@ export const api = {
     if (!result.response.ok)
       throw new ApiError(result.response.status, result.error);
   },
-  createFrontier: async (body: FrontierInput) =>
-    unwrap(
-      await client.POST('/plans/frontier', { body: toFrontierRequest(body) }),
-    ),
+  createFrontier: async (body: FrontierInput, key?: string) => {
+    const result = await client.POST('/plans/frontier', {
+      body: toFrontierRequest(body),
+      params: { header: idempotency(key) },
+    });
+    return submitted(unwrap(result), result.response);
+  },
   frontier: async (frontierId: string, signal?: AbortSignal) =>
     unwrap(
       await client.GET('/plans/frontier/{frontier_id}', {

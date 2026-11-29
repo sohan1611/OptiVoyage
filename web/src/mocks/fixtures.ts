@@ -1,5 +1,6 @@
 import type { components } from '@/api/schema';
 import type {
+  CapabilityKey,
   Destination,
   MetaResponse,
   PlanInput,
@@ -119,6 +120,15 @@ export const destinations: Destination[] = places.map(
     open_offer_count: 4,
   }),
 );
+const capabilityKeys: CapabilityKey[] = [
+  'custom_frontier',
+  'fresh_backtest',
+  'stress_tests',
+  'oversized_risk',
+  'unbaked_explanations',
+  'unbaked_explanation_weeks',
+  'concurrent_compute',
+];
 export const meta: MetaResponse = {
   dataset: {
     preset: 'small',
@@ -129,6 +139,8 @@ export const meta: MetaResponse = {
     horizon_start: '2026-11-30',
     horizon_end: '2027-03-29',
     generated_at: '2026-11-20T06:00:00Z',
+    simulated: true,
+    source: 'Synthetic market twin',
   },
   counts: {
     destinations: 12,
@@ -140,6 +152,36 @@ export const meta: MetaResponse = {
   currency: 'INR',
   engine_version: '0.1.0',
   default_budget: 50_000_000,
+  capabilities: Object.fromEntries(
+    capabilityKeys.map((key) => [
+      key,
+      { available: true, reason: null, alternative: null },
+    ]),
+  ),
+  build: {
+    api_version: '1.0.0',
+    engine_version: '0.1.0',
+    git_sha: null,
+    built_at: null,
+    profile: 'normal',
+    compute_mode: 'live',
+  },
+};
+
+/** Free-host metadata: restricted computations report a reason and an alternative. */
+export const freeMeta: MetaResponse = {
+  ...meta,
+  capabilities: Object.fromEntries(
+    capabilityKeys.map((key) => [
+      key,
+      {
+        available: false,
+        reason: `Restricted on free hosting (${key.replaceAll('_', ' ')}).`,
+        alternative: 'Use the precomputed results.',
+      },
+    ]),
+  ),
+  build: { ...meta.build, profile: 'free', compute_mode: 'baked' },
 };
 
 function prng(seed: number) {
@@ -382,7 +424,7 @@ export function mockPlan(input: PlanInput): PlanResponse {
       budget_utilization: spend / request.budget,
       expected_revenue: spend + profit,
       expected_profit: profit,
-      expected_roi: spend ? profit / spend : 0,
+      expected_roi: spend ? profit / spend : null,
       units_bought: units,
       expected_units_sold: sold,
       expected_sell_through: units ? sold / units : 0,
@@ -427,5 +469,24 @@ export function mockPlan(input: PlanInput): PlanResponse {
       ),
     },
     lines,
+    solver:
+      request.mode === 'exact'
+        ? {
+            requested: 'exact',
+            actual: 'milp_cvar',
+            status: 'optimal',
+            gap: 0.0004,
+            time_limit_s: 20,
+            fallback_reason: null,
+          }
+        : {
+            requested: 'fast',
+            actual: 'greedy_lagrangian',
+            status: 'heuristic',
+            gap: null,
+            time_limit_s: null,
+            fallback_reason: null,
+          },
+    empty_reason: lines.length ? null : 'no_allocation_selected',
   };
 }

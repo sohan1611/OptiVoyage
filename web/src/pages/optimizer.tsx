@@ -1,4 +1,6 @@
 import { SkeletonGrid } from '@/components/ui/skeleton-grid';
+import { useCapability } from '@/api/capabilities';
+import { CapabilityNotice } from '@/components/ui/capability-notice';
 import { PrintPlan } from '@/components/plan/print-plan';
 import { EmptyState } from '@/components/ui/empty-state';
 import { QueryState } from '@/components/ui/query-state';
@@ -93,6 +95,7 @@ function OptimizerWorkspace({ filters }: { filters: Partial<PlanRequest> }) {
   const frontierRequest = toFrontierRequest(request);
   const frontierKey = JSON.stringify(frontierRequest);
   const frontier = useCreateFrontier();
+  const customFrontier = useCapability('custom_frontier');
   const frontierSubmission = useJobSession('frontier');
   const frontierJob = useJob(frontierSubmission.accepted);
   const frontierMatches = frontierSubmission.requestKey === frontierKey;
@@ -350,6 +353,10 @@ function OptimizerWorkspace({ filters }: { filters: Partial<PlanRequest> }) {
               </Button>
             </CardHeader>
             <CardContent className="min-h-[420px] space-y-4">
+              <CapabilityNotice
+                capability={customFrontier}
+                feature="Custom frontier settings"
+              />
               {frontier.error && (
                 <OptimizerError error={frontier.error} retry={launchFrontier} />
               )}

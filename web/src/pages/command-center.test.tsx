@@ -363,9 +363,13 @@ describe('Command Center', () => {
       }),
     ).toBeInTheDocument();
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
+    // ROI is undefined when nothing is bought.
     expect(
       screen.getByRole('region', { name: 'Expected ROI' }),
-    ).toHaveTextContent('0.0%');
+    ).toHaveTextContent('—');
+    expect(
+      screen.getByText(/No purchase improves risk-adjusted profit/),
+    ).toBeInTheDocument();
   });
   it('virtualizes large plans and retains all rows for export', async () => {
     const large = {

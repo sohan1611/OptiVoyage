@@ -40,6 +40,8 @@ export function mockFrontier(
         cvar_95: plan.metrics.cvar_95 ?? 0,
         prob_loss: plan.metrics.prob_loss ?? 0,
         plan_id: plan.plan_id,
+        solver: plan.solver,
+        empty_reason: plan.empty_reason,
       };
     }),
   );
@@ -105,7 +107,7 @@ export function getMockJob(id: string): Job | undefined {
   if (!entry) return;
   const job = entry.job;
   if (
-    job.status === 'cancelled' ||
+    job.status === 'canceled' ||
     job.status === 'succeeded' ||
     job.status === 'failed'
   )
@@ -139,17 +141,15 @@ export function getMockJob(id: string): Job | undefined {
   return job;
 }
 
-export function cancelMockJob(
-  id: string,
-): 'missing' | 'finished' | 'cancelled' {
+export function cancelMockJob(id: string): 'missing' | 'finished' | 'canceled' {
   const job = getMockJob(id);
   if (!job) return 'missing';
   if (job.status !== 'queued' && job.status !== 'running') return 'finished';
-  job.status = 'cancelled';
+  job.status = 'canceled';
   job.message =
     job.kind === 'backtest' ? 'Backtest cancelled' : 'Optimization cancelled';
   job.finished_at = new Date().toISOString();
-  return 'cancelled';
+  return 'canceled';
 }
 
 /** Streams named progress events and closes on terminal status or client disconnection. */
@@ -203,7 +203,7 @@ export function mockJobStream(id: string, signal: AbortSignal) {
         }
         if (
           job.status === 'succeeded' ||
-          job.status === 'cancelled' ||
+          job.status === 'canceled' ||
           job.status === 'failed'
         )
           stop();

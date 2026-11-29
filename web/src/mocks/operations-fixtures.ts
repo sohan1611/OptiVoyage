@@ -1,6 +1,7 @@
 import type {
   BacktestReport,
   BacktestRequest,
+  SimActionInput,
   SimActionRequest,
   SimActionResult,
   SimAlert,
@@ -50,7 +51,7 @@ export function mockBacktest(request: BacktestRequest): BacktestReport {
         season,
         spend,
         realized_profit,
-        realized_roi: realized_profit / spend,
+        realized_roi: spend > 0 ? realized_profit / spend : null,
         sell_through,
         unsold_units,
         unsold_cost: unsold_units * 5000,
@@ -80,8 +81,14 @@ export function mockBacktest(request: BacktestRequest): BacktestReport {
       return {
         strategy,
         total_realized_profit,
-        mean_roi:
-          rows.reduce((sum, row) => sum + row.realized_roi, 0) / rows.length,
+        mean_roi: (() => {
+          const defined = rows.flatMap((row) =>
+            row.realized_roi === null ? [] : [row.realized_roi],
+          );
+          return defined.length
+            ? defined.reduce((sum, value) => sum + value, 0) / defined.length
+            : null;
+        })(),
         mean_sell_through:
           rows.reduce((sum, row) => sum + row.sell_through, 0) / rows.length,
         worst_season_profit: Math.min(
@@ -123,6 +130,8 @@ type Simulation = {
   events: SimEvent[];
   impact: number;
   recovered: number;
+  /** Responses keyed by Idempotency-Key so a retried write is not applied twice. */
+  receipts: Map<string, unknown>;
 };
 export const sessions = new Map<string, Simulation>();
 let sequence = 0;
@@ -210,6 +219,7 @@ export function createSimulation(
     current_week: start,
     end_week: addWeeks(start, 17),
     status: 'running',
+    version: 0,
     items: plan.lines.length,
     kpis: {
       realized_revenue: 0,
@@ -229,6 +239,7 @@ export function createSimulation(
     events: [],
     impact: 0,
     recovered: 0,
+    receipts: new Map(),
   };
   updateKpis(state);
   state.events.push({
@@ -247,6 +258,7 @@ export function advanceSimulation(state: Simulation, weeks: number) {
   while (state.step < last) {
     const previous = state.session.kpis;
     state.step++;
+    state.session.version++;
     const week = addWeeks(state.session.start_week, state.step);
     state.session.current_week = week;
     updateKpis(state);
@@ -323,9 +335,38 @@ export function advanceSimulation(state: Simulation, weeks: number) {
   updateKpis(state);
   return state.session;
 }
+/** Projected changes for an action, mirroring the server's preview fields. */
+function actionDeltas(
+  state: Simulation,
+  alert: SimAlert,
+  action: SimActionRequest['action'],
+) {
+  if (action === 'hold')
+    return {
+      cash: 0,
+      spend: 0,
+      exposure: 0,
+      inventory: 0,
+      projected_profit: 0,
+    };
+  const units = Math.ceil(
+    state.plan.lines.reduce((sum, line) => sum + line.quantity, 0) * 0.02,
+  );
+  const unitCost =
+    state.plan.metrics.spend / Math.max(1, state.plan.metrics.units_bought);
+  const spend = action === 'top_up' ? Math.round(units * unitCost) : 0;
+  const inventory = action === 'top_up' ? units : -units;
+  return {
+    cash: alert.expected_impact - spend,
+    spend,
+    exposure: Math.round(inventory * unitCost),
+    inventory,
+    projected_profit: alert.expected_impact,
+  };
+}
 export function applyAction(
   state: Simulation,
-  body: SimActionRequest,
+  body: SimActionInput,
 ): SimActionResult | undefined {
   const alert = state.alerts.find((item) => item.alert_id === body.alert_id);
   if (
@@ -334,8 +375,27 @@ export function applyAction(
     alert.week !== state.session.current_week
   )
     return;
+  const budget_policy =
+    body.action === 'top_up' && body.allow_budget_overrun
+      ? 'allow_overrun'
+      : 'plan_budget';
+  const deltas = actionDeltas(state, alert, body.action);
+  if (body.dry_run)
+    return {
+      alert_id: alert.alert_id,
+      action: body.action,
+      applied: false,
+      dry_run: true,
+      version: state.session.version,
+      budget_policy,
+      deltas,
+      expected_impact: body.action === 'hold' ? 0 : alert.expected_impact,
+      message: `Preview of ${body.action.replace('_', ' ')}; nothing was applied.`,
+      kpis: state.session.kpis,
+    };
   const applied = alert.status === 'open' && body.action !== 'hold';
   if (alert.status === 'open') {
+    state.session.version++;
     alert.status = applied ? 'accepted' : 'dismissed';
     if (applied) {
       state.impact += alert.expected_impact;
@@ -359,6 +419,10 @@ export function applyAction(
     alert_id: alert.alert_id,
     action: body.action,
     applied: true,
+    dry_run: false,
+    version: state.session.version,
+    budget_policy,
+    deltas,
     expected_impact: applied ? alert.expected_impact : 0,
     message: applied ? 'Action applied to inventory.' : 'Inventory held.',
     kpis: state.session.kpis,

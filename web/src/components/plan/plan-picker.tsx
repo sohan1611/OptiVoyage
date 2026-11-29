@@ -1,3 +1,4 @@
+import { solverLabel } from '@/lib/solver';
 import { temporaryStorage } from '@/lib/provenance';
 import { formatINR } from '@/lib/format';
 import type { PlanResponse } from '@/api/types';
@@ -33,7 +34,8 @@ export function PlanPicker({
             <option key={plan.plan_id} value={plan.plan_id}>
               {index === 0 ? 'Latest · ' : ''}
               {plan.request.mode === 'exact' ? 'Exact' : 'Fast'} ·{' '}
-              {formatINR(plan.metrics.budget)} · {plan.plan_id}
+              {formatINR(plan.metrics.budget)} · {solverLabel(plan.solver)} ·{' '}
+              {plan.plan_id}
             </option>
           ))}
         </select>

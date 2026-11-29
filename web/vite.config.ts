@@ -4,6 +4,12 @@ import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 export default defineConfig({
   plugins: [react(), tailwindcss()],
+  // Build identity shown in Settings; Render provides RENDER_GIT_COMMIT during builds.
+  define: {
+    __WEB_BUILD_SHA__: JSON.stringify(
+      process.env.RENDER_GIT_COMMIT || process.env.VITE_BUILD_SHA || '',
+    ),
+  },
   resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
   server: { port: 5173, proxy: { '/api': 'http://127.0.0.1:8000' } },
   build: {

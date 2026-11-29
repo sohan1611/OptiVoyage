@@ -91,7 +91,11 @@ export function PlanKpis({
           ) : (
             <>
               <p className="mt-3 font-display text-2xl font-bold tabular-nums">
-                <Count value={values[index]!} format={formats[index]!} />
+                {values[index] == null ? (
+                  <span title="Undefined when nothing is bought">—</span>
+                ) : (
+                  <Count value={values[index]} format={formats[index]!} />
+                )}
               </p>
               {index === 0 && (
                 <>

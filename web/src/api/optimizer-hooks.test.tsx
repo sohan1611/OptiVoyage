@@ -148,7 +148,7 @@ describe('optimizer jobs', () => {
     await act(async () => {
       await result.current.cancel.mutateAsync();
     });
-    await waitFor(() => expect(result.current.data?.status).toBe('cancelled'));
+    await waitFor(() => expect(result.current.data?.status).toBe('canceled'));
     expect(result.current.isRunning).toBe(false);
     expect((await api.job(accepted.job_id)).result_id).toBeNull();
     await expect(api.cancelJob(accepted.job_id)).rejects.toMatchObject({

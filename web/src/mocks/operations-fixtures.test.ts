@@ -252,7 +252,7 @@ describe('operations mock contract', () => {
     ).rejects.toMatchObject({ status: 422 });
     const invalid = await client.POST('/sim/sessions/{session_id}/advance', {
       params: { path: { session_id: session.session_id } },
-      body: { weeks: 9 },
+      body: { weeks: 9, expected_version: null },
     });
     expect(invalid.response.status).toBe(422);
     await expect(

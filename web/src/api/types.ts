@@ -46,3 +46,24 @@ export type SimActionRequest = components['schemas']['SimActionRequest'];
 export type SimActionResult = components['schemas']['SimActionResult'];
 export type SimEvent = components['schemas']['SimEvent'];
 export type PickupSeries = components['schemas']['PickupSeries'];
+export type SolverInfo = components['schemas']['SolverInfo'];
+export type Capability = components['schemas']['Capability'];
+export type BuildInfo = components['schemas']['BuildInfo'];
+export type ActionDeltas = components['schemas']['ActionDeltas'];
+/** Capability keys published by `/meta` for profiles that restrict computation. */
+export type CapabilityKey =
+  | 'custom_frontier'
+  | 'fresh_backtest'
+  | 'stress_tests'
+  | 'oversized_risk'
+  | 'unbaked_explanations'
+  | 'unbaked_explanation_weeks'
+  | 'concurrent_compute';
+// Defaulted action fields may be omitted by callers.
+export type SimActionInput = Pick<
+  SimActionRequest,
+  'alert_id' | 'action' | 'parameters'
+> &
+  Partial<Omit<SimActionRequest, 'alert_id' | 'action' | 'parameters'>>;
+/** A job acknowledgement plus whether it attached to an equivalent running job. */
+export type SubmittedJob = JobAccepted & { attached: boolean };

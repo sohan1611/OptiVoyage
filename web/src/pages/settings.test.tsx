@@ -72,4 +72,14 @@ describe('Settings', () => {
     expect(formatINR(25_000_000)).toBe('₹2.50 Cr');
     expect(newPlanDefaults(50_000_000).budget).toBe(50_000_000);
   });
+  it('shows web and API build details in System status', async () => {
+    openSettings();
+    const status = await screen.findByRole('region', { name: 'System status' });
+    expect(await within(status).findByText('1.0.0')).toBeInTheDocument();
+    expect(within(status).getByText('Web build')).toBeInTheDocument();
+    expect(within(status).getAllByText('local build').length).toBeGreaterThan(
+      0,
+    );
+    expect(within(status).getByText('normal')).toBeInTheDocument();
+  });
 });

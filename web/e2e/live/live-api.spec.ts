@@ -61,7 +61,7 @@ test('exact plan runs as a job with live progress, and a job can be cancelled', 
   const cancel = await page.request.delete(accepted.status_url);
   expect([204, 409]).toContain(cancel.status());
   const job = await api<{ status: string }>(page, `/jobs/${accepted.job_id}`);
-  expect(['cancelled', 'succeeded']).toContain(job.status);
+  expect(['canceled', 'succeeded']).toContain(job.status);
 });
 
 test('frontier job renders a curve with a knee', async ({ page }) => {

@@ -40,6 +40,14 @@ export function compareNewsvendor(report: BacktestReport) {
   };
 }
 
+/** Averages the defined values; null when none are defined (ROI is undefined at zero spend). */
+function meanDefined(values: readonly (number | null)[]) {
+  const defined = values.filter((value): value is number => value !== null);
+  return defined.length
+    ? defined.reduce((sum, value) => sum + value, 0) / defined.length
+    : null;
+}
+
 export const seasonName = (season: string) =>
   season.replaceAll('_', ' ').replace(/^\w/, (letter) => letter.toUpperCase());
 
@@ -64,8 +72,7 @@ export function summarizeBacktest(report: BacktestReport): (Omit<
     return {
       strategy,
       total_realized_profit: profit,
-      mean_roi:
-        rows.reduce((sum, row) => sum + row.realized_roi, 0) / rows.length,
+      mean_roi: meanDefined(rows.map((row) => row.realized_roi)),
       mean_sell_through:
         rows.reduce((sum, row) => sum + row.sell_through, 0) / rows.length,
       worst_season_profit: Math.min(...rows.map((row) => row.realized_profit)),

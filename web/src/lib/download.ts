@@ -1,5 +1,5 @@
 import type { MetaResponse } from '@/api/types';
-import { simulationDescription, simulationLabel } from './provenance';
+import { datasetDescription, simulationLabel } from './provenance';
 
 export function downloadFile(filename: string, contents: string, type: string) {
   const url = URL.createObjectURL(new Blob([contents], { type }));
@@ -23,7 +23,7 @@ export function downloadSnapshot(
       {
         provenance: {
           label: simulationLabel(meta),
-          description: simulationDescription,
+          description: datasetDescription(meta),
           dataset: meta?.dataset,
           engine_version: meta?.engine_version,
         },

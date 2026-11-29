@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, ApiError } from './client';
-import type { BacktestInput, SimActionRequest, SimSession } from './types';
+import { newIdempotencyKey } from './idempotency';
+import type { BacktestInput, SimActionInput, SimSession } from './types';
 
 export const operationsKeys = {
   latest: ['backtest', 'latest'] as const,
@@ -22,7 +23,8 @@ export function useBacktest(id: string | undefined) {
 }
 export function useCreateBacktest() {
   return useMutation({
-    mutationFn: (body: BacktestInput) => api.createBacktest(body),
+    mutationFn: (body: BacktestInput) =>
+      api.createBacktest(body, newIdempotencyKey()),
   });
 }
 export const weekDistance = (start: string, end: string) =>
@@ -77,7 +79,12 @@ export function useSimulation(
       if (remaining < 0)
         throw new Error('The simulation clock only moves forward.');
       while (remaining > 0 && current.status !== 'finished') {
-        current = await api.advanceSimSession(id, Math.min(8, remaining));
+        current = await api.advanceSimSession(
+          id,
+          Math.min(8, remaining),
+          current.version,
+          newIdempotencyKey(),
+        );
         save(current);
         const next =
           destination - weekDistance(current.start_week, current.current_week);
@@ -103,11 +110,15 @@ export function useSimulation(
     enabled: Boolean(session.data),
     queryFn: ({ signal }) => api.simTimeline(id, signal),
   });
+  // Retrying the same variables reuses their key, so the server applies the action once.
   const action = useMutation({
-    mutationFn: (body: SimActionRequest) => api.applySimAction(id, body),
+    mutationFn: ({ body, key }: { body: SimActionInput; key: string }) =>
+      api.applySimAction(id, { ...body, dry_run: false }, key),
     onSuccess: async (result) => {
       cache.setQueryData<SimSession>(operationsKeys.session(id), (previous) =>
-        previous ? { ...previous, kpis: result.kpis } : previous,
+        previous
+          ? { ...previous, kpis: result.kpis, version: result.version }
+          : previous,
       );
       await Promise.all(
         ['alerts', 'timeline', 'pickup'].map((resource) =>
@@ -119,7 +130,12 @@ export function useSimulation(
     },
     onError: reconcile,
   });
-  return { session, clock, alerts, timeline, action, id };
+  const preview = useMutation({
+    mutationFn: (body: SimActionInput) =>
+      api.applySimAction(id, { ...body, dry_run: true }),
+    onError: reconcile,
+  });
+  return { session, clock, alerts, timeline, action, preview, id };
 }
 export function usePickup(
   session: SimSession | undefined,

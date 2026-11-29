@@ -21,6 +21,9 @@ import {
 import { demandColors } from '@/components/charts/theme';
 import { DemandSelector } from '@/components/demand/selector';
 import { DriversPanel } from '@/components/demand/drivers-panel';
+import { useCapability } from '@/api/capabilities';
+import { CapabilityNotice } from '@/components/ui/capability-notice';
+
 import { QueryState } from '@/components/demand/query-state';
 import { GlossaryLabel } from '@/components/ui/glossary';
 import { PageHeader } from '@/components/layout/page-header';
@@ -69,6 +72,7 @@ export default function DemandExplorer() {
     products.data?.items.find((p) => p.product_id === selectedProductId)
       ?.product_id ?? products.data?.items[0]?.product_id;
   const forecast = useItemForecast(productId, driverWeek);
+  const explanations = useCapability('unbaked_explanations');
   const colors = useMemo(() => demandColors(resolvedTheme), [resolvedTheme]);
   const heatmapOption = useMemo(
     () => (heatmap.data ? buildHeatmapOption(heatmap.data, { colors }) : {}),
@@ -306,6 +310,10 @@ export default function DemandExplorer() {
                   the last 52 history weeks.
                 </p>
               </div>
+              <CapabilityNotice
+                capability={explanations}
+                feature="Explanations for items outside the precomputed set"
+              />
               <DriversPanel item={item} />
             </>
           )}

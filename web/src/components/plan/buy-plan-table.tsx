@@ -1,3 +1,5 @@
+import { emptyPlanText } from '@/lib/solver';
+import { SolverBadge } from './solver-badge';
 import { useRef, useState } from 'react';
 import { format, parseISO } from 'date-fns';
 import {
@@ -134,10 +136,18 @@ export function BuyPlanTable({
         <CardHeader className="flex-row flex-wrap items-center justify-between gap-3">
           <div>
             <CardTitle>Buy plan</CardTitle>
+            <div className="mt-2">
+              <SolverBadge solver={plan.solver} />
+            </div>
             <p className="mt-2 text-sm text-subtle">
               {formatNumber(plan.lines.length)} recommendations · Select a
               product for the full rationale
             </p>
+            {plan.empty_reason && (
+              <p role="status" className="mt-2 text-sm">
+                {emptyPlanText(plan.empty_reason)}
+              </p>
+            )}
           </div>
           <Button
             variant="outline"

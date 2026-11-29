@@ -14,6 +14,9 @@ import {
 } from '@/api/operations-hooks';
 import { PageHeader } from '@/components/layout/page-header';
 import { JobProgress } from '@/components/optimizer/job-progress';
+import { isUnavailable, useCapability } from '@/api/capabilities';
+import { CapabilityNotice } from '@/components/ui/capability-notice';
+
 import { ProofResults } from '@/components/proof/results';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -25,6 +28,7 @@ export default function Proof() {
   const cache = useQueryClient();
   const latest = useLatestBacktest();
   const create = useCreateBacktest();
+  const freshBacktest = useCapability('fresh_backtest');
   const metadata = useMeta();
   const budget = usePlanningStore((state) => state.budget);
   const selected = useSelectedPlan();
@@ -71,13 +75,18 @@ export default function Proof() {
         description="Simulated market — results until TBO data is connected"
         actions={
           <Button
-            disabled={create.isPending || tracker.isRunning}
+            disabled={
+              create.isPending ||
+              tracker.isRunning ||
+              isUnavailable(freshBacktest)
+            }
             onClick={run}
           >
             Run backtest
           </Button>
         }
       />
+      <CapabilityNotice capability={freshBacktest} feature="Fresh backtests" />
       {data && <p className="text-sm text-subtle">{temporaryStorage}</p>}
       {data &&
         selectedBudget !== undefined &&
@@ -148,7 +157,7 @@ export default function Proof() {
           retryLabel="Retry backtest"
         />
       )}
-      {accepted && tracker.progress?.status === 'cancelled' && (
+      {accepted && tracker.progress?.status === 'canceled' && (
         <p role="status" className="text-sm text-subtle">
           Backtest cancelled. Run again to create a new report.
         </p>

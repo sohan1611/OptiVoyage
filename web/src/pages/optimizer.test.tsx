@@ -199,7 +199,7 @@ describe('Optimizer Studio', () => {
       formatINR(exact.metrics.cvar_95!),
     );
     expect(screen.getByRole('region', { name: 'P(loss)' })).toHaveTextContent(
-      formatPct(exact.metrics.prob_loss!),
+      formatPct(exact.metrics.prob_loss),
     );
     expect(screen.getByRole('table', { name: 'Buy plan' })).toBeInTheDocument();
     expect(

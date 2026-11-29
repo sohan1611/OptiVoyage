@@ -4,7 +4,14 @@ import type { JobAccepted, JobEvent } from './types';
 
 const eventSchema = z.object({
   job_id: z.string(),
-  status: z.enum(['queued', 'running', 'succeeded', 'failed', 'cancelled']),
+  status: z.enum([
+    'queued',
+    'running',
+    'succeeded',
+    'failed',
+    'canceled',
+    'expired',
+  ]),
   progress: z.number().min(0).max(1),
   message: z.string(),
   at: z.iso.datetime({ offset: true }),
@@ -16,7 +23,7 @@ export function isJobFinished(
   return (
     status === 'succeeded' ||
     status === 'failed' ||
-    status === 'cancelled' ||
+    status === 'canceled' ||
     status === 'expired'
   );
 }
@@ -85,7 +92,13 @@ export function subscribeJob(
           fallback();
         }
       };
-      for (const name of ['progress', 'succeeded', 'failed', 'cancelled'])
+      for (const name of [
+        'progress',
+        'succeeded',
+        'failed',
+        'canceled',
+        'expired',
+      ])
         connection.addEventListener(name, receive as EventListener);
       connection.onerror = drop;
     } catch {

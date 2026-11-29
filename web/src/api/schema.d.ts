@@ -4,2370 +4,2525 @@
  */
 
 export interface paths {
-  '/health': {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
+    "/health": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getHealth"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    get: operations['getHealth'];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  '/meta': {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
+    "/meta": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Dataset, horizon and catalog counts behind the console */
+        get: operations["getMeta"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    /** Dataset, horizon and catalog counts behind the console */
-    get: operations['getMeta'];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  '/catalog/destinations': {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
+    "/catalog/destinations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listDestinations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    get: operations['listDestinations'];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  '/catalog/products': {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
+    "/catalog/products": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listProducts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    get: operations['listProducts'];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  '/plans': {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
+    "/plans": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Build a fast plan or queue an exact plan for a budget
+         * @description Idempotency-Key applies to queued exact mode.
+         */
+        post: operations["createPlan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    get?: never;
-    put?: never;
-    /** Build a buy plan for a budget (fast mode in M1) */
-    post: operations['createPlan'];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  '/plans/{plan_id}': {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
+    "/plans/{plan_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getPlan"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    get: operations['getPlan'];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  '/forecasts/heatmap': {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
+    "/forecasts/heatmap": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Destination × travel-week demand grid for the planning horizon */
+        get: operations["getDemandHeatmap"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    /** Destination × travel-week demand grid for the planning horizon */
-    get: operations['getDemandHeatmap'];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  '/forecasts/items/{product_id}': {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
+    "/forecasts/items/{product_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** History, unconstrained demand, quantile forecast and drivers for one product */
+        get: operations["getItemForecast"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    /** History, unconstrained demand, quantile forecast and drivers for one product */
-    get: operations['getItemForecast'];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  '/opportunities': {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
+    "/opportunities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listOpportunities"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    get: operations['listOpportunities'];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  '/models/metrics': {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
+    "/models/metrics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Backtest accuracy, calibration and unconstraining quality of the active models */
+        get: operations["getModelMetrics"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    /** Backtest accuracy, calibration and unconstraining quality of the active models */
-    get: operations['getModelMetrics'];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  '/jobs/{job_id}': {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
+    "/jobs/{job_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getJob"];
+        put?: never;
+        post?: never;
+        /** Cancel a queued or running job */
+        delete: operations["cancelJob"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    get: operations['getJob'];
-    put?: never;
-    post?: never;
-    /** Cancel a queued or running job */
-    delete: operations['cancelJob'];
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  '/jobs/{job_id}/events': {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
+    "/jobs/{job_id}/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Stream job progress and completion */
+        get: operations["getJobEvents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    /** Stream job progress and completion */
-    get: operations['getJobEvents'];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  '/plans/frontier': {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
+    "/plans/frontier": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Queue a risk-return frontier across risk aversion values and budgets */
+        post: operations["createFrontier"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    get?: never;
-    put?: never;
-    /** Queue a risk-return frontier across risk aversion values and budgets */
-    post: operations['createFrontier'];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  '/plans/frontier/{frontier_id}': {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
+    "/plans/frontier/{frontier_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getFrontier"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    get: operations['getFrontier'];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  '/risk/simulate': {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
+    "/risk/simulate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["simulateRisk"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    get?: never;
-    put?: never;
-    post: operations['simulateRisk'];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  '/risk/stress-tests': {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
+    "/risk/stress-tests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listStressTests"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    get: operations['listStressTests'];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  '/pricing/{product_id}': {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
+    "/pricing/{product_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getPricingCurve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    get: operations['getPricingCurve'];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  '/timing/{product_id}': {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
+    "/timing/{product_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getTimingAnalysis"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    get: operations['getTimingAnalysis'];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  '/backtests': {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
+    "/backtests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Queue a seasonal strategy comparison on the simulated twin
+         * @description Poll the existing job status URL for a Job; its result_id identifies the completed backtest report.
+         */
+        post: operations["createBacktest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    get?: never;
-    put?: never;
-    /**
-     * Queue a seasonal strategy comparison on the simulated twin
-     * @description Poll the existing job status URL for a Job; its result_id identifies the completed backtest report.
-     */
-    post: operations['createBacktest'];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  '/backtests/latest': {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
+    "/backtests/latest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getLatestBacktest"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    get: operations['getLatestBacktest'];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  '/backtests/{backtest_id}': {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
+    "/backtests/{backtest_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getBacktest"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    get: operations['getBacktest'];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  '/sim/sessions': {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
+    "/sim/sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start a weekly live-operations simulation for a plan */
+        post: operations["createSimSession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    get?: never;
-    put?: never;
-    /** Start a weekly live-operations simulation for a plan */
-    post: operations['createSimSession'];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  '/sim/sessions/{session_id}': {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
+    "/sim/sessions/{session_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getSimSession"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    get: operations['getSimSession'];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  '/sim/sessions/{session_id}/advance': {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
+    "/sim/sessions/{session_id}/advance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Advance the simulation clock by one or more weeks */
+        post: operations["advanceSimSession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    get?: never;
-    put?: never;
-    /** Advance the simulation clock by one or more weeks */
-    post: operations['advanceSimSession'];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  '/sim/sessions/{session_id}/pickup': {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
+    "/sim/sessions/{session_id}/pickup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getSimPickup"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    get: operations['getSimPickup'];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  '/sim/sessions/{session_id}/alerts': {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
+    "/sim/sessions/{session_id}/alerts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listSimAlerts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    get: operations['listSimAlerts'];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  '/sim/sessions/{session_id}/actions': {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
+    "/sim/sessions/{session_id}/actions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Dry runs evaluate the supplied revision. Idempotency keys apply to committed actions. */
+        post: operations["applySimAction"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    get?: never;
-    put?: never;
-    post: operations['applySimAction'];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  '/sim/sessions/{session_id}/timeline': {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
+    "/sim/sessions/{session_id}/timeline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getSimTimeline"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    get: operations['getSimTimeline'];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
-  schemas: {
-    Problem: {
-      type: string;
-      title: string;
-      status: number;
-      detail?: string;
-      instance?: string;
-      errors?: Record<string, never>[];
+    schemas: {
+        Problem: {
+            type: string;
+            title: string;
+            status: number;
+            detail?: string;
+            instance?: string;
+            errors?: Record<string, never>[];
+        };
+        HealthResponse: {
+            status: string;
+            version: string;
+            engine_version: string;
+            environment: string;
+        };
+        DatasetInfo: {
+            /** @example small */
+            preset: string;
+            /** @example 948a1b8aa872 */
+            config_hash: string;
+            seed: number;
+            /**
+             * Format: date
+             * @description Decision date; data after it is hidden
+             */
+            as_of: string;
+            /** Format: date */
+            history_start: string;
+            /**
+             * Format: date
+             * @description First travel week that can be planned
+             */
+            horizon_start: string;
+            /**
+             * Format: date
+             * @description Last travel week that can be planned
+             */
+            horizon_end: string;
+            /** Format: date-time */
+            generated_at: string;
+            /** @description Whether the underlying dataset was simulated */
+            simulated: boolean;
+            source: string;
+        };
+        CatalogCounts: {
+            destinations: number;
+            suppliers: number;
+            hotel_products: number;
+            flight_products: number;
+            /** @description Allotment offers open at the as-of date for travel in the horizon */
+            open_offers: number;
+        };
+        MetaResponse: {
+            dataset: components["schemas"]["DatasetInfo"];
+            counts: components["schemas"]["CatalogCounts"];
+            /** @constant */
+            currency: "INR";
+            engine_version: string;
+            /** @example 50000000 */
+            default_budget: number;
+            /** @description Free-profile limits keyed by custom_frontier, fresh_backtest, stress_tests, oversized_risk, unbaked_explanations, unbaked_explanation_weeks, and concurrent_compute. */
+            capabilities: {
+                [key: string]: components["schemas"]["Capability"];
+            };
+            build: components["schemas"]["BuildInfo"];
+        };
+        Capability: {
+            available: boolean;
+            /** @description Problem detail returned when the feature is restricted */
+            reason: string | null;
+            alternative: string | null;
+        };
+        BuildInfo: {
+            api_version: string;
+            engine_version: string;
+            git_sha: string | null;
+            /** Format: date-time */
+            built_at: string | null;
+            /** @enum {string} */
+            profile: "normal" | "free";
+            /**
+             * @description Default source for restricted computations
+             * @enum {string}
+             */
+            compute_mode: "baked" | "live";
+        };
+        Destination: {
+            /** @example goa */
+            destination_id: string;
+            name: string;
+            country: string;
+            region: string;
+            dest_type: string;
+            airport: string;
+            lat: number;
+            lon: number;
+            is_international: boolean;
+            product_count: number;
+            open_offer_count: number;
+        };
+        DestinationList: {
+            items: components["schemas"]["Destination"][];
+        };
+        /** @enum {string} */
+        ProductKind: "hotel_room" | "flight_block";
+        Product: {
+            product_id: string;
+            kind: components["schemas"]["ProductKind"];
+            name: string;
+            destination_id: string;
+            supplier_id: string;
+            supplier_name: string;
+            star_band: number | null;
+            room_type: string | null;
+            origin: string | null;
+            /** @description Weekly units available to TBO */
+            capacity: number;
+            base_rate: number;
+            lot_size: number;
+            min_units: number;
+        };
+        ProductPage: {
+            items: components["schemas"]["Product"][];
+            total: number;
+            limit: number;
+            offset: number;
+        };
+        /** @enum {string} */
+        PlanMode: "fast" | "exact";
+        PlanRequest: {
+            /** @description Maximum spend in INR */
+            budget: number;
+            /** @default fast */
+            mode: components["schemas"]["PlanMode"];
+            /**
+             * @description Risk penalty coefficient used by exact planning
+             * @default 0.5
+             */
+            risk_aversion: number;
+            /** @default 0.95 */
+            alpha: number;
+            /** @default 0.25 */
+            max_destination_share: number;
+            /** @default 0.2 */
+            max_supplier_share: number;
+            /** @default null */
+            destination_ids: string[] | null;
+            /** @default null */
+            kinds: components["schemas"]["ProductKind"][] | null;
+            /**
+             * Format: date
+             * @description ISO Monday
+             * @default null
+             */
+            horizon_start: string | null;
+            /**
+             * Format: date
+             * @description ISO Monday
+             * @default null
+             */
+            horizon_end: string | null;
+        };
+        ReasonCode: {
+            /** @enum {string} */
+            code: "DEMAND_SURGE" | "SELLOUT_HISTORY" | "RATE_BELOW_CURVE" | "EVENT" | "SAFE_SALVAGE" | "HIGH_MARGIN";
+            /** @example Sold out 3 of the last 4 years */
+            label: string;
+        };
+        PlanLine: {
+            line_id: string;
+            product_id: string;
+            product_name: string;
+            kind: components["schemas"]["ProductKind"];
+            destination_id: string;
+            destination_name: string;
+            supplier_id: string;
+            supplier_name: string;
+            /** Format: date */
+            travel_week: string;
+            offer_id: string;
+            /** Format: date */
+            buy_by: string;
+            /** @description Units to pre-buy (multiple of lot_size) */
+            quantity: number;
+            lot_size: number;
+            unit_cost: number;
+            selling_price: number;
+            salvage_value: number;
+            /** @description quantity × unit_cost */
+            spend: number;
+            demand_p10: number;
+            demand_p50: number;
+            demand_p90: number;
+            expected_sales: number;
+            /** @description Expected net sales proceeds plus recovery on unsold units minus acquisition spend in INR */
+            expected_profit: number;
+            /** @description P(demand ≥ quantity) */
+            sell_through_probability: number;
+            critical_ratio: number;
+            reasons: components["schemas"]["ReasonCode"][];
+        };
+        PlanMetrics: {
+            budget: number;
+            spend: number;
+            budget_utilization: number;
+            expected_revenue: number;
+            /** @description Expected net sales proceeds plus recovery on unsold units minus acquisition spend in INR */
+            expected_profit: number;
+            /** @description Expected profit divided by acquisition spend. Null when spend is zero. */
+            expected_roi: number | null;
+            units_bought: number;
+            expected_units_sold: number;
+            expected_sell_through: number;
+            expected_unsold_units: number;
+            expected_unsold_cost: number;
+            expected_lost_sales_units: number;
+            candidates_considered: number;
+            lines: number;
+            /** @enum {string} */
+            method: "greedy_lagrangian" | "milp_cvar";
+            solve_ms: number;
+            /** @description 95th percentile of loss in INR where loss is negative profit. Positive denotes loss. Null for fast plans. */
+            var_95?: number | null;
+            /** @description Average of the worst 5 percent of losses in INR where loss is negative profit. Positive denotes loss. Null for fast plans. */
+            cvar_95?: number | null;
+            /** @description Probability of negative profit; null for fast plans */
+            prob_loss?: number | null;
+        };
+        AllocationSlice: {
+            key: string;
+            label: string;
+            spend: number;
+            units: number;
+            /** @description Expected net sales proceeds plus recovery on unsold units minus acquisition spend in INR */
+            expected_profit: number;
+        };
+        PlanAllocation: {
+            by_destination: components["schemas"]["AllocationSlice"][];
+            by_kind: components["schemas"]["AllocationSlice"][];
+            by_week: components["schemas"]["AllocationSlice"][];
+        };
+        SolverInfo: {
+            requested: components["schemas"]["PlanMode"];
+            /** @enum {string} */
+            actual: "greedy_lagrangian" | "milp_cvar";
+            /**
+             * @description Optimal denotes the solver-reported status for the modeled allocation problem.
+             * @enum {string}
+             */
+            status: "optimal" | "feasible" | "fallback" | "heuristic";
+            /** @description Solver-reported relative MIP gap */
+            gap: number | null;
+            /** @description Seconds allowed per MILP invocation */
+            time_limit_s: number | null;
+            fallback_reason: string | null;
+        };
+        /** @enum {string} */
+        EmptyReason: "budget_below_cheapest_lot" | "no_open_offers" | "caps_exclude_everything" | "no_allocation_selected" | "legacy_empty_plan";
+        PlanResponse: {
+            plan_id: string;
+            /** Format: date-time */
+            created_at: string;
+            request: components["schemas"]["PlanRequest"];
+            metrics: components["schemas"]["PlanMetrics"];
+            allocation: components["schemas"]["PlanAllocation"];
+            lines: components["schemas"]["PlanLine"][];
+            solver: components["schemas"]["SolverInfo"];
+            /** @description Reason code when the plan bought no inventory */
+            empty_reason: components["schemas"]["EmptyReason"] | null;
+        };
+        HeatmapCell: {
+            destination_id: string;
+            /** Format: date */
+            week: string;
+            p10: number;
+            /** @description Sum of item P50 demand for the destination and week */
+            p50: number;
+            p90: number;
+            /** @description P50 ÷ same week last year − 1 */
+            yoy_lift: number | null;
+            /** @description Strongest calendar event in that week */
+            event: string | null;
+        };
+        DemandHeatmap: {
+            weeks: string[];
+            destinations: components["schemas"]["Destination"][];
+            cells: components["schemas"]["HeatmapCell"][];
+        };
+        HistoryPoint: {
+            /** Format: date */
+            stay_week: string;
+            bookings: number;
+            unconstrained: number;
+            sold_out: boolean;
+        };
+        ForecastPoint: {
+            /** Format: date */
+            stay_week: string;
+            q05: number;
+            q10: number;
+            q25: number;
+            q50: number;
+            q75: number;
+            q90: number;
+            q95: number;
+        };
+        CalendarMarker: {
+            name: string;
+            kind: string;
+            /** Format: date */
+            start_date: string;
+            /** Format: date */
+            end_date: string;
+            intensity: number;
+        };
+        Driver: {
+            feature: string;
+            /** @example Christmas week */
+            label: string;
+            /** @description SHAP contribution in units of demand */
+            contribution: number;
+        };
+        ModelInfo: {
+            /** @example lightgbm_quantile_cqr */
+            name: string;
+            version: string;
+            /** Format: date-time */
+            trained_at: string;
+        };
+        ItemForecast: {
+            product: components["schemas"]["Product"];
+            history: components["schemas"]["HistoryPoint"][];
+            forecast: components["schemas"]["ForecastPoint"][];
+            events: components["schemas"]["CalendarMarker"][];
+            /** Format: date */
+            driver_week: string;
+            drivers: components["schemas"]["Driver"][];
+            model: components["schemas"]["ModelInfo"];
+        };
+        Opportunity: {
+            /** @description product_id + travel week */
+            item_id: string;
+            product_id: string;
+            product_name: string;
+            kind: components["schemas"]["ProductKind"];
+            destination_id: string;
+            destination_name: string;
+            /** Format: date */
+            travel_week: string;
+            score: number;
+            demand_p50: number;
+            demand_gap: number;
+            unit_cost: number;
+            market_rate: number;
+            /** @description 1 − unit_cost ÷ market_rate */
+            rate_discount: number;
+            /** @description Expected selling price − unit cost */
+            margin: number;
+            sell_through_probability: number;
+            reasons: components["schemas"]["ReasonCode"][];
+        };
+        OpportunityPage: {
+            items: components["schemas"]["Opportunity"][];
+            total: number;
+            limit: number;
+            offset: number;
+        };
+        SegmentMetric: {
+            /**
+             * @example lead 8
+             * @example beach
+             */
+            segment: string;
+            wape: number;
+            coverage_p10_p90: number;
+            rows: number;
+        };
+        CalibrationPoint: {
+            nominal: number;
+            empirical: number;
+        };
+        ModelMetrics: {
+            model: components["schemas"]["ModelInfo"];
+            wape: number;
+            pinball: number;
+            coverage_p10_p90: number;
+            bias: number;
+            baseline_wape_seasonal_naive: number;
+            baseline_wape_moving_average: number;
+            by_lead: components["schemas"]["SegmentMetric"][];
+            by_dest_type: components["schemas"]["SegmentMetric"][];
+            calibration: components["schemas"]["CalibrationPoint"][];
+            unconstraining_recovery: number;
+            unconstraining_wape: number;
+            raw_bookings_wape: number;
+        };
+        /** @enum {string} */
+        JobKind: "exact_plan" | "frontier" | "risk_simulation" | "backtest";
+        /**
+         * @description Expired records remain visible for one additional job retention interval. Completed resources have separate identifiers.
+         * @enum {string}
+         */
+        JobStatus: "queued" | "running" | "succeeded" | "failed" | "canceled" | "expired";
+        Job: {
+            job_id: string;
+            kind: components["schemas"]["JobKind"];
+            status: components["schemas"]["JobStatus"];
+            progress: number;
+            message: string;
+            /** Format: date-time */
+            created_at: string;
+            /**
+             * Format: date-time
+             * @description Null until execution starts
+             */
+            started_at: string | null;
+            /**
+             * Format: date-time
+             * @description Null until the job finishes
+             */
+            finished_at: string | null;
+            /** @description Type of result resource; null until a result is available */
+            result_type: string | null;
+            /** @description Identifier of the result resource; null until a result is available */
+            result_id: string | null;
+            /** @description Failure details; null unless the job failed */
+            error: components["schemas"]["Problem"] | null;
+        };
+        JobAccepted: {
+            job_id: string;
+            /**
+             * Format: uri-reference
+             * @description URL for polling the job status
+             */
+            status_url: string;
+            /**
+             * Format: uri-reference
+             * @description URL for the job event stream
+             */
+            events_url: string;
+        };
+        JobEvent: {
+            job_id: string;
+            status: components["schemas"]["JobStatus"];
+            progress: number;
+            message: string;
+            /** Format: date-time */
+            at: string;
+        };
+        FrontierRequest: {
+            /** @description Maximum spend in INR before applying optional multipliers */
+            budget: number;
+            /**
+             * @default [
+             *       0,
+             *       0.1,
+             *       0.25,
+             *       0.5,
+             *       1,
+             *       2
+             *     ]
+             */
+            risk_aversions: number[];
+            /**
+             * @description Each multiplier scales the base budget. Each resulting budget must be at most INR 10 billion.
+             * @default null
+             */
+            budget_multipliers: number[] | null;
+            /** @default 0.95 */
+            alpha: number;
+            /** @default 0.25 */
+            max_destination_share: number;
+            /** @default 0.2 */
+            max_supplier_share: number;
+            /** @default null */
+            destination_ids: string[] | null;
+            /** @default null */
+            kinds: components["schemas"]["ProductKind"][] | null;
+            /**
+             * Format: date
+             * @description First travel week identified by its Monday date
+             * @default null
+             */
+            horizon_start: string | null;
+            /**
+             * Format: date
+             * @description Last travel week identified by its Monday date
+             * @default null
+             */
+            horizon_end: string | null;
+        };
+        FrontierPoint: {
+            risk_aversion: number;
+            /** @description Maximum spend in INR for this point */
+            budget: number;
+            spend: number;
+            /** @description Expected net sales proceeds plus recovery on unsold units minus acquisition spend in INR */
+            expected_profit: number;
+            /** @description 95th percentile of loss in INR where loss is negative profit. A positive value denotes a loss. */
+            var_95: number;
+            /** @description Average of the worst 5 percent of losses in INR where loss is negative profit. A positive value denotes a loss. */
+            cvar_95: number;
+            prob_loss: number;
+            plan_id: string;
+            solver: components["schemas"]["SolverInfo"];
+            /** @description Reason code when the plan bought no inventory */
+            empty_reason: components["schemas"]["EmptyReason"] | null;
+        };
+        Frontier: {
+            frontier_id: string;
+            points: components["schemas"]["FrontierPoint"][];
+            /** @description Zero-based index of the recommended knee point in points */
+            knee_index: number;
+        };
+        RiskRequest: {
+            plan_id: string;
+            /** @default 10000 */
+            n_scenarios: number;
+            /** @default null */
+            stress_ids: string[] | null;
+            /** @description Explicit random seed for reproducible simulation */
+            seed: number;
+        };
+        HistogramBin: {
+            /** @description Lower profit bound in INR (inclusive) */
+            lo: number;
+            /** @description Upper profit bound in INR (exclusive except for the final bin) */
+            hi: number;
+            count: number;
+        };
+        RiskContribution: {
+            line_id: string;
+            destination_id: string;
+            /** @description Contribution to portfolio CVaR in INR */
+            cvar_contribution: number;
+            /** @description Expected net sales proceeds plus recovery on unsold units minus acquisition spend in INR */
+            expected_profit: number;
+        };
+        DestinationRisk: {
+            destination_id: string;
+            spend: number;
+            /** @description Expected net sales proceeds plus recovery on unsold units minus acquisition spend in INR */
+            expected_profit: number;
+            /** @description Contribution to portfolio CVaR in INR */
+            cvar_contribution: number;
+        };
+        StressResult: {
+            stress_id: string;
+            label: string;
+            /** @description Expected net sales proceeds plus recovery on unsold units minus acquisition spend in INR */
+            expected_profit: number;
+            /** @description Average of the worst 5 percent of losses in INR where loss is negative profit. A positive value denotes a loss. */
+            cvar_95: number;
+            prob_loss: number;
+            /** @description Stressed expected profit minus baseline expected profit in INR */
+            delta_profit: number;
+        };
+        RiskReport: {
+            plan_id: string;
+            n_scenarios: number;
+            /** @description Expected net sales proceeds plus recovery on unsold units minus acquisition spend in INR */
+            expected_profit: number;
+            /** @description Standard deviation of scenario profit in INR */
+            std: number;
+            /** @description 95th percentile of loss in INR where loss is negative profit. A positive value denotes a loss. */
+            var_95: number;
+            /** @description Average of the worst 5 percent of losses in INR where loss is negative profit. A positive value denotes a loss. */
+            cvar_95: number;
+            prob_loss: number;
+            expected_sell_through: number;
+            expected_unsold_units: number;
+            expected_unsold_cost: number;
+            expected_lost_sales_units: number;
+            histogram: components["schemas"]["HistogramBin"][];
+            contributions: components["schemas"]["RiskContribution"][];
+            by_destination: components["schemas"]["DestinationRisk"][];
+            stress_results: components["schemas"]["StressResult"][];
+        };
+        StressTest: {
+            stress_id: string;
+            label: string;
+            description: string;
+            /** @enum {string} */
+            kind: "destination_shock" | "cancellation_spike" | "fx_move" | "price_war" | "event_cancelled";
+            parameters: {
+                [key: string]: unknown;
+            };
+        };
+        PricingPoint: {
+            /** @description Selling price per unit in INR */
+            price: number;
+            conversion: number;
+            /** @description Expected units demanded at this price */
+            expected_demand: number;
+            expected_revenue: number;
+            /** @description Expected net sales proceeds plus recovery on unsold units minus acquisition spend in INR */
+            expected_profit: number;
+        };
+        MarkdownStep: {
+            /** @description Days before the travel week starts */
+            days_before: number;
+            /** @description Selling price per unit in INR */
+            price: number;
+            /** @description Condition for applying this markdown */
+            trigger: string;
+        };
+        PricingCurve: {
+            product_id: string;
+            /**
+             * Format: date
+             * @description ISO travel week identified by its Monday date
+             */
+            travel_week: string;
+            unit_cost: number;
+            market_rate: number;
+            current_price: number;
+            optimal_price: number;
+            /** @description Dimensionless price elasticity of demand */
+            elasticity: number;
+            points: components["schemas"]["PricingPoint"][];
+            markdown_ladder: components["schemas"]["MarkdownStep"][];
+        };
+        TimingPoint: {
+            weeks_from_now: number;
+            expected_unit_cost: number;
+            availability_probability: number;
+            /** @description Expected value in INR of buying at this time */
+            expected_value: number;
+        };
+        TimingAnalysis: {
+            product_id: string;
+            /**
+             * Format: date
+             * @description ISO travel week identified by its Monday date
+             */
+            travel_week: string;
+            /** @enum {string} */
+            recommendation: "buy_now" | "wait";
+            /** Format: date */
+            buy_by: string;
+            /** @description Expected change in unit cost in INR by buy_by relative to the current unit cost */
+            expected_rate_change: number;
+            availability_probability: number;
+            rationale: string;
+            points: components["schemas"]["TimingPoint"][];
+        };
+        /** @enum {string} */
+        StrategyId: "naive_last_year" | "proportional" | "newsvendor_greedy" | "optivoyage" | "oracle";
+        /** @enum {string} */
+        SeasonId: "diwali_2024" | "christmas_2024" | "summer_2025" | "diwali_2025" | "christmas_2025" | "summer_2026";
+        BacktestRequest: {
+            /** @description Maximum spend per strategy and season in INR */
+            budget: number;
+            /**
+             * @default [
+             *       "naive_last_year",
+             *       "proportional",
+             *       "newsvendor_greedy",
+             *       "optivoyage",
+             *       "oracle"
+             *     ]
+             */
+            strategies: components["schemas"]["StrategyId"][];
+            /**
+             * @default [
+             *       "diwali_2024",
+             *       "christmas_2024",
+             *       "summer_2025",
+             *       "diwali_2025",
+             *       "christmas_2025",
+             *       "summer_2026"
+             *     ]
+             */
+            seasons: components["schemas"]["SeasonId"][];
+            /**
+             * @description Risk penalty coefficient
+             * @default 0.5
+             */
+            risk_aversion: number;
+            /** @description Explicit random seed for reproducible backtests */
+            seed: number;
+            /**
+             * @description Whole weeks before the first travel Monday to make the decision.
+             * @default 12
+             */
+            decision_lead_weeks: number;
+        };
+        BacktestResult: {
+            strategy: components["schemas"]["StrategyId"];
+            season: components["schemas"]["SeasonId"];
+            /** @description Inventory spend in INR */
+            spend: number;
+            /** @description Net realized receipts including refunds and salvage minus all acquisition spend in INR */
+            realized_profit: number;
+            /** @description Realized profit divided by acquisition spend. Null when spend is zero. */
+            realized_roi: number | null;
+            sell_through: number;
+            unsold_units: number;
+            /** @description Cost of unsold inventory in INR */
+            unsold_cost: number;
+            lost_sales_units: number;
+            /** @description Average of the worst 5 percent of losses in INR where loss is negative profit. A positive value denotes a loss. */
+            cvar_95: number | null;
+        };
+        BacktestSummary: {
+            strategy: components["schemas"]["StrategyId"];
+            /** @description Total realized profit across the requested seasons in INR */
+            total_realized_profit: number;
+            /** @description Arithmetic mean across seasons with positive spend. Null if every season has zero spend. */
+            mean_roi: number | null;
+            mean_sell_through: number;
+            /** @description Lowest seasonal realized profit in INR */
+            worst_season_profit: number;
+            /** @description Total realized profit divided by oracle total realized profit over the same seasons */
+            share_of_oracle: number;
+        };
+        BacktestReport: {
+            request: components["schemas"]["BacktestRequest"];
+            results: components["schemas"]["BacktestResult"][];
+            summary: components["schemas"]["BacktestSummary"][];
+            /** Format: date-time */
+            generated_at: string;
+            /**
+             * @description Results always come from the simulated twin
+             * @constant
+             */
+            simulated: true;
+        };
+        SimSessionRequest: {
+            plan_id: string;
+            /**
+             * Format: date
+             * @description ISO start week identified by its Monday date; null uses the plan simulation start week
+             * @default null
+             */
+            start_week: string | null;
+            /** @description Explicit random seed for reproducible simulation */
+            seed: number;
+        };
+        SimKpis: {
+            /** @description Revenue realized to date in INR */
+            realized_revenue: number;
+            /** @description Net realized receipts including refunds and salvage minus all acquisition spend in INR */
+            realized_profit: number;
+            /** @description Profit in INR for the same plan and simulation clock without operational actions */
+            static_plan_profit: number;
+            units_sold: number;
+            /** @description Projected units remaining unsold at the end of the session */
+            units_unsold_projected: number;
+            sell_through_to_date: number;
+        };
+        SimSession: {
+            session_id: string;
+            plan_id: string;
+            /**
+             * Format: date
+             * @description Current ISO simulation week identified by its Monday date
+             */
+            current_week: string;
+            /**
+             * Format: date
+             * @description First ISO simulation week identified by its Monday date
+             */
+            start_week: string;
+            /**
+             * Format: date
+             * @description Last ISO simulation week identified by its Monday date
+             */
+            end_week: string;
+            /** @enum {string} */
+            status: "running" | "finished";
+            kpis: components["schemas"]["SimKpis"];
+            /** @description Number of product and travel-week items in the session */
+            items: number;
+            /** @description Revision incremented for each applied action or revealed simulation week */
+            version: number;
+        };
+        AdvanceRequest: {
+            /** @default 1 */
+            weeks: number;
+            /**
+             * @description When present, the request is rejected with 409 if the session has moved on; omit to skip the check.
+             * @default null
+             */
+            expected_version: number | null;
+        };
+        PickupPoint: {
+            /** @description Whole weeks before the Monday-dated ISO travel week */
+            lead: number;
+            /** @description Units booked at this lead */
+            bookings_on_hand: number;
+            /** @description 25th percentile of expected bookings on hand in units */
+            expected_p25: number;
+            /** @description 50th percentile of expected bookings on hand in units */
+            expected_p50: number;
+            /** @description 75th percentile of expected bookings on hand in units */
+            expected_p75: number;
+            /** @description Updated demand forecast in units */
+            reforecast_demand: number;
+        };
+        PickupSeries: {
+            weeks: components["schemas"]["PickupPoint"][];
+        };
+        /** @enum {string} */
+        SimActionKind: "reprice" | "release" | "resell" | "top_up" | "hold";
+        SimAlert: {
+            alert_id: string;
+            /**
+             * Format: date
+             * @description ISO simulation week identified by its Monday date
+             */
+            week: string;
+            /** @enum {string} */
+            kind: "pickup_lag" | "pickup_surge" | "release_deadline" | "unsold_stock";
+            product_id: string;
+            product_name: string;
+            /**
+             * Format: date
+             * @description ISO travel week identified by its Monday date
+             */
+            travel_week: string;
+            /** @enum {string} */
+            severity: "info" | "warning" | "critical";
+            message: string;
+            recommended_action: components["schemas"]["SimActionKind"];
+            /** @description Expected change in profit from the recommended action in INR */
+            expected_impact: number;
+            /** @enum {string} */
+            status: "open" | "accepted" | "dismissed";
+        };
+        SimActionRequest: {
+            alert_id: string;
+            action: components["schemas"]["SimActionKind"];
+            /**
+             * @description Action-specific parameters; monetary values are INR
+             * @default null
+             */
+            parameters: {
+                [key: string]: unknown;
+            } | null;
+            /**
+             * @description When present, the request is rejected with 409 if the session has moved on; omit to skip the check.
+             * @default null
+             */
+            expected_version: number | null;
+            /**
+             * @description Evaluate the action and return projected state without applying it
+             * @default false
+             */
+            dry_run: boolean;
+            /**
+             * @description Explicitly permit a top-up above the original plan budget
+             * @default false
+             */
+            allow_budget_overrun: boolean;
+        };
+        SimActionResult: {
+            alert_id: string;
+            action: components["schemas"]["SimActionKind"];
+            applied: boolean;
+            /** @description Expected change in profit from the action in INR */
+            expected_impact: number;
+            message: string;
+            kpis: components["schemas"]["SimKpis"];
+            /** @description Committed revision or the unchanged revision on preview */
+            version: number;
+            dry_run: boolean;
+            /**
+             * @description By default cumulative gross acquisition spend including top-ups must stay within the original plan budget. Refunds do not restore acquisition budget.
+             * @enum {string}
+             */
+            budget_policy: "plan_budget" | "allow_overrun";
+            deltas: components["schemas"]["ActionDeltas"];
+        };
+        ActionDeltas: {
+            /** @description Incremental net cash flow in INR */
+            cash: number;
+            /** @description Incremental gross acquisition spend in INR */
+            spend: number;
+            /** @description Change in acquisition cost of remaining unsold inventory in INR */
+            exposure: number;
+            /** @description Change in remaining unsold units. Resale previews use expected fills and may be fractional. */
+            inventory: number;
+            /** @description Change in expected full-lifecycle profit in INR based on revealed information */
+            projected_profit: number;
+        };
+        SimEvent: {
+            /**
+             * Format: date
+             * @description ISO simulation week identified by its Monday date
+             */
+            week: string;
+            /** @enum {string} */
+            kind: "booking" | "cancellation" | "alert" | "action" | "release" | "resale" | "markdown";
+            product_id: string | null;
+            units: number | null;
+            /** @description Event amount in INR; null when no monetary amount applies */
+            amount: number | null;
+            message: string;
+        };
     };
-    HealthResponse: {
-      status: string;
-      version: string;
-      engine_version: string;
-      environment: string;
+    responses: never;
+    parameters: {
+        /** @description Replay the original result for the same request during its retention period. A different payload with the same key returns 409. */
+        IdempotencyKey: string;
     };
-    DatasetInfo: {
-      /** @example small */
-      preset: string;
-      /** @example 948a1b8aa872 */
-      config_hash: string;
-      seed: number;
-      /**
-       * Format: date
-       * @description Decision date; data after it is hidden
-       */
-      as_of: string;
-      /** Format: date */
-      history_start: string;
-      /**
-       * Format: date
-       * @description First travel week that can be planned
-       */
-      horizon_start: string;
-      /**
-       * Format: date
-       * @description Last travel week that can be planned
-       */
-      horizon_end: string;
-      /** Format: date-time */
-      generated_at: string;
-    };
-    CatalogCounts: {
-      destinations: number;
-      suppliers: number;
-      hotel_products: number;
-      flight_products: number;
-      /** @description Allotment offers open at the as-of date for travel in the horizon */
-      open_offers: number;
-    };
-    MetaResponse: {
-      dataset: components['schemas']['DatasetInfo'];
-      counts: components['schemas']['CatalogCounts'];
-      /** @constant */
-      currency: 'INR';
-      engine_version: string;
-      /** @example 50000000 */
-      default_budget: number;
-    };
-    Destination: {
-      /** @example goa */
-      destination_id: string;
-      name: string;
-      country: string;
-      region: string;
-      dest_type: string;
-      airport: string;
-      lat: number;
-      lon: number;
-      is_international: boolean;
-      product_count: number;
-      open_offer_count: number;
-    };
-    DestinationList: {
-      items: components['schemas']['Destination'][];
-    };
-    /** @enum {string} */
-    ProductKind: 'hotel_room' | 'flight_block';
-    Product: {
-      product_id: string;
-      kind: components['schemas']['ProductKind'];
-      name: string;
-      destination_id: string;
-      supplier_id: string;
-      supplier_name: string;
-      star_band: number | null;
-      room_type: string | null;
-      origin: string | null;
-      /** @description Weekly units available to TBO */
-      capacity: number;
-      base_rate: number;
-      lot_size: number;
-      min_units: number;
-    };
-    ProductPage: {
-      items: components['schemas']['Product'][];
-      total: number;
-      limit: number;
-      offset: number;
-    };
-    /** @enum {string} */
-    PlanMode: 'fast' | 'exact';
-    PlanRequest: {
-      /** @description Maximum spend in INR */
-      budget: number;
-      /** @default fast */
-      mode: components['schemas']['PlanMode'];
-      /**
-       * @description λ; echoed in fast mode, used by exact mode (M3)
-       * @default 0.5
-       */
-      risk_aversion: number;
-      /** @default 0.95 */
-      alpha: number;
-      /** @default 0.25 */
-      max_destination_share: number;
-      /** @default 0.2 */
-      max_supplier_share: number;
-      /** @default null */
-      destination_ids: string[] | null;
-      /** @default null */
-      kinds: components['schemas']['ProductKind'][] | null;
-      /**
-       * Format: date
-       * @default null
-       */
-      horizon_start: string | null;
-      /**
-       * Format: date
-       * @default null
-       */
-      horizon_end: string | null;
-    };
-    ReasonCode: {
-      /** @enum {string} */
-      code:
-        | 'DEMAND_SURGE'
-        | 'SELLOUT_HISTORY'
-        | 'RATE_BELOW_CURVE'
-        | 'EVENT'
-        | 'SAFE_SALVAGE'
-        | 'HIGH_MARGIN';
-      /** @example Sold out 3 of the last 4 years */
-      label: string;
-    };
-    PlanLine: {
-      line_id: string;
-      product_id: string;
-      product_name: string;
-      kind: components['schemas']['ProductKind'];
-      destination_id: string;
-      destination_name: string;
-      supplier_id: string;
-      supplier_name: string;
-      /** Format: date */
-      travel_week: string;
-      offer_id: string;
-      /** Format: date */
-      buy_by: string;
-      /** @description Units to pre-buy (multiple of lot_size) */
-      quantity: number;
-      lot_size: number;
-      unit_cost: number;
-      selling_price: number;
-      salvage_value: number;
-      /** @description quantity × unit_cost */
-      spend: number;
-      demand_p10: number;
-      demand_p50: number;
-      demand_p90: number;
-      expected_sales: number;
-      expected_profit: number;
-      /** @description P(demand ≥ quantity) */
-      sell_through_probability: number;
-      critical_ratio: number;
-      reasons: components['schemas']['ReasonCode'][];
-    };
-    PlanMetrics: {
-      budget: number;
-      spend: number;
-      budget_utilization: number;
-      expected_revenue: number;
-      expected_profit: number;
-      /** @description expected_profit ÷ spend */
-      expected_roi: number;
-      units_bought: number;
-      expected_units_sold: number;
-      expected_sell_through: number;
-      expected_unsold_units: number;
-      expected_unsold_cost: number;
-      expected_lost_sales_units: number;
-      candidates_considered: number;
-      lines: number;
-      /** @enum {string} */
-      method: 'greedy_lagrangian' | 'milp_cvar';
-      solve_ms: number;
-      /** @description Value at risk at 95% confidence in INR; null for fast plans */
-      var_95?: number | null;
-      /** @description Conditional value at risk at 95% confidence in INR; null for fast plans */
-      cvar_95?: number | null;
-      /** @description Probability of negative profit; null for fast plans */
-      prob_loss?: number | null;
-    };
-    AllocationSlice: {
-      key: string;
-      label: string;
-      spend: number;
-      units: number;
-      expected_profit: number;
-    };
-    PlanAllocation: {
-      by_destination: components['schemas']['AllocationSlice'][];
-      by_kind: components['schemas']['AllocationSlice'][];
-      by_week: components['schemas']['AllocationSlice'][];
-    };
-    PlanResponse: {
-      plan_id: string;
-      /** Format: date-time */
-      created_at: string;
-      request: components['schemas']['PlanRequest'];
-      metrics: components['schemas']['PlanMetrics'];
-      allocation: components['schemas']['PlanAllocation'];
-      lines: components['schemas']['PlanLine'][];
-    };
-    HeatmapCell: {
-      destination_id: string;
-      /** Format: date */
-      week: string;
-      p10: number;
-      /** @description Sum of item P50 demand for the destination and week */
-      p50: number;
-      p90: number;
-      /** @description P50 ÷ same week last year − 1 */
-      yoy_lift: number | null;
-      /** @description Strongest calendar event in that week */
-      event: string | null;
-    };
-    DemandHeatmap: {
-      weeks: string[];
-      destinations: components['schemas']['Destination'][];
-      cells: components['schemas']['HeatmapCell'][];
-    };
-    HistoryPoint: {
-      /** Format: date */
-      stay_week: string;
-      bookings: number;
-      unconstrained: number;
-      sold_out: boolean;
-    };
-    ForecastPoint: {
-      /** Format: date */
-      stay_week: string;
-      q05: number;
-      q10: number;
-      q25: number;
-      q50: number;
-      q75: number;
-      q90: number;
-      q95: number;
-    };
-    CalendarMarker: {
-      name: string;
-      kind: string;
-      /** Format: date */
-      start_date: string;
-      /** Format: date */
-      end_date: string;
-      intensity: number;
-    };
-    Driver: {
-      feature: string;
-      /** @example Christmas week */
-      label: string;
-      /** @description SHAP contribution in units of demand */
-      contribution: number;
-    };
-    ModelInfo: {
-      /** @example lightgbm_quantile_cqr */
-      name: string;
-      version: string;
-      /** Format: date-time */
-      trained_at: string;
-    };
-    ItemForecast: {
-      product: components['schemas']['Product'];
-      history: components['schemas']['HistoryPoint'][];
-      forecast: components['schemas']['ForecastPoint'][];
-      events: components['schemas']['CalendarMarker'][];
-      /** Format: date */
-      driver_week: string;
-      drivers: components['schemas']['Driver'][];
-      model: components['schemas']['ModelInfo'];
-    };
-    Opportunity: {
-      /** @description product_id + travel week */
-      item_id: string;
-      product_id: string;
-      product_name: string;
-      kind: components['schemas']['ProductKind'];
-      destination_id: string;
-      destination_name: string;
-      /** Format: date */
-      travel_week: string;
-      score: number;
-      demand_p50: number;
-      demand_gap: number;
-      unit_cost: number;
-      market_rate: number;
-      /** @description 1 − unit_cost ÷ market_rate */
-      rate_discount: number;
-      /** @description Expected selling price − unit cost */
-      margin: number;
-      sell_through_probability: number;
-      reasons: components['schemas']['ReasonCode'][];
-    };
-    OpportunityPage: {
-      items: components['schemas']['Opportunity'][];
-      total: number;
-      limit: number;
-      offset: number;
-    };
-    SegmentMetric: {
-      /**
-       * @example lead 8
-       * @example beach
-       */
-      segment: string;
-      wape: number;
-      coverage_p10_p90: number;
-      rows: number;
-    };
-    CalibrationPoint: {
-      nominal: number;
-      empirical: number;
-    };
-    ModelMetrics: {
-      model: components['schemas']['ModelInfo'];
-      wape: number;
-      pinball: number;
-      coverage_p10_p90: number;
-      bias: number;
-      baseline_wape_seasonal_naive: number;
-      baseline_wape_moving_average: number;
-      by_lead: components['schemas']['SegmentMetric'][];
-      by_dest_type: components['schemas']['SegmentMetric'][];
-      calibration: components['schemas']['CalibrationPoint'][];
-      unconstraining_recovery: number;
-      unconstraining_wape: number;
-      raw_bookings_wape: number;
-    };
-    /** @enum {string} */
-    JobKind: 'exact_plan' | 'frontier' | 'risk_simulation' | 'backtest';
-    /** @enum {string} */
-    JobStatus: 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled';
-    Job: {
-      job_id: string;
-      kind: components['schemas']['JobKind'];
-      status: components['schemas']['JobStatus'];
-      progress: number;
-      message: string;
-      /** Format: date-time */
-      created_at: string;
-      /**
-       * Format: date-time
-       * @description Null until execution starts
-       */
-      started_at: string | null;
-      /**
-       * Format: date-time
-       * @description Null until the job finishes
-       */
-      finished_at: string | null;
-      /** @description Type of result resource; null until a result is available */
-      result_type: string | null;
-      /** @description Identifier of the result resource; null until a result is available */
-      result_id: string | null;
-      /** @description Failure details; null unless the job failed */
-      error: components['schemas']['Problem'] | null;
-    };
-    JobAccepted: {
-      job_id: string;
-      /**
-       * Format: uri-reference
-       * @description URL for polling the job status
-       */
-      status_url: string;
-      /**
-       * Format: uri-reference
-       * @description URL for the job event stream
-       */
-      events_url: string;
-    };
-    JobEvent: {
-      job_id: string;
-      status: components['schemas']['JobStatus'];
-      progress: number;
-      message: string;
-      /** Format: date-time */
-      at: string;
-    };
-    FrontierRequest: {
-      /** @description Maximum spend in INR before applying optional multipliers */
-      budget: number;
-      /**
-       * @default [
-       *       0,
-       *       0.1,
-       *       0.25,
-       *       0.5,
-       *       1,
-       *       2
-       *     ]
-       */
-      risk_aversions: number[];
-      /**
-       * @description Each multiplier scales budget; null uses the base budget only
-       * @default null
-       */
-      budget_multipliers: number[] | null;
-      /** @default 0.95 */
-      alpha: number;
-      /** @default 0.25 */
-      max_destination_share: number;
-      /** @default 0.2 */
-      max_supplier_share: number;
-      /** @default null */
-      destination_ids: string[] | null;
-      /** @default null */
-      kinds: components['schemas']['ProductKind'][] | null;
-      /**
-       * Format: date
-       * @description First travel week identified by its Monday date
-       * @default null
-       */
-      horizon_start: string | null;
-      /**
-       * Format: date
-       * @description Last travel week identified by its Monday date
-       * @default null
-       */
-      horizon_end: string | null;
-    };
-    FrontierPoint: {
-      risk_aversion: number;
-      /** @description Maximum spend in INR for this point */
-      budget: number;
-      spend: number;
-      expected_profit: number;
-      /** @description Value at risk at 95% confidence in INR */
-      var_95: number;
-      /** @description Conditional value at risk at 95% confidence in INR */
-      cvar_95: number;
-      prob_loss: number;
-      plan_id: string;
-    };
-    Frontier: {
-      frontier_id: string;
-      points: components['schemas']['FrontierPoint'][];
-      /** @description Zero-based index of the recommended knee point in points */
-      knee_index: number;
-    };
-    RiskRequest: {
-      plan_id: string;
-      /** @default 10000 */
-      n_scenarios: number;
-      /** @default null */
-      stress_ids: string[] | null;
-      /** @description Explicit random seed for reproducible simulation */
-      seed: number;
-    };
-    HistogramBin: {
-      /** @description Lower profit bound in INR (inclusive) */
-      lo: number;
-      /** @description Upper profit bound in INR (exclusive except for the final bin) */
-      hi: number;
-      count: number;
-    };
-    RiskContribution: {
-      line_id: string;
-      destination_id: string;
-      /** @description Contribution to portfolio CVaR in INR */
-      cvar_contribution: number;
-      expected_profit: number;
-    };
-    DestinationRisk: {
-      destination_id: string;
-      spend: number;
-      expected_profit: number;
-      /** @description Contribution to portfolio CVaR in INR */
-      cvar_contribution: number;
-    };
-    StressResult: {
-      stress_id: string;
-      label: string;
-      expected_profit: number;
-      /** @description Conditional value at risk at 95% confidence in INR */
-      cvar_95: number;
-      prob_loss: number;
-      /** @description Stressed expected profit minus baseline expected profit in INR */
-      delta_profit: number;
-    };
-    RiskReport: {
-      plan_id: string;
-      n_scenarios: number;
-      expected_profit: number;
-      /** @description Standard deviation of scenario profit in INR */
-      std: number;
-      /** @description Value at risk at 95% confidence in INR */
-      var_95: number;
-      /** @description Conditional value at risk at 95% confidence in INR */
-      cvar_95: number;
-      prob_loss: number;
-      expected_sell_through: number;
-      expected_unsold_units: number;
-      expected_unsold_cost: number;
-      expected_lost_sales_units: number;
-      histogram: components['schemas']['HistogramBin'][];
-      contributions: components['schemas']['RiskContribution'][];
-      by_destination: components['schemas']['DestinationRisk'][];
-      stress_results: components['schemas']['StressResult'][];
-    };
-    StressTest: {
-      stress_id: string;
-      label: string;
-      description: string;
-      /** @enum {string} */
-      kind:
-        | 'destination_shock'
-        | 'cancellation_spike'
-        | 'fx_move'
-        | 'price_war'
-        | 'event_cancelled';
-      parameters: {
-        [key: string]: unknown;
-      };
-    };
-    PricingPoint: {
-      /** @description Selling price per unit in INR */
-      price: number;
-      conversion: number;
-      /** @description Expected units demanded at this price */
-      expected_demand: number;
-      expected_revenue: number;
-      expected_profit: number;
-    };
-    MarkdownStep: {
-      /** @description Days before the travel week starts */
-      days_before: number;
-      /** @description Selling price per unit in INR */
-      price: number;
-      /** @description Condition for applying this markdown */
-      trigger: string;
-    };
-    PricingCurve: {
-      product_id: string;
-      /**
-       * Format: date
-       * @description ISO travel week identified by its Monday date
-       */
-      travel_week: string;
-      unit_cost: number;
-      market_rate: number;
-      current_price: number;
-      optimal_price: number;
-      /** @description Dimensionless price elasticity of demand */
-      elasticity: number;
-      points: components['schemas']['PricingPoint'][];
-      markdown_ladder: components['schemas']['MarkdownStep'][];
-    };
-    TimingPoint: {
-      weeks_from_now: number;
-      expected_unit_cost: number;
-      availability_probability: number;
-      /** @description Expected value in INR of buying at this time */
-      expected_value: number;
-    };
-    TimingAnalysis: {
-      product_id: string;
-      /**
-       * Format: date
-       * @description ISO travel week identified by its Monday date
-       */
-      travel_week: string;
-      /** @enum {string} */
-      recommendation: 'buy_now' | 'wait';
-      /** Format: date */
-      buy_by: string;
-      /** @description Expected change in unit cost in INR by buy_by relative to the current unit cost */
-      expected_rate_change: number;
-      availability_probability: number;
-      rationale: string;
-      points: components['schemas']['TimingPoint'][];
-    };
-    /** @enum {string} */
-    StrategyId:
-      | 'naive_last_year'
-      | 'proportional'
-      | 'newsvendor_greedy'
-      | 'optivoyage'
-      | 'oracle';
-    /** @enum {string} */
-    SeasonId:
-      | 'diwali_2024'
-      | 'christmas_2024'
-      | 'summer_2025'
-      | 'diwali_2025'
-      | 'christmas_2025'
-      | 'summer_2026';
-    BacktestRequest: {
-      /** @description Maximum spend per strategy and season in INR */
-      budget: number;
-      /**
-       * @default [
-       *       "naive_last_year",
-       *       "proportional",
-       *       "newsvendor_greedy",
-       *       "optivoyage",
-       *       "oracle"
-       *     ]
-       */
-      strategies: components['schemas']['StrategyId'][];
-      /**
-       * @default [
-       *       "diwali_2024",
-       *       "christmas_2024",
-       *       "summer_2025",
-       *       "diwali_2025",
-       *       "christmas_2025",
-       *       "summer_2026"
-       *     ]
-       */
-      seasons: components['schemas']['SeasonId'][];
-      /**
-       * @description Risk penalty coefficient
-       * @default 0.5
-       */
-      risk_aversion: number;
-      /** @description Explicit random seed for reproducible backtests */
-      seed: number;
-      /**
-       * @description Whole weeks before the first travel Monday to make the decision.
-       * @default 12
-       */
-      decision_lead_weeks: number;
-    };
-    BacktestResult: {
-      strategy: components['schemas']['StrategyId'];
-      season: components['schemas']['SeasonId'];
-      /** @description Inventory spend in INR */
-      spend: number;
-      /** @description Realized profit in INR */
-      realized_profit: number;
-      /** @description Realized profit divided by spend */
-      realized_roi: number;
-      sell_through: number;
-      unsold_units: number;
-      /** @description Cost of unsold inventory in INR */
-      unsold_cost: number;
-      lost_sales_units: number;
-      /** @description Conditional value at risk at 95% confidence in INR; null when unavailable */
-      cvar_95: number | null;
-    };
-    BacktestSummary: {
-      strategy: components['schemas']['StrategyId'];
-      /** @description Total realized profit across the requested seasons in INR */
-      total_realized_profit: number;
-      /** @description Arithmetic mean of seasonal realized ROI */
-      mean_roi: number;
-      mean_sell_through: number;
-      /** @description Lowest seasonal realized profit in INR */
-      worst_season_profit: number;
-      /** @description Total realized profit divided by oracle total realized profit over the same seasons */
-      share_of_oracle: number;
-    };
-    BacktestReport: {
-      request: components['schemas']['BacktestRequest'];
-      results: components['schemas']['BacktestResult'][];
-      summary: components['schemas']['BacktestSummary'][];
-      /** Format: date-time */
-      generated_at: string;
-      /**
-       * @description Results always come from the simulated twin
-       * @constant
-       */
-      simulated: true;
-    };
-    SimSessionRequest: {
-      plan_id: string;
-      /**
-       * Format: date
-       * @description ISO start week identified by its Monday date; null uses the plan simulation start week
-       * @default null
-       */
-      start_week: string | null;
-      /** @description Explicit random seed for reproducible simulation */
-      seed: number;
-    };
-    SimKpis: {
-      /** @description Revenue realized to date in INR */
-      realized_revenue: number;
-      /** @description Profit realized to date in INR */
-      realized_profit: number;
-      /** @description Profit in INR for the same plan and simulation clock without operational actions */
-      static_plan_profit: number;
-      units_sold: number;
-      /** @description Projected units remaining unsold at the end of the session */
-      units_unsold_projected: number;
-      sell_through_to_date: number;
-    };
-    SimSession: {
-      session_id: string;
-      plan_id: string;
-      /**
-       * Format: date
-       * @description Current ISO simulation week identified by its Monday date
-       */
-      current_week: string;
-      /**
-       * Format: date
-       * @description First ISO simulation week identified by its Monday date
-       */
-      start_week: string;
-      /**
-       * Format: date
-       * @description Last ISO simulation week identified by its Monday date
-       */
-      end_week: string;
-      /** @enum {string} */
-      status: 'running' | 'finished';
-      kpis: components['schemas']['SimKpis'];
-      /** @description Number of product and travel-week items in the session */
-      items: number;
-    };
-    AdvanceRequest: {
-      /** @default 1 */
-      weeks: number;
-    };
-    PickupPoint: {
-      /** @description Whole weeks before the Monday-dated ISO travel week */
-      lead: number;
-      /** @description Units booked at this lead */
-      bookings_on_hand: number;
-      /** @description 25th percentile of expected bookings on hand in units */
-      expected_p25: number;
-      /** @description 50th percentile of expected bookings on hand in units */
-      expected_p50: number;
-      /** @description 75th percentile of expected bookings on hand in units */
-      expected_p75: number;
-      /** @description Updated demand forecast in units */
-      reforecast_demand: number;
-    };
-    PickupSeries: {
-      weeks: components['schemas']['PickupPoint'][];
-    };
-    /** @enum {string} */
-    SimActionKind: 'reprice' | 'release' | 'resell' | 'top_up' | 'hold';
-    SimAlert: {
-      alert_id: string;
-      /**
-       * Format: date
-       * @description ISO simulation week identified by its Monday date
-       */
-      week: string;
-      /** @enum {string} */
-      kind: 'pickup_lag' | 'pickup_surge' | 'release_deadline' | 'unsold_stock';
-      product_id: string;
-      product_name: string;
-      /**
-       * Format: date
-       * @description ISO travel week identified by its Monday date
-       */
-      travel_week: string;
-      /** @enum {string} */
-      severity: 'info' | 'warning' | 'critical';
-      message: string;
-      recommended_action: components['schemas']['SimActionKind'];
-      /** @description Expected change in profit from the recommended action in INR */
-      expected_impact: number;
-      /** @enum {string} */
-      status: 'open' | 'accepted' | 'dismissed';
-    };
-    SimActionRequest: {
-      alert_id: string;
-      action: components['schemas']['SimActionKind'];
-      /**
-       * @description Action-specific parameters; monetary values are INR
-       * @default null
-       */
-      parameters: {
-        [key: string]: unknown;
-      } | null;
-    };
-    SimActionResult: {
-      alert_id: string;
-      action: components['schemas']['SimActionKind'];
-      applied: boolean;
-      /** @description Expected change in profit from the action in INR */
-      expected_impact: number;
-      message: string;
-      kpis: components['schemas']['SimKpis'];
-    };
-    SimEvent: {
-      /**
-       * Format: date
-       * @description ISO simulation week identified by its Monday date
-       */
-      week: string;
-      /** @enum {string} */
-      kind:
-        | 'booking'
-        | 'cancellation'
-        | 'alert'
-        | 'action'
-        | 'release'
-        | 'resale'
-        | 'markdown';
-      product_id: string | null;
-      units: number | null;
-      /** @description Event amount in INR; null when no monetary amount applies */
-      amount: number | null;
-      message: string;
-    };
-  };
-  responses: never;
-  parameters: never;
-  requestBodies: never;
-  headers: never;
-  pathItems: never;
+    requestBodies: never;
+    headers: never;
+    pathItems: never;
 }
 export type $defs = Record<string, never>;
 export interface operations {
-  getHealth: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Service status */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['HealthResponse'];
-        };
-      };
-    };
-  };
-  getMeta: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Dataset metadata */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['MetaResponse'];
-        };
-      };
-      /** @description No dataset has been bootstrapped yet */
-      503: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/problem+json': components['schemas']['Problem'];
-        };
-      };
-    };
-  };
-  listDestinations: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description All destinations in the active dataset */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['DestinationList'];
-        };
-      };
-    };
-  };
-  listProducts: {
-    parameters: {
-      query?: {
-        destination_id?: string;
-        kind?: components['schemas']['ProductKind'];
-        limit?: number;
-        offset?: number;
-      };
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description A page of products */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['ProductPage'];
-        };
-      };
-      /** @description Invalid query parameters */
-      422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/problem+json': components['schemas']['Problem'];
-        };
-      };
-    };
-  };
-  createPlan: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody: {
-      content: {
-        'application/json': components['schemas']['PlanRequest'];
-      };
-    };
-    responses: {
-      /** @description Plan created */
-      201: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['PlanResponse'];
-        };
-      };
-      /** @description Exact plan queued when mode is exact */
-      202: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['JobAccepted'];
-        };
-      };
-      /** @description Invalid request */
-      422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/problem+json': components['schemas']['Problem'];
-        };
-      };
-      /** @description exact mode not available on this server */
-      501: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/problem+json': components['schemas']['Problem'];
-        };
-      };
-    };
-  };
-  getPlan: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        plan_id: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description A previously created plan */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['PlanResponse'];
-        };
-      };
-      /** @description Unknown plan */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/problem+json': components['schemas']['Problem'];
-        };
-      };
-    };
-  };
-  getDemandHeatmap: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Heatmap cells */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['DemandHeatmap'];
-        };
-      };
-    };
-  };
-  getItemForecast: {
-    parameters: {
-      query?: {
-        /** @description Travel week whose SHAP drivers to return (default first horizon week) */
-        driver_week?: string | null;
-      };
-      header?: never;
-      path: {
-        product_id: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Item forecast */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['ItemForecast'];
-        };
-      };
-      /** @description Unknown product */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/problem+json': components['schemas']['Problem'];
-        };
-      };
-    };
-  };
-  listOpportunities: {
-    parameters: {
-      query?: {
-        destination_id?: string;
-        kind?: components['schemas']['ProductKind'];
-        limit?: number;
-        offset?: number;
-      };
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Ranked candidate items */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['OpportunityPage'];
-        };
-      };
-    };
-  };
-  getModelMetrics: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Model metrics */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['ModelMetrics'];
-        };
-      };
-    };
-  };
-  getJob: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        job_id: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Current job status and result reference */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['Job'];
-        };
-      };
-      /** @description Unknown job */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/problem+json': components['schemas']['Problem'];
-        };
-      };
-      /** @description Invalid job identifier */
-      422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/problem+json': components['schemas']['Problem'];
-        };
-      };
-    };
-  };
-  cancelJob: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        job_id: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Job cancelled */
-      204: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-      /** @description Unknown job */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/problem+json': components['schemas']['Problem'];
-        };
-      };
-      /** @description Job already finished (succeeded, failed or cancelled) */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/problem+json': components['schemas']['Problem'];
-        };
-      };
-      /** @description Invalid job identifier */
-      422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/problem+json': components['schemas']['Problem'];
-        };
-      };
-    };
-  };
-  getJobEvents: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        job_id: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Server-sent events named progress, succeeded, failed or cancelled. Each data: payload is a JSON-encoded JobEvent. The stream closes after a succeeded, failed or cancelled event. */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          /**
-           * @example event: progress
-           *     data: {"job_id":"job-1","status":"running","progress":0.5,"message":"Solving","at":"2026-11-20T10:00:00Z"}
-           *
-           *     event: succeeded
-           *     data: {"job_id":"job-1","status":"succeeded","progress":1,"message":"Completed","at":"2026-11-20T10:00:01Z"}
-           */
-          'text/event-stream': string;
-        };
-      };
-      /** @description Unknown job */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/problem+json': components['schemas']['Problem'];
-        };
-      };
-      /** @description Invalid job identifier */
-      422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/problem+json': components['schemas']['Problem'];
-        };
-      };
-    };
-  };
-  createFrontier: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody: {
-      content: {
-        'application/json': components['schemas']['FrontierRequest'];
-      };
-    };
-    responses: {
-      /** @description Frontier computation queued */
-      202: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['JobAccepted'];
-        };
-      };
-      /** @description Unknown destination filter */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/problem+json': components['schemas']['Problem'];
-        };
-      };
-      /** @description Invalid request */
-      422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/problem+json': components['schemas']['Problem'];
-        };
-      };
-    };
-  };
-  getFrontier: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        frontier_id: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description A previously computed frontier */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['Frontier'];
-        };
-      };
-      /** @description Unknown frontier */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/problem+json': components['schemas']['Problem'];
-        };
-      };
-      /** @description Invalid frontier identifier */
-      422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/problem+json': components['schemas']['Problem'];
-        };
-      };
-    };
-  };
-  simulateRisk: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody: {
-      content: {
-        'application/json': components['schemas']['RiskRequest'];
-      };
-    };
-    responses: {
-      /** @description Scenario-based risk report */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['RiskReport'];
-        };
-      };
-      /** @description Unknown plan or stress test */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/problem+json': components['schemas']['Problem'];
-        };
-      };
-      /** @description Invalid request */
-      422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/problem+json': components['schemas']['Problem'];
-        };
-      };
-    };
-  };
-  listStressTests: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Available stress tests */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['StressTest'][];
-        };
-      };
-      /** @description Invalid query parameters */
-      422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/problem+json': components['schemas']['Problem'];
-        };
-      };
-    };
-  };
-  getPricingCurve: {
-    parameters: {
-      query: {
-        /** @description ISO travel week identified by its Monday date */
-        travel_week: string;
-      };
-      header?: never;
-      path: {
-        product_id: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Pricing curve and markdown recommendations */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['PricingCurve'];
-        };
-      };
-      /** @description Unknown product or travel week */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/problem+json': components['schemas']['Problem'];
-        };
-      };
-      /** @description Invalid product identifier or travel week (must be a Monday) */
-      422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/problem+json': components['schemas']['Problem'];
-        };
-      };
-    };
-  };
-  getTimingAnalysis: {
-    parameters: {
-      query: {
-        /** @description ISO travel week identified by its Monday date */
-        travel_week: string;
-      };
-      header?: never;
-      path: {
-        product_id: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Purchase timing recommendation and projected rates */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['TimingAnalysis'];
-        };
-      };
-      /** @description Unknown product or travel week */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/problem+json': components['schemas']['Problem'];
-        };
-      };
-      /** @description Invalid product identifier or travel week (must be a Monday) */
-      422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/problem+json': components['schemas']['Problem'];
-        };
-      };
-    };
-  };
-  createBacktest: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody: {
-      content: {
-        'application/json': components['schemas']['BacktestRequest'];
-      };
-    };
-    responses: {
-      /** @description Backtest queued */
-      202: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['JobAccepted'];
-        };
-      };
-      /** @description Invalid request */
-      422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/problem+json': components['schemas']['Problem'];
-        };
-      };
-    };
-  };
-  getLatestBacktest: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Most recently generated backtest report */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['BacktestReport'];
-        };
-      };
-      /** @description No completed backtest report yet */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/problem+json': components['schemas']['Problem'];
-        };
-      };
-      /** @description Invalid query parameters */
-      422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/problem+json': components['schemas']['Problem'];
-        };
-      };
-    };
-  };
-  getBacktest: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        backtest_id: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description A previously generated backtest report */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['BacktestReport'];
-        };
-      };
-      /** @description Unknown backtest */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/problem+json': components['schemas']['Problem'];
-        };
-      };
-      /** @description Invalid backtest identifier */
-      422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/problem+json': components['schemas']['Problem'];
-        };
-      };
-    };
-  };
-  createSimSession: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody: {
-      content: {
-        'application/json': components['schemas']['SimSessionRequest'];
-      };
-    };
-    responses: {
-      /** @description Simulation session created */
-      201: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['SimSession'];
-        };
-      };
-      /** @description Unknown plan */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/problem+json': components['schemas']['Problem'];
-        };
-      };
-      /** @description Invalid request or start week (must be a Monday) */
-      422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/problem+json': components['schemas']['Problem'];
-        };
-      };
-    };
-  };
-  getSimSession: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        session_id: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Simulation session at its current weekly clock */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['SimSession'];
-        };
-      };
-      /** @description Unknown simulation session */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/problem+json': components['schemas']['Problem'];
-        };
-      };
-      /** @description Invalid session identifier */
-      422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/problem+json': components['schemas']['Problem'];
-        };
-      };
-    };
-  };
-  advanceSimSession: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        session_id: string;
-      };
-      cookie?: never;
-    };
-    requestBody: {
-      content: {
-        'application/json': components['schemas']['AdvanceRequest'];
-      };
-    };
-    responses: {
-      /** @description Simulation session after advancing the clock */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['SimSession'];
-        };
-      };
-      /** @description Unknown simulation session */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/problem+json': components['schemas']['Problem'];
-        };
-      };
-      /** @description Simulation session already finished */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/problem+json': components['schemas']['Problem'];
-        };
-      };
-      /** @description Invalid session identifier or request */
-      422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/problem+json': components['schemas']['Problem'];
-        };
-      };
-    };
-  };
-  getSimPickup: {
-    parameters: {
-      query: {
-        product_id: string;
-        /** @description ISO travel week identified by its Monday date */
-        travel_week: string;
-      };
-      header?: never;
-      path: {
-        session_id: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Weekly booking pickup and reforecast for the selected item */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['PickupSeries'];
-        };
-      };
-      /** @description Unknown simulation session, product or travel week */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/problem+json': components['schemas']['Problem'];
-        };
-      };
-      /** @description Invalid identifiers or travel week (must be a Monday) */
-      422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/problem+json': components['schemas']['Problem'];
-        };
-      };
-    };
-  };
-  listSimAlerts: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        session_id: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Simulation alerts and recommended actions */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['SimAlert'][];
-        };
-      };
-      /** @description Unknown simulation session */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/problem+json': components['schemas']['Problem'];
-        };
-      };
-      /** @description Invalid session identifier */
-      422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/problem+json': components['schemas']['Problem'];
-        };
-      };
-    };
-  };
-  applySimAction: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        session_id: string;
-      };
-      cookie?: never;
-    };
-    requestBody: {
-      content: {
-        'application/json': components['schemas']['SimActionRequest'];
-      };
-    };
-    responses: {
-      /** @description Action outcome and updated simulation KPIs */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['SimActionResult'];
-        };
-      };
-      /** @description Unknown simulation session or alert */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/problem+json': components['schemas']['Problem'];
-        };
-      };
-      /** @description Invalid session identifier or action request */
-      422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/problem+json': components['schemas']['Problem'];
-        };
-      };
-    };
-  };
-  getSimTimeline: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        session_id: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Simulation event timeline */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['SimEvent'][];
-        };
-      };
-      /** @description Unknown simulation session */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/problem+json': components['schemas']['Problem'];
-        };
-      };
-      /** @description Invalid session identifier */
-      422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/problem+json': components['schemas']['Problem'];
-        };
-      };
+    getHealth: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Service status */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HealthResponse"];
+                };
+            };
+        };
+    };
+    getMeta: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Dataset metadata */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MetaResponse"];
+                };
+            };
+            /** @description No dataset has been bootstrapped yet */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listDestinations: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description All destinations in the active dataset */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DestinationList"];
+                };
+            };
+        };
+    };
+    listProducts: {
+        parameters: {
+            query?: {
+                destination_id?: string;
+                kind?: components["schemas"]["ProductKind"];
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of products */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductPage"];
+                };
+            };
+            /** @description Invalid query parameters */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createPlan: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Replay the original result for the same request during its retention period. A different payload with the same key returns 409. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlanRequest"];
+            };
+        };
+        responses: {
+            /** @description Reused equivalent queued or running job, or replayed submission by key */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobAccepted"];
+                };
+            };
+            /** @description Plan created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlanResponse"];
+                };
+            };
+            /** @description Exact plan queued when mode is exact */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobAccepted"];
+                };
+            };
+            /** @description Idempotency key already used with a different request */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Invalid request */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Compute slot or job queue unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getPlan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                plan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A previously created plan */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlanResponse"];
+                };
+            };
+            /** @description Unknown plan */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getDemandHeatmap: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Heatmap cells */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DemandHeatmap"];
+                };
+            };
+        };
+    };
+    getItemForecast: {
+        parameters: {
+            query?: {
+                /** @description Travel week whose SHAP drivers to return (default first horizon week) */
+                driver_week?: string | null;
+            };
+            header?: never;
+            path: {
+                product_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Item forecast */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ItemForecast"];
+                };
+            };
+            /** @description Unknown product */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listOpportunities: {
+        parameters: {
+            query?: {
+                destination_id?: string;
+                kind?: components["schemas"]["ProductKind"];
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Ranked candidate items */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpportunityPage"];
+                };
+            };
+        };
+    };
+    getModelMetrics: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Model metrics */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelMetrics"];
+                };
+            };
+        };
+    };
+    getJob: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Current job status and result reference */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Job"];
+                };
+            };
+            /** @description Unknown job */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Invalid job identifier */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    cancelJob: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Job canceled */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unknown job */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Job already finished (succeeded, failed, canceled or expired) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Invalid job identifier */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getJobEvents: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Server-sent events named progress, succeeded, failed, canceled or expired. Each data: payload is a JSON-encoded JobEvent. The stream closes after a succeeded, failed, canceled or expired event. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example event: progress
+                     *     data: {"job_id":"job-1","status":"running","progress":0.5,"message":"Solving","at":"2026-11-20T10:00:00Z"}
+                     *
+                     *     event: succeeded
+                     *     data: {"job_id":"job-1","status":"succeeded","progress":1,"message":"Completed","at":"2026-11-20T10:00:01Z"}
+                     */
+                    "text/event-stream": string;
+                };
+            };
+            /** @description Unknown job */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Invalid job identifier */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createFrontier: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Replay the original result for the same request during its retention period. A different payload with the same key returns 409. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FrontierRequest"];
+            };
+        };
+        responses: {
+            /** @description Reused equivalent queued or running job, or replayed submission by key */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobAccepted"];
+                };
+            };
+            /** @description Frontier computation queued */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobAccepted"];
+                };
+            };
+            /** @description Idempotency key already used with a different request */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Invalid frontier request or unknown destination filter */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getFrontier: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                frontier_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A previously computed frontier */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Frontier"];
+                };
+            };
+            /** @description Unknown frontier */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Invalid frontier identifier */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    simulateRisk: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RiskRequest"];
+            };
+        };
+        responses: {
+            /** @description Scenario-based risk report */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RiskReport"];
+                };
+            };
+            /** @description Unknown plan */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Invalid request */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listStressTests: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Available stress tests */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StressTest"][];
+                };
+            };
+            /** @description Invalid query parameters */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getPricingCurve: {
+        parameters: {
+            query: {
+                /** @description ISO travel week identified by its Monday date */
+                travel_week: string;
+            };
+            header?: never;
+            path: {
+                product_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Pricing curve and markdown recommendations */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PricingCurve"];
+                };
+            };
+            /** @description Unknown product or travel week */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Invalid product identifier or travel week (must be a Monday) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getTimingAnalysis: {
+        parameters: {
+            query: {
+                /** @description ISO travel week identified by its Monday date */
+                travel_week: string;
+            };
+            header?: never;
+            path: {
+                product_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Purchase timing recommendation and projected rates */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TimingAnalysis"];
+                };
+            };
+            /** @description Unknown product or travel week */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Invalid product identifier or travel week (must be a Monday) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createBacktest: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Replay the original result for the same request during its retention period. A different payload with the same key returns 409. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BacktestRequest"];
+            };
+        };
+        responses: {
+            /** @description Reused equivalent queued or running job, or replayed submission by key */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobAccepted"];
+                };
+            };
+            /** @description Backtest queued */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobAccepted"];
+                };
+            };
+            /** @description Idempotency key already used with a different request */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Invalid request */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getLatestBacktest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Most recently generated backtest report */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BacktestReport"];
+                };
+            };
+            /** @description No completed backtest report yet */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Invalid query parameters */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getBacktest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                backtest_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A previously generated backtest report */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BacktestReport"];
+                };
+            };
+            /** @description Unknown backtest */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Invalid backtest identifier */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createSimSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SimSessionRequest"];
+            };
+        };
+        responses: {
+            /** @description Simulation session created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SimSession"];
+                };
+            };
+            /** @description Unknown plan */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Invalid request or start week (must be a Monday) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getSimSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Simulation session at its current weekly clock */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SimSession"];
+                };
+            };
+            /** @description Unknown simulation session */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Invalid session identifier */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    advanceSimSession: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Replay the original result for the same request during its retention period. A different payload with the same key returns 409. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdvanceRequest"];
+            };
+        };
+        responses: {
+            /** @description Simulation session after advancing the clock */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SimSession"];
+                };
+            };
+            /** @description Unknown simulation session */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Stale expected_version, idempotency key conflict, or a finished session */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Invalid session identifier or request */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getSimPickup: {
+        parameters: {
+            query: {
+                product_id: string;
+                /** @description ISO travel week identified by its Monday date */
+                travel_week: string;
+            };
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Weekly booking pickup and reforecast for the selected item */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PickupSeries"];
+                };
+            };
+            /** @description Unknown simulation session, product or travel week */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Invalid identifiers or travel week (must be a Monday) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listSimAlerts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Simulation alerts and recommended actions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SimAlert"][];
+                };
+            };
+            /** @description Unknown simulation session */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Invalid session identifier */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    applySimAction: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Replay the original result for the same request during its retention period. A different payload with the same key returns 409. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SimActionRequest"];
+            };
+        };
+        responses: {
+            /** @description Action deltas and committed KPIs. Dry runs return current KPIs and projected deltas. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SimActionResult"];
+                };
+            };
+            /** @description Unknown simulation session or alert */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Stale expected_version, idempotency key conflict, or an alert from an earlier week or already resolved */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Invalid session identifier or action request */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getSimTimeline: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Simulation event timeline */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SimEvent"][];
+                };
+            };
+            /** @description Unknown simulation session */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Invalid session identifier */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
     };
-  };
 }

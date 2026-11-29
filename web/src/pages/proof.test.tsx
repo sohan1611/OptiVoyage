@@ -12,6 +12,7 @@ import {
   mockBacktest,
 } from '@/mocks/operations-fixtures';
 import { problem } from '@/mocks/handlers';
+import { freeMeta } from '@/mocks/fixtures';
 import { server } from '@/mocks/node';
 import { formatINR } from '@/lib/format';
 import {
@@ -39,6 +40,20 @@ describe('Proof', () => {
       ),
     ),
   );
+  it('disables fresh backtests with the reason when the server restricts them', async () => {
+    server.use(http.get('*/api/v1/meta', () => HttpResponse.json(freeMeta)));
+    const create = vi.spyOn(api, 'createBacktest');
+    openProof();
+    const note = await screen.findByRole('note', {
+      name: 'Fresh backtests unavailable',
+    });
+    expect(note).toHaveTextContent(
+      freeMeta.capabilities.fresh_backtest?.reason ?? 'missing reason',
+    );
+    expect(note).toHaveTextContent('Use the precomputed results.');
+    expect(screen.getByRole('button', { name: 'Run backtest' })).toBeDisabled();
+    expect(create).not.toHaveBeenCalled();
+  });
   it('resumes a submitted job after remount and shows expiry when the job is gone', async () => {
     const create = vi.spyOn(api, 'createBacktest');
     const jobStatus = vi.spyOn(api, 'job');
@@ -160,7 +175,7 @@ describe('Proof', () => {
     ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Run backtest' })).toBeEnabled();
     const accepted = (await create.mock.results[0]!.value) as JobAccepted;
-    expect((await api.job(accepted.job_id)).status).toBe('cancelled');
+    expect((await api.job(accepted.job_id)).status).toBe('canceled');
   });
   it('shows a failed comparison and allows another run', async () => {
     const create = vi.spyOn(api, 'createBacktest');
@@ -285,6 +300,7 @@ describe('Proof', () => {
     await waitFor(() =>
       expect(create).toHaveBeenCalledWith(
         expect.objectContaining({ budget: 25_000_000, seed: 42 }),
+        expect.any(String),
       ),
     );
     expect(create.mock.calls[0]?.[0]).not.toHaveProperty('seasons');

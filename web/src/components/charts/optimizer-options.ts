@@ -1,4 +1,5 @@
 import type { Frontier, PlanResponse } from '@/api/types';
+import { solverLabel } from '@/lib/solver';
 import { formatINR, formatNumber, formatPct } from '@/lib/format';
 import type { ChartOption } from './echarts';
 
@@ -232,7 +233,8 @@ export function buildFrontierOption(
               '\nExpected profit ' +
               formatINR(Number(value[1])) +
               '\nλ ' +
-              formatNumber(Number(value[2]), 2)
+              formatNumber(Number(value[2]), 2) +
+              frontierSolverText(frontier, value)
           : '';
       },
     },
@@ -284,4 +286,14 @@ export function buildFrontierOption(
       },
     ],
   };
+}
+
+/** Finds the frontier point behind a chart value and describes how it was solved. */
+function frontierSolverText(frontier: Frontier, value: readonly unknown[]) {
+  const point = frontier.points.find(
+    (candidate) =>
+      candidate.risk_aversion === Number(value[2]) &&
+      candidate.expected_profit === Number(value[1]),
+  );
+  return point ? '\n' + solverLabel(point.solver) : '';
 }

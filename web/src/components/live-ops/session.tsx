@@ -1,7 +1,9 @@
 import { downloadSnapshot } from '@/lib/download';
 import { useMeta } from '@/api/hooks';
 import { useCallback, useState } from 'react';
-import type { PlanResponse, SimAlert } from '@/api/types';
+import type { PlanResponse, SimActionInput, SimAlert } from '@/api/types';
+import { ApiError } from '@/api/client';
+import { newIdempotencyKey } from '@/api/idempotency';
 import { usePickup, useSimulation, weekDistance } from '@/api/operations-hooks';
 import { useTheme } from '@/app/theme-context';
 import { EChart } from '@/components/charts/EChart';
@@ -15,7 +17,7 @@ import { ErrorCard } from '@/components/ui/error-card';
 import { QueryState } from '@/components/ui/query-state';
 import { formatINR, formatNumber } from '@/lib/format';
 import { LiveKpis } from './kpis';
-import { AlertActions } from './alert-actions';
+import { AlertActions, type ActionChoice } from './alert-actions';
 import { usePlayback } from './playback';
 
 export function LiveSession({
@@ -30,7 +32,7 @@ export function LiveSession({
   const { resolvedTheme } = useTheme();
   const meta = useMeta();
   const simulation = useSimulation(plan.plan_id, sessionId, onSession);
-  const { session, clock, alerts, timeline, action } = simulation;
+  const { session, clock, alerts, timeline, action, preview } = simulation;
   const current = session.data;
   const [selected, setSelected] = useState('');
   const line =
@@ -44,7 +46,11 @@ export function LiveSession({
     ? weekDistance(current.start_week, current.current_week)
     : 0;
   const last = current ? weekDistance(current.start_week, current.end_week) : 0;
-  const busy = clock.isPending || action.isPending || session.isFetching;
+  const busy =
+    clock.isPending ||
+    action.isPending ||
+    preview.isPending ||
+    session.isFetching;
   const { mutate: moveClock } = clock;
   const advance = useCallback(() => moveClock(step + 1), [moveClock, step]);
   const playback = usePlayback(
@@ -55,19 +61,44 @@ export function LiveSession({
   const seek = (target: number | 'start') => {
     playback.pause();
     action.reset();
+    preview.reset();
     clock.mutate(target);
   };
-  const respond = (alert: SimAlert, accept: boolean, multiplier?: number) => {
+  const actionBody = (
+    alert: SimAlert,
+    accept: boolean,
+    choice?: ActionChoice,
+  ): SimActionInput => ({
+    alert_id: alert.alert_id,
+    action: accept ? alert.recommended_action : 'hold',
+    parameters:
+      accept && choice?.multiplier !== undefined
+        ? { price_multiplier: choice.multiplier }
+        : null,
+    expected_version: current?.version ?? null,
+    allow_budget_overrun: Boolean(accept && choice?.allowOverrun),
+  });
+  const requestPreview = (alert: SimAlert, choice: ActionChoice) => {
     playback.pause();
+    action.reset();
+    preview.mutate(actionBody(alert, true, choice));
+  };
+  const respond = (alert: SimAlert, accept: boolean, choice?: ActionChoice) => {
+    playback.pause();
+    preview.reset();
     action.mutate({
-      alert_id: alert.alert_id,
-      action: accept ? alert.recommended_action : 'hold',
-      parameters:
-        accept && alert.recommended_action === 'reprice'
-          ? { price_multiplier: multiplier }
-          : null,
+      body: actionBody(alert, accept, choice),
+      key: newIdempotencyKey(),
     });
   };
+  const stale = [action.error, preview.error].some(
+    (error) => error instanceof ApiError && error.status === 409,
+  );
+  // A preview is only valid for the session revision it was computed against.
+  const currentPreview =
+    preview.data && preview.data.version === current?.version
+      ? preview.data
+      : undefined;
   return (
     <div className="space-y-5">
       {!sessionId && !current && !clock.isPending && (
@@ -182,14 +213,32 @@ export function LiveSession({
             </p>
           </Card>
           <LiveKpis session={current} />
-          {action.error && (
-            <ErrorCard
-              error={action.error}
-              retry={() => {
-                if (action.variables) action.mutate(action.variables);
-              }}
-              retryLabel="Retry action"
-            />
+          {stale ? (
+            <p role="alert" className="text-sm text-warning">
+              The session moved on; review the updated state before acting
+              again.
+            </p>
+          ) : (
+            <>
+              {action.error && (
+                <ErrorCard
+                  error={action.error}
+                  retry={() => {
+                    if (action.variables) action.mutate(action.variables);
+                  }}
+                  retryLabel="Retry action"
+                />
+              )}
+              {preview.error && (
+                <ErrorCard
+                  error={preview.error}
+                  retry={() => {
+                    if (preview.variables) preview.mutate(preview.variables);
+                  }}
+                  retryLabel="Retry preview"
+                />
+              )}
+            </>
           )}
           {action.data && !action.error && (
             <p role="status" className="text-sm text-success">
@@ -308,6 +357,13 @@ export function LiveSession({
                           <AlertActions
                             alert={alert}
                             busy={busy}
+                            preview={
+                              currentPreview?.alert_id === alert.alert_id
+                                ? currentPreview
+                                : undefined
+                            }
+                            onPreview={requestPreview}
+                            onCancelPreview={preview.reset}
                             respond={respond}
                           />
                         ) : alert.status === 'open' ? (

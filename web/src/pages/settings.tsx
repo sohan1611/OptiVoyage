@@ -21,6 +21,7 @@ import {
   type PlanningPreferences,
 } from '@/lib/planning-preferences';
 import { validateBudget } from '@/components/command-center/budget';
+import { SystemStatus } from '@/components/settings/system-status';
 
 function makeDraft(prefs: PlanningPreferences) {
   return {
@@ -211,6 +212,7 @@ export default function Settings() {
           </div>
         </form>
       </Card>
+      <SystemStatus meta={meta.data} metaError={meta.isError} />
     </>
   );
 }

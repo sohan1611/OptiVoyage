@@ -1,6 +1,11 @@
 import { http, HttpResponse } from 'msw';
 import { z } from 'zod';
-import type { BacktestRequest, Problem } from '@/api/types';
+import type {
+  BacktestRequest,
+  Problem,
+  SimActionResult,
+  SimSession,
+} from '@/api/types';
 import { plans, createMockTask } from './optimizer-fixtures';
 import {
   defaultBacktestRequest,
@@ -140,14 +145,28 @@ export function createOperationsHandlers(pause: () => Promise<void>) {
         await pause();
         const state = sessions.get(String(params.session_id));
         if (!state) return failure(404, 'Start a new simulation session.');
+        const key = request.headers.get('Idempotency-Key');
+        if (key && state.receipts.has(key))
+          return HttpResponse.json(state.receipts.get(key) as SimSession);
         if (state.session.status === 'finished')
           return failure(409, 'Simulation session already finished');
         const parsed = z
-          .object({ weeks: z.number().int().min(1).max(8).default(1) })
+          .object({
+            weeks: z.number().int().min(1).max(8).default(1),
+            expected_version: z.number().int().min(0).nullable().default(null),
+          })
           .safeParse(await json(request));
-        return parsed.success
-          ? HttpResponse.json(advanceSimulation(state, parsed.data.weeks))
-          : failure(422, parsed.error.message);
+        if (!parsed.success) return failure(422, parsed.error.message);
+        if (
+          parsed.data.expected_version !== null &&
+          parsed.data.expected_version !== state.session.version
+        )
+          return failure(409, 'The session has moved on; reload it.');
+        const advanced = structuredClone(
+          advanceSimulation(state, parsed.data.weeks),
+        );
+        if (key) state.receipts.set(key, advanced);
+        return HttpResponse.json(advanced);
       },
     ),
     http.get(
@@ -201,9 +220,20 @@ export function createOperationsHandlers(pause: () => Promise<void>) {
               .record(z.string(), z.unknown())
               .nullable()
               .default(null),
+            expected_version: z.number().int().min(0).nullable().default(null),
+            dry_run: z.boolean().default(false),
+            allow_budget_overrun: z.boolean().default(false),
           })
           .safeParse(await json(request));
         if (!parsed.success) return failure(422, parsed.error.message);
+        const key = request.headers.get('Idempotency-Key');
+        if (key && state.receipts.has(key))
+          return HttpResponse.json(state.receipts.get(key) as SimActionResult);
+        if (
+          parsed.data.expected_version !== null &&
+          parsed.data.expected_version !== state.session.version
+        )
+          return failure(409, 'The session has moved on; reload it.');
         const alert = state.alerts.find(
           (item) => item.alert_id === parsed.data.alert_id,
         );
@@ -252,9 +282,11 @@ export function createOperationsHandlers(pause: () => Promise<void>) {
         )
           return failure(422, 'discount must be between 0 and 1');
         const result = applyAction(state, parsed.data);
-        return result
-          ? HttpResponse.json(result)
-          : failure(422, 'Action could not be applied to this alert.');
+        if (!result)
+          return failure(422, 'Action could not be applied to this alert.');
+        const response = structuredClone(result);
+        if (key && !result.dry_run) state.receipts.set(key, response);
+        return HttpResponse.json(response);
       },
     ),
   ];

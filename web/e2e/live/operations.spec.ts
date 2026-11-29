@@ -47,11 +47,10 @@ test('backtest uses supported seasons and completes, or cancels a long-running c
     expect(status.status()).toBe(200);
     job = (await status.json()) as Job;
   }
-  expect(
-    ['succeeded', 'cancelled'],
-    job.error?.detail ?? job.message,
-  ).toContain(job.status);
-  if (job.status === 'cancelled') {
+  expect(['succeeded', 'canceled'], job.error?.detail ?? job.message).toContain(
+    job.status,
+  );
+  if (job.status === 'canceled') {
     await expect(
       page.getByText('Backtest cancelled. Run again to create a new report.'),
     ).toBeVisible();
@@ -147,12 +146,16 @@ test('session starts, advances to the end, applies a current alert if present, a
         .getByRole('spinbutton')
         .fill(actionable.kind === 'pickup_surge' ? '1.05' : '0.95');
     }
+    await card.getByRole('button', { name: /^Preview / }).click();
+    await expect(
+      card.getByRole('region', { name: /^Preview for / }),
+    ).toBeVisible();
     const applying = page.waitForResponse(
       (result) =>
         result.url().endsWith('/actions') &&
         result.request().method() === 'POST',
     );
-    await card.getByRole('button', { name: /^Accept / }).click();
+    await card.getByRole('button', { name: /^Apply / }).click();
     const applied = await applying;
     expect(applied.status()).toBe(200);
     expect(await applied.json()).toMatchObject({

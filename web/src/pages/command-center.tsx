@@ -16,6 +16,7 @@ import { BudgetControl } from '@/components/command-center/budget-control';
 import { BuyPlanTable } from '@/components/plan/buy-plan-table';
 import { PlanKpis } from '@/components/command-center/plan-kpis';
 import { PageHeader } from '@/components/layout/page-header';
+import { emptyPlanText } from '@/lib/solver';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -184,7 +185,11 @@ export default function CommandCenter() {
                 ) : (
                   <EmptyState
                     title="No inventory fits this plan"
-                    description="Try another budget or review your planning constraints."
+                    description={
+                      plan?.empty_reason
+                        ? emptyPlanText(plan.empty_reason)
+                        : 'Try another budget or review your planning constraints.'
+                    }
                   />
                 )}
               </div>

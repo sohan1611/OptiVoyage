@@ -32,7 +32,7 @@ const definitions: [RegExp, string][] = [
   ],
   [
     /\bROI\b/i,
-    'Return on investment. Profit as a percentage of inventory spend.',
+    'Return on investment. Profit as a percentage of inventory spend; undefined (shown as —) when nothing is bought.',
   ],
   [
     /risk-adjusted (profit|returns)/i,

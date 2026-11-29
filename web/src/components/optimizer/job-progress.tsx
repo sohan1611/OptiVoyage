@@ -37,6 +37,8 @@ export function JobProgress({
     return () => clearInterval(timer);
   }, [started, tracker.isRunning]);
   const progress = tracker.progress;
+  const expired = tracker.expired || progress?.status === 'expired';
+  const attached = 'attached' in accepted && accepted.attached === true;
   return (
     <Card role="region" aria-label={title} className="border-info/30 p-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -45,8 +47,14 @@ export function JobProgress({
           {formatNumber(elapsed)} s elapsed
         </span>
       </div>
+      {attached && (
+        <p className="mt-2 text-xs text-subtle">
+          An identical request was already running, so this view follows that
+          job instead of starting a duplicate.
+        </p>
+      )}
       <p role="status" className="mt-3 text-sm">
-        {tracker.expired ? (
+        {expired ? (
           'Expired. The job is no longer available on the demo server.'
         ) : (
           <>
@@ -56,7 +64,7 @@ export function JobProgress({
           </>
         )}
       </p>
-      {!tracker.expired && (
+      {!expired && (
         <progress
           className="mt-4 h-2 w-full accent-primary"
           aria-label={title + ' progress'}
@@ -70,7 +78,7 @@ export function JobProgress({
             {tracker.polling ? 'Polling every second' : 'Live progress'}
           </span>
         )}
-        {tracker.expired && restart && (
+        {expired && restart && (
           <Button variant="outline" size="sm" onClick={restart}>
             Run again
           </Button>

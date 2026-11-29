@@ -52,8 +52,14 @@ export function formatNumber(value: number, decimals = 0): string {
   return grouped(value, precision(decimals)).replace('-', '−');
 }
 /** Formats a fraction as a percentage, e.g. 0.063 becomes 6.3%. */
-export function formatPct(fraction: number, decimals = 1): string {
-  return Number.isFinite(fraction) && Number.isFinite(fraction * 100)
+/** Formats a fraction as a percentage; null (for example ROI with no spend) renders as a dash. */
+export function formatPct(
+  fraction: number | null | undefined,
+  decimals = 1,
+): string {
+  return fraction != null &&
+    Number.isFinite(fraction) &&
+    Number.isFinite(fraction * 100)
     ? formatNumber(fraction * 100, decimals) + '%'
     : dash;
 }

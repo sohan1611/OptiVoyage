@@ -154,19 +154,38 @@ describe('Live Operations', () => {
     const input = await screen.findByRole('spinbutton', {
       name: /Price multiplier for/,
     });
-    const accept = screen.getByRole('button', { name: /^Accept reprice/ });
+    const accept = screen.getByRole('button', { name: /^Preview reprice/ });
     fireEvent.change(input, { target: { value: '2' } });
     expect(accept).toBeDisabled();
     fireEvent.change(input, { target: { value: '0.9' } });
     const previous = pickup.mock.calls.length;
     await userEvent.click(accept);
-    await screen.findByText('Action applied to inventory.');
+    const preview = await screen.findByRole('region', {
+      name: /^Preview for reprice/,
+    });
+    expect(preview).toHaveTextContent('nothing has been applied yet');
+    expect(preview).toHaveTextContent('Projected profit');
     expect(apply).toHaveBeenCalledWith(
       state.session.session_id,
       expect.objectContaining({
         action: 'reprice',
         parameters: { price_multiplier: 0.9 },
+        dry_run: true,
       }),
+    );
+    await userEvent.click(
+      screen.getByRole('button', { name: /^Apply reprice/ }),
+    );
+    await screen.findByText('Action applied to inventory.');
+    expect(apply).toHaveBeenLastCalledWith(
+      state.session.session_id,
+      expect.objectContaining({
+        action: 'reprice',
+        parameters: { price_multiplier: 0.9 },
+        dry_run: false,
+        expected_version: expect.any(Number) as number,
+      }),
+      expect.any(String),
     );
     await waitFor(() =>
       expect(pickup.mock.calls.length).toBeGreaterThan(previous),
@@ -193,6 +212,33 @@ describe('Live Operations', () => {
       expect(view.router.state.location.search.session).toBeUndefined();
     },
   );
+  it('shows a moved-on notice instead of re-applying when an action is stale', async () => {
+    openLive();
+    await start();
+    await seek(6);
+    await userEvent.click(
+      await screen.findByRole('button', { name: /^Preview release for/ }),
+    );
+    await screen.findByRole('region', { name: /^Preview for release/ });
+    const apply = vi.spyOn(api, 'applySimAction');
+    server.use(
+      http.post(
+        '*/api/v1/sim/sessions/:session_id/actions',
+        () => problem(409, 'Conflict', 'The session has moved on.'),
+        { once: true },
+      ),
+    );
+    await userEvent.click(
+      screen.getByRole('button', { name: /^Apply release for/ }),
+    );
+    expect(
+      await screen.findByText(/The session moved on; review the updated state/),
+    ).toHaveAttribute('role', 'alert');
+    expect(
+      screen.queryByRole('button', { name: 'Retry action' }),
+    ).not.toBeInTheDocument();
+    expect(apply).toHaveBeenCalledTimes(1);
+  });
   it('refreshes a concurrent finished session on an advance conflict', async () => {
     openLive();
     await start();
@@ -242,7 +288,7 @@ describe('Live Operations', () => {
     });
     await seek(6);
     const accept = await screen.findByRole('button', {
-      name: /^Accept release for/,
+      name: /^Preview release for/,
     });
     const kpis = {
       realized_profit: 7_654_321,
@@ -253,18 +299,40 @@ describe('Live Operations', () => {
       units_unsold_projected: 98,
     };
     server.use(
-      http.post('*/api/v1/sim/sessions/:session_id/actions', () =>
-        HttpResponse.json({
-          alert_id: 'response-alert',
-          action: 'release',
-          applied: true,
-          expected_impact: 111,
-          message: 'Inventory released.',
-          kpis,
-        }),
+      http.post(
+        '*/api/v1/sim/sessions/:session_id/actions',
+        async ({ request }) => {
+          const body = (await request.json()) as {
+            alert_id: string;
+            dry_run: boolean;
+            expected_version: number | null;
+          };
+          return HttpResponse.json({
+            alert_id: body.alert_id,
+            action: 'release',
+            applied: !body.dry_run,
+            dry_run: body.dry_run,
+            version: (body.expected_version ?? 0) + (body.dry_run ? 0 : 1),
+            budget_policy: 'plan_budget',
+            deltas: {
+              cash: 111,
+              spend: 0,
+              exposure: -50,
+              inventory: -2,
+              projected_profit: 111,
+            },
+            expected_impact: 111,
+            message: body.dry_run ? 'Release preview.' : 'Inventory released.',
+            kpis,
+          });
+        },
       ),
     );
     await userEvent.click(accept);
+    await screen.findByText('Release preview.');
+    await userEvent.click(
+      screen.getByRole('button', { name: /^Apply release for/ }),
+    );
     await screen.findByText('Inventory released.');
     expect(
       screen.getByRole('region', { name: 'Realized profit' }),
@@ -403,6 +471,10 @@ describe('Live Operations', () => {
     await waitFor(() =>
       expect(screen.queryByText('Pickup retry.')).not.toBeInTheDocument(),
     );
+    await userEvent.click(
+      await screen.findByRole('button', { name: /^Preview release for/ }),
+    );
+    await screen.findByRole('region', { name: /^Preview for release/ });
     server.use(
       http.post(
         '*/api/v1/sim/sessions/:session_id/actions',
@@ -411,7 +483,7 @@ describe('Live Operations', () => {
       ),
     );
     await userEvent.click(
-      await screen.findByRole('button', { name: /^Accept release for/ }),
+      screen.getByRole('button', { name: /^Apply release for/ }),
     );
     await screen.findByText('Action retry.');
     await userEvent.click(screen.getByRole('button', { name: 'Retry action' }));

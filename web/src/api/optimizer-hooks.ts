@@ -7,6 +7,7 @@ import {
 } from '@tanstack/react-query';
 import { api, ApiError } from './client';
 import { isJobFinished, subscribeJob } from './job-events';
+import { newIdempotencyKey } from './idempotency';
 import { toPlanRequest } from './requests';
 import type {
   FrontierInput,
@@ -54,13 +55,14 @@ export function useExactPlan() {
     }: {
       request: PlanRequest;
       baseline: PlanResponse;
-    }) => api.exactPlan(request),
+    }) => api.exactPlan(request, newIdempotencyKey()),
   });
 }
 
 export function useCreateFrontier() {
   return useMutation({
-    mutationFn: (input: FrontierInput) => api.createFrontier(input),
+    mutationFn: (input: FrontierInput) =>
+      api.createFrontier(input, newIdempotencyKey()),
   });
 }
 
@@ -126,7 +128,7 @@ export function useJob(accepted: JobAccepted | undefined) {
     onSuccess: async () => {
       setEvent({
         job_id: id,
-        status: 'cancelled',
+        status: 'canceled',
         progress: query.data?.progress ?? 0,
         message: 'Job cancelled',
         at: new Date().toISOString(),

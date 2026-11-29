@@ -506,6 +506,42 @@ def test_no_leakage_after_the_decision_date(
         np.testing.assert_array_equal(q, baseline[name], err_msg=name)
 
 
+def test_future_and_hidden_mutations_change_evaluation_only(
+    store: DatasetStore, context: SeasonContext, tmp_path: Path
+) -> None:
+    """Decisions ignore later observations and hidden truth, while evaluation sees the change."""
+    window = context.window
+    copy = tmp_path / "datasets" / store.path.name
+    shutil.copytree(store.path, copy)
+    for table, week in EVENT_WEEKS.items():
+        path = copy / "observed" / f"{table}.parquet"
+        frame = pd.read_parquet(path)
+        late = frame[week] >= window.decision_date
+        for column in frame.columns:
+            if column in {"units", "searches", "sold_out_searches"}:
+                frame.loc[late, column] = frame.loc[late, column] * 3
+            elif column in {"avg_price", "rate", "market_rate", "unit_cost"}:
+                frame.loc[late, column] = frame.loc[late, column] * 1.7
+        frame.to_parquet(path, index=False)
+    hidden_files = sorted((copy / "hidden").glob("*.parquet"))
+    assert hidden_files
+    for path in hidden_files:
+        frame = pd.read_parquet(path)
+        floats = [name for name in frame.columns if pd.api.types.is_float_dtype(frame[name])]
+        frame[floats] = frame[floats] * 5.0
+        frame.to_parquet(path, index=False)
+    perturbed = DatasetStore.open(tmp_path, store.path.name)
+    other = build_point_in_time(perturbed, window, seed=7)
+    pd.testing.assert_frame_equal(other.items, context.items)
+    baseline = _decisions(context)
+    for name, q in _decisions(other).items():
+        np.testing.assert_array_equal(q, baseline[name], err_msg=name)
+    # The mutation is real: realized evaluation after the decision date changes.
+    before = realized_outcomes(evaluation_store(store), context.items)
+    after = realized_outcomes(evaluation_store(perturbed), other.items)
+    assert not np.array_equal(before.demand, after.demand)
+
+
 @pytest.mark.slow
 def test_small_preset_backtest(tmp_path: Path) -> None:
     store = ensure_dataset("small", tmp_path)

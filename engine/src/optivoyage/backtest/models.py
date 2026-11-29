@@ -156,7 +156,7 @@ class BacktestResult:
     season: Season
     spend: float
     realized_profit: float
-    realized_roi: float
+    realized_roi: float | None
     sell_through: float
     unsold_units: int
     unsold_cost: float
@@ -174,7 +174,7 @@ class BacktestSummary:
 
     strategy: StrategyId
     total_realized_profit: float
-    mean_roi: float
+    mean_roi: float | None
     mean_sell_through: float
     worst_season_profit: float
     share_of_oracle: float

@@ -25,6 +25,7 @@ from optivoyage.ops.forecast import (
 )
 from optivoyage.ops.market import RESALE_DEPTH_SHARE, RESALE_FILL_PROBABILITY, MarketReveal
 from optivoyage.ops.models import (
+    ActionDeltas,
     AdvanceRequest,
     PickupPoint,
     PickupSeries,
@@ -175,11 +176,14 @@ class OpsSession:
         request: SimSessionRequest,
         *,
         price_extrapolation: PriceExtrapolation = DEFAULT_PRICE_EXTRAPOLATION,
+        plan_budget: float | None = None,
     ) -> None:
         if store.allow_hidden:
             raise ValueError("Operations requires a public DatasetStore")
         self._dataset = store.path.name
         self._request = request
+        self._plan_budget = plan_budget
+        self._revision = 0
         self._start = request.start_week or (week_start(store.config.as_of).date() + WEEK)
         first = week_start(store.config.as_of).date() + WEEK
         if self._start < first:
@@ -450,6 +454,11 @@ class OpsSession:
         self._kpis_cache = (self._lines, self._static, self._current, result)
         return result
 
+    @property
+    def revision(self) -> int:
+        """Return the number of applied actions and revealed simulation weeks."""
+        return self._revision
+
     def summary(self) -> SimSession:
         """Return only the frozen session transport fields, without persistence internals."""
         return SimSession(
@@ -461,6 +470,7 @@ class OpsSession:
             "finished" if self._has_advanced and self._current >= self._end else "running",
             self.kpis(),
             len(self._lines),
+            self._revision,
         )
 
     def pickup(self, line_id: str) -> PickupSeries:
@@ -633,6 +643,10 @@ class OpsSession:
         visible offers but do not trade inventory or generate pickup points.
         Advancing a finished clock is idempotent.
         """
+        if request.expected_version is not None and request.expected_version != self._revision:
+            raise ValueError("expected_version is stale")
+        if self.summary().status == "finished":
+            return self.summary()
         for _ in range(request.weeks):
             if self.summary().status == "finished":
                 break
@@ -645,6 +659,7 @@ class OpsSession:
             self._reveal(target, trade=True)
             self._has_advanced = True
             self._make_alerts()
+            self._revision += 1
         return self.summary()
 
     def _index_offers(self) -> None:
@@ -671,6 +686,9 @@ class OpsSession:
     def _expected(self, state: LineState) -> float:
         return float(self._profit_grid(state) @ WEIGHTS)
 
+    def _spent(self) -> float:
+        return sum(lot.bought * lot.unit_cost for state in self._lines for lot in state.lots)
+
     def _perform(
         self,
         state: LineState,
@@ -678,6 +696,7 @@ class OpsSession:
         params: Mapping[str, object],
         *,
         fills: int | None = None,
+        allow_budget_overrun: bool = False,
     ) -> tuple[LineState, VisibleOffer | None, int, float]:
         allowed = {
             SimActionKind.REPRICE: {"price_multiplier"},
@@ -729,6 +748,14 @@ class OpsSession:
                 raise ValueError(
                     "Top-up units must meet lot/minimum bounds and remaining offer availability"
                 )
+            if (
+                self._plan_budget is not None
+                and not allow_budget_overrun
+                and self._spent() + units * offer.unit_cost > self._plan_budget + 1e-6
+            ):
+                raise ValueError(
+                    "Top-up exceeds plan budget; set allow_budget_overrun to permit it"
+                )
             lot = _lot(offer, units, state.plan.salvage_value)
             return (
                 replace(state, lots=(*state.lots, lot)),
@@ -779,7 +806,10 @@ class OpsSession:
         value = params.get(key, default)
         if isinstance(value, bool) or not isinstance(value, (int, float)):
             raise ValueError(f"{key} must be numeric")
-        return float(value)
+        try:
+            return float(value)
+        except OverflowError as exc:
+            raise ValueError(f"{key} must be finite") from exc
 
     @staticmethod
     def _units(params: Mapping[str, object], default: int) -> int:
@@ -932,7 +962,12 @@ class OpsSession:
         return np.asarray(value + cash[:, None], dtype=np.float64)
 
     def _action_grid(
-        self, state: LineState, action: SimActionKind, params: Mapping[str, object]
+        self,
+        state: LineState,
+        action: SimActionKind,
+        params: Mapping[str, object],
+        *,
+        allow_budget_overrun: bool = False,
     ) -> NDArray[np.float64]:
         if action == SimActionKind.RESELL:
             # Validate the requested order without observing its eventual fill.
@@ -945,7 +980,9 @@ class OpsSession:
                 probabilities @ self._disposal_grids(state, action, fills, discount),
                 dtype=np.float64,
             )
-        updated, _, _, _ = self._perform(state, action, params)
+        updated, _, _, _ = self._perform(
+            state, action, params, allow_budget_overrun=allow_budget_overrun
+        )
         return self._profit_grid(updated)
 
     def _choose_action(self, state: LineState) -> tuple[SimActionKind, dict[str, object], float]:
@@ -1022,6 +1059,9 @@ class OpsSession:
         ):
             first = max(1, ceil(offer.min_units / offer.lot_size))
             last = offer.remaining // offer.lot_size
+            if self._plan_budget is not None and offer.unit_cost > 0:
+                lot_cost = offer.lot_size * offer.unit_cost
+                last = min(last, floor((self._plan_budget - self._spent() + 1e-6) / lot_cost))
             response = self._response(state)
             scale = response.conversion(state.price) / max(
                 response.conversion(self._reference_price(state)), 1e-12
@@ -1119,6 +1159,37 @@ class OpsSession:
             self._alerts += (alert,)
             self._emit(state, "alert", None, impact, alert.message)
 
+    @staticmethod
+    def _action_deltas(
+        state: LineState, updated: LineState, cash: float, impact: float
+    ) -> ActionDeltas:
+        return ActionDeltas(
+            cash,
+            sum(lot.bought * lot.unit_cost for lot in updated.lots[len(state.lots) :]),
+            sum(lot.unsold * lot.unit_cost for lot in updated.lots)
+            - sum(lot.unsold * lot.unit_cost for lot in state.lots),
+            updated.unsold - state.unsold,
+            impact,
+        )
+
+    def _preview_resale(
+        self, state: LineState, params: Mapping[str, object], impact: float
+    ) -> ActionDeltas:
+        units = self._units(params, max(0, floor(self._surplus(state))))
+        discount = self._number(params, "discount", 0.2)
+        fills = np.arange(units + 1, dtype=np.float64)
+        weights = binom.pmf(fills, units, RESALE_FILL_PROBABILITY)
+        stock = np.asarray([lot.unsold for lot in state.lots])
+        sold_by_lot = np.clip(fills[:, None] - (stock.cumsum() - stock), 0, stock)
+        sold = weights @ sold_by_lot
+        costs = np.asarray([lot.unit_cost for lot in state.lots])
+        net_prices = self._resale_price(state, discount) - np.asarray(
+            [lot.salvage_value if state.settled else 0 for lot in state.lots]
+        )
+        return ActionDeltas(
+            float(sold @ net_prices), 0, -float(sold @ costs), -float(sold.sum()), impact
+        )
+
     def apply(self, request: SimActionRequest) -> SimActionResult:
         """Apply an open current-week alert action atomically; invalid actions leave state intact.
 
@@ -1128,7 +1199,13 @@ class OpsSession:
         """
         alert = next((a for a in self._alerts if a.alert_id == request.alert_id), None)
         message, impact, applied = "Unknown alert", 0.0, False
-        if alert is not None:
+        deltas = ActionDeltas()
+        policy: Literal["plan_budget", "allow_overrun"] = (
+            "allow_overrun" if request.allow_budget_overrun else "plan_budget"
+        )
+        if request.expected_version is not None and request.expected_version != self._revision:
+            message = "expected_version is stale"
+        elif alert is not None:
             state = self._alert_state(alert)
             message = "Alert is closed or belongs to a previous week"
             if alert.status == "open" and alert.week == self._current:
@@ -1139,8 +1216,36 @@ class OpsSession:
                         else {}
                     )
                     params.update(request.parameters or {})
-                    estimate = self._action_grid(state, request.action, params)
+                    estimate = self._action_grid(
+                        state,
+                        request.action,
+                        params,
+                        allow_budget_overrun=request.allow_budget_overrun,
+                    )
                     impact = float((estimate - self._profit_grid(state)) @ WEIGHTS)
+                    if request.dry_run:
+                        if request.action == SimActionKind.RESELL:
+                            deltas = self._preview_resale(state, params, impact)
+                        else:
+                            updated, _, _, cash = self._perform(
+                                state,
+                                request.action,
+                                params,
+                                allow_budget_overrun=request.allow_budget_overrun,
+                            )
+                            deltas = self._action_deltas(state, updated, cash, impact)
+                        return SimActionResult(
+                            request.alert_id,
+                            request.action,
+                            False,
+                            impact,
+                            "Previewed action",
+                            self.kpis(),
+                            deltas,
+                            version=self._revision,
+                            dry_run=True,
+                            budget_policy=policy,
+                        )
                     requested_resale = 0
                     fills = None
                     if request.action == SimActionKind.RESELL:
@@ -1154,11 +1259,16 @@ class OpsSession:
                             self._resale_used.get(state.plan.line_id, 0),
                         )
                     updated, offer, units, cash = self._perform(
-                        state, request.action, params, fills=fills
+                        state,
+                        request.action,
+                        params,
+                        fills=fills,
+                        allow_budget_overrun=request.allow_budget_overrun,
                     )
                 except ValueError as exc:
                     message = str(exc)
                 else:
+                    deltas = self._action_deltas(state, updated, cash, impact)
                     if updated is not state:
                         self._lines = tuple(
                             updated if s.plan.line_id == state.plan.line_id else s
@@ -1191,8 +1301,17 @@ class OpsSession:
                     kind = event_kinds.get(request.action, "action")
                     message, applied = f"Applied {request.action}", True
                     self._emit(updated, kind, units, cash, message)
+                    self._revision += 1
         return SimActionResult(
-            request.alert_id, request.action, applied, impact, message, self.kpis()
+            request.alert_id,
+            request.action,
+            applied,
+            impact,
+            message,
+            self.kpis(),
+            deltas,
+            version=self._revision,
+            budget_policy=policy,
         )
 
     def to_dict(self) -> dict[str, Any]:
@@ -1200,6 +1319,8 @@ class OpsSession:
         return {
             "version": 1,
             "dataset": self._dataset,
+            "plan_budget": self._plan_budget,
+            "revision": self._revision,
             "request": self._request.to_dict(),
             "session_id": self._id,
             "start_week": self._start.isoformat(),
@@ -1253,6 +1374,8 @@ class OpsSession:
             raise ValueError("State requires version 1 and the original public dataset")
         self = cls.__new__(cls)
         self._dataset, self._id = value["dataset"], value["session_id"]
+        self._plan_budget = value.get("plan_budget")
+        self._revision = value.get("revision", 0)
         self._request = SimSessionRequest.from_dict(value["request"])
         self._start, self._end, self._current, self._revealed = (
             date.fromisoformat(value[key])

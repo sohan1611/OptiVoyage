@@ -13,12 +13,14 @@ from optivoyage.pipeline.planning import PlanningContext
 from optivoyage_api.errors import ProblemError
 from optivoyage_api.schemas.analytics import FrontierRequest
 from optivoyage_api.schemas.intelligence import Driver, ItemForecast
+from optivoyage_api.services.analytics import normalized_filters
+from optivoyage_api.services.free_profile import restriction_detail
 from optivoyage_api.services.frontiers import FrontierBundle
 
 
 def frontier_key(body: FrontierRequest) -> str:
     """Normalize omitted defaults and the equivalent single base-budget multiplier."""
-    payload = body.model_dump(mode="json")
+    payload = normalized_filters(body.model_dump(mode="json"))
     payload["budget_multipliers"] = payload["budget_multipliers"] or [1.0]
     return json.dumps(payload, sort_keys=True, separators=(",", ":"))
 
@@ -47,12 +49,12 @@ class BakedManifest(BaseModel):
     explanations: int
 
 
-def unavailable(detail: str) -> ProblemError:
+def unavailable(feature: str) -> ProblemError:
     """Describe a request outside the immutable free-hosting demo artifacts."""
     return ProblemError(
         503,
         "Free demo limit",
-        f"Free-hosting limit: {detail} Use the baked defaults or upgrade to a 2 GB instance with the normal profile.",
+        restriction_detail(feature),
     )
 
 
@@ -78,11 +80,11 @@ class BakedStore:
         """Return the normal item payload for a baked product/week without SHAP imports."""
         path = self.path / "items" / item_filename(product_id)
         if not path.is_file():
-            raise unavailable("This item's forecast explanation was not baked.")
+            raise unavailable("unbaked_explanations")
         item = BakedItem.model_validate_json(path.read_bytes())
         week = driver_week if driver_week is not None else item.forecast.driver_week
         if week not in item.drivers:
-            raise unavailable("This forecast explanation week was not baked.")
+            raise unavailable("unbaked_explanation_weeks")
         return item.forecast.model_copy(update={"driver_week": week, "drivers": item.drivers[week]})
 
     def require_frontier(self, body: FrontierRequest) -> None:
@@ -90,7 +92,7 @@ class BakedStore:
         if self.seed != self.manifest.seed or frontier_key(body) != frontier_key(
             self.manifest.frontier_request
         ):
-            raise unavailable("Custom budget-risk frontier parameters were not baked.")
+            raise unavailable("custom_frontier")
 
     def frontier(self) -> FrontierBundle:
         """Read the baked frontier and linked plans for the existing job/persistence flow."""

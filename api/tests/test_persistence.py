@@ -54,6 +54,33 @@ def test_plan_survives_restart_and_has_ordered_lines_and_audit(
         assert plan["plan_id"] in restarted.state.plan_cache._plans
 
 
+def test_legacy_plan_without_solver_diagnostics(api_settings: Settings, tmp_path: Path) -> None:
+    settings = api_settings.model_copy(update={"database_url": f"sqlite:///{tmp_path / 'old.db'}"})
+    application = create_app(settings)
+    with TestClient(application) as client:
+        created = client.post("/api/v1/plans", json={"budget": 1}).json()
+        with Session(application.state.database) as session, session.begin():
+            plan = session.get(Plan, created["plan_id"])
+            assert plan is not None
+            plan.request = {**plan.request, "mode": "exact", "horizon_start": "2026-12-08"}
+            plan.metrics = {
+                key: value
+                for key, value in plan.metrics.items()
+                if key not in {"solver", "empty_reason"}
+            }
+            plan.metrics.update(method="milp_cvar", expected_roi=0)
+
+    with TestClient(create_app(settings)) as client:
+        response = client.get(f"/api/v1/plans/{created['plan_id']}")
+        assert response.status_code == 200, response.text
+        plan = response.json()
+        assert plan["solver"]["status"] == "feasible"
+        assert plan["solver"]["gap"] is None
+        assert plan["metrics"]["expected_roi"] is None
+        assert plan["request"]["horizon_start"] == "2026-12-08"
+        assert plan["empty_reason"] == "legacy_empty_plan"
+
+
 def test_sqlite_migrations_are_repeatable(tmp_path: Path) -> None:
     engine = open_database(f"sqlite:///{tmp_path / 'migrations.db'}")
     try:

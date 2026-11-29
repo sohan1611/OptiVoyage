@@ -43,8 +43,8 @@ def allocate_greedy(
     started = perf_counter()
     if not np.isfinite(budget) or budget <= 0:
         raise ValueError("budget must be finite and positive INR")
-    if not (0 < max_destination_share <= 1 and 0 < max_supplier_share <= 1):
-        raise ValueError("destination and supplier shares must lie in (0, 1]")
+    if not (0 <= max_destination_share <= 1 and 0 <= max_supplier_share <= 1):
+        raise ValueError("destination and supplier shares must lie in [0, 1]")
     n = len(items)
     item_ids = items["item_id"].astype(str).to_numpy()
     dist = distributions if distributions is not None else purchase_distributions(items)

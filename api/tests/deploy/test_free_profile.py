@@ -73,7 +73,7 @@ def wait_plan(client: TestClient, identifier: str) -> dict[str, object]:
         job = client.get(f"/api/v1/jobs/{identifier}").json()
         if job["status"] == "succeeded":
             return dict(client.get(f"/api/v1/plans/{job['result_id']}").json())
-        assert job["status"] not in {"failed", "cancelled"}, job
+        assert job["status"] not in {"failed", "canceled"}, job
         time.sleep(0.01)
     raise AssertionError("Exact plan did not finish")
 
@@ -139,17 +139,31 @@ def test_free_startup_only_reads_baked_artifacts(
         ).model_dump(mode="json")
         assert report["request"]["decision_lead_weeks"] == 12
         before = list(client.app.state.jobs._records)
-        for path, body in [
-            ("/backtests", {"budget": 50_000_000, "seed": 7}),
-            ("/plans/frontier", {"budget": 25_000_000}),
-            ("/risk/simulate", {"plan_id": "unused", "seed": 7, "n_scenarios": 10_001}),
-            ("/risk/simulate", {"plan_id": "unused", "seed": 7, "stress_ids": ["anything"]}),
+        caps = client.get("/api/v1/meta").json()["capabilities"]
+        for feature, path, body in [
+            ("fresh_backtest", "/backtests", {"budget": 50_000_000, "seed": 7}),
+            ("custom_frontier", "/plans/frontier", {"budget": 25_000_000}),
+            (
+                "oversized_risk",
+                "/risk/simulate",
+                {"plan_id": "unused", "seed": 7, "n_scenarios": 10_001},
+            ),
+            (
+                "stress_tests",
+                "/risk/simulate",
+                {"plan_id": "unused", "seed": 7, "stress_ids": ["destination-demand"]},
+            ),
         ]:
             response = client.post("/api/v1" + path, json=body)
             assert response.status_code == 503, response.text
             assert response.headers["content-type"] == "application/problem+json"
-            assert response.json()["detail"]
-        assert client.get("/api/v1/forecasts/items/unused").status_code == 503
+            assert caps[feature]["available"] is False
+            assert caps[feature]["reason"] == response.json()["detail"]
+        with client.app.state.compute_gate:
+            response = client.post("/api/v1/plans", json={"budget": 50_000_000})
+            assert response.status_code == 503
+            assert response.json()["detail"] == caps["concurrent_compute"]["reason"]
+        assert client.get("/api/v1/forecasts/items/unused").status_code == 404
         assert list(client.app.state.jobs._records) == before
     forbidden.assert_not_called()
 
@@ -162,7 +176,7 @@ def wait_frontier(client: TestClient, identifier: str) -> dict[str, object]:
         job = client.get(f"/api/v1/jobs/{identifier}").json()
         if job["status"] == "succeeded":
             return dict(client.get(f"/api/v1/plans/frontier/{job['result_id']}").json())
-        assert job["status"] not in {"failed", "cancelled"}, job
+        assert job["status"] not in {"failed", "canceled"}, job
         time.sleep(0.01)
     raise AssertionError("Frontier did not finish")
 
@@ -242,7 +256,7 @@ def test_evaluated_baked_bundle_serves_identical_metrics(
         {"alpha": 0.9},
         {"max_destination_share": 0.5},
         {"max_supplier_share": 0.5},
-        {"destination_ids": ["unknown"]},
+        {"destination_ids": ["goa"]},
         {"kinds": ["hotel_room"]},
         {"horizon_start": "2026-11-30"},
     ],
@@ -257,6 +271,12 @@ def test_custom_frontier_is_a_free_hosting_limit_before_queueing(
         assert response.headers["content-type"] == "application/problem+json"
         assert "Free-hosting limit" in response.json()["detail"]
         assert not client.app.state.jobs._records
+        meta = client.get("/api/v1/meta").json()
+        assert meta["build"]["compute_mode"] == "baked"
+        capability = meta["capabilities"]["custom_frontier"]
+        assert capability["available"] is False
+        assert capability["reason"] == response.json()["detail"]
+        assert capability["alternative"] in capability["reason"]
 
 
 def test_unbaked_explanations_have_clear_limits(
@@ -265,10 +285,13 @@ def test_unbaked_explanations_have_clear_limits(
     root, context = prepared
     product_id = context.forecast_frame.iloc[0]["product_id"]
     with TestClient(create_app(settings(root, "free", tmp_path / "unbaked.db"))) as client:
-        for path in ("unknown", f"{product_id}?driver_week=2000-01-03"):
-            response = client.get(f"/api/v1/forecasts/items/{path}")
-            assert response.status_code == 503
-            assert "Free-hosting limit" in response.json()["detail"]
+        assert client.get("/api/v1/forecasts/items/unknown").status_code == 404
+        response = client.get(f"/api/v1/forecasts/items/{product_id}?driver_week=2000-01-03")
+        assert response.status_code == 503
+        meta = client.get("/api/v1/meta").json()
+        assert (
+            meta["capabilities"]["unbaked_explanation_weeks"]["reason"] == response.json()["detail"]
+        )
 
 
 def test_baked_coverage_and_explicit_default_multiplier(
@@ -338,7 +361,7 @@ with TestClient(create_app(config)) as client:
     deadline = time.monotonic() + 30
     while time.monotonic() < deadline:
         job = client.get(accepted.json()["status_url"]).json()
-        assert job["status"] not in {"failed", "cancelled"}, job
+        assert job["status"] not in {"failed", "canceled"}, job
         if job["status"] == "succeeded":
             result = client.get("/api/v1/plans/frontier/" + job["result_id"])
             assert result.status_code == 200, result.text

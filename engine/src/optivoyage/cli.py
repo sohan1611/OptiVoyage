@@ -529,7 +529,7 @@ def backtest_strategies(
             row.strategy.value,
             f"{row.spend:,.0f}",
             f"{row.realized_profit:,.0f}",
-            f"{row.realized_roi:.1%}",
+            f"{row.realized_roi:.1%}" if row.realized_roi is not None else "-",
             f"{row.sell_through:.1%}",
             f"{row.realized_profit / oracle[row.season.value]:.1%}"
             if oracle[row.season.value] > 0
@@ -541,7 +541,7 @@ def backtest_strategies(
         summary.add_row(
             item.strategy.value,
             f"{item.total_realized_profit:,.0f}",
-            f"{item.mean_roi:.1%}",
+            f"{item.mean_roi:.1%}" if item.mean_roi is not None else "-",
             f"{item.worst_season_profit:,.0f}",
             f"{item.share_of_oracle:.1%}",
         )

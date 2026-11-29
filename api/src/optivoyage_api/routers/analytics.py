@@ -1,7 +1,6 @@
 """Job, frontier, portfolio risk, pricing and purchase-timing endpoints."""
 
 import json
-from datetime import date
 from typing import Annotated, cast
 
 from fastapi import APIRouter, Depends, Path, Request, Response
@@ -24,10 +23,10 @@ from optivoyage_api.schemas.analytics import (
     StressTest,
     TimingAnalysis,
 )
-from optivoyage_api.schemas.models import JobAccepted
-from optivoyage_api.services.analytics import ReadCache
-from optivoyage_api.services.baked import BakedStore
-from optivoyage_api.services.free_profile import compute
+from optivoyage_api.schemas.models import IdempotencyKey, JobAccepted, Monday
+from optivoyage_api.services.analytics import ReadCache, validate_destination_ids
+from optivoyage_api.services.baked import BakedStore, frontier_key
+from optivoyage_api.services.free_profile import compute, restriction_detail
 from optivoyage_api.services.frontiers import compute_frontier
 from optivoyage_api.services.jobs import Commit, JobManager, Progress
 from optivoyage_api.services.plans import PlanCache
@@ -99,12 +98,19 @@ def job_events(job_id: ResourceId, jobs: Jobs) -> StreamingResponse:
     status_code=202,
     response_model=JobAccepted,
     operation_id="createFrontier",
-    responses=problem_responses(404, 422, 503),
+    responses={200: {"model": JobAccepted}, **problem_responses(409, 422, 503)},
 )
 def create_frontier(
-    body: FrontierRequest, context: Context, cache: Cache, jobs: Jobs, request: Request
+    body: FrontierRequest,
+    context: Context,
+    cache: Cache,
+    jobs: Jobs,
+    request: Request,
+    response: Response,
+    idempotency_key: IdempotencyKey = None,
 ) -> JobAccepted:
     """Queue risk/budget points after validating destination filters against the catalog."""
+    validate_destination_ids(context, body.destination_ids, "destination_ids")
     baked = (
         cast(BakedStore, request.app.state.baked_store)
         if request.app.state.settings.profile == "free"
@@ -112,10 +118,6 @@ def create_frontier(
     )
     if baked is not None:
         baked.require_frontier(body)
-    if body.destination_ids is not None:
-        unknown = set(body.destination_ids) - set(context.destinations["destination_id"])
-        if unknown:
-            raise ProblemError(404, "Not Found", f"Unknown destination: {sorted(unknown)[0]}")
     seed = request.app.state.settings.seed
 
     def work(progress: Progress) -> Commit:
@@ -133,7 +135,12 @@ def create_frontier(
 
         return commit
 
-    return jobs.submit(JobKind.FRONTIER, work)
+    accepted, reused = jobs.submit_request(
+        JobKind.FRONTIER, work, [seed, frontier_key(body)], idempotency_key
+    )
+    if reused:
+        response.status_code = 200
+    return accepted
 
 
 @router.get(
@@ -160,23 +167,27 @@ def simulate_risk(
     body: RiskRequest, context: Context, cache: Cache, request: Request
 ) -> RiskReport:
     """Simulate saved plan lines with an explicit seed, cached by all simulation inputs."""
+    catalogue = {stress.stress_id: stress for stress in list_stress_tests()}
+    ids = sorted(set(body.stress_ids or []))
+    for stress_id in ids:
+        if stress_id not in catalogue:
+            raise ProblemError(
+                422,
+                "Invalid stress selection",
+                f"stress_ids contains unknown stress test: {stress_id}",
+            )
     if request.app.state.settings.profile == "free" and (
         body.n_scenarios > 10_000 or body.stress_ids
     ):
         raise ProblemError(
             503,
             "Free demo limit",
-            "Risk simulations support at most 10,000 scenarios without stress overlays on free hosting.",
+            restriction_detail("stress_tests" if ids else "oversized_risk"),
         )
     with compute(request):
         plan = cache.get(body.plan_id)
         if plan is None:
             raise ProblemError(404, "Not Found", f"Unknown plan: {body.plan_id}")
-        catalogue = {stress.stress_id: stress for stress in list_stress_tests()}
-        ids = sorted(set(body.stress_ids or []))
-        for stress_id in ids:
-            if stress_id not in catalogue:
-                raise ProblemError(404, "Not Found", f"Unknown stress test: {stress_id}")
         read_cache = cast(ReadCache, request.app.state.analytics_cache)
         key = json.dumps(["risk", body.plan_id, body.n_scenarios, body.seed, ids])
         result = read_cache.get(key)
@@ -211,10 +222,8 @@ def stress_tests() -> list[StressTest]:
 
 
 def _product_analysis(
-    product_id: str, travel_week: date, context: PlanningContext, request: Request, kind: str
+    product_id: str, travel_week: Monday, context: PlanningContext, request: Request, kind: str
 ) -> dict[str, object]:
-    if travel_week.weekday() != 0:
-        raise ProblemError(422, "Unprocessable Entity", "travel_week must be a Monday")
     read_cache = cast(ReadCache, request.app.state.analytics_cache)
     key = f"{context.model_info()['version']}:{kind}:{product_id}:{travel_week}"
     result = read_cache.get(key)
@@ -238,7 +247,7 @@ def _product_analysis(
     responses=problem_responses(404, 422),
 )
 def pricing(
-    product_id: ProductId, travel_week: date, context: Context, request: Request
+    product_id: ProductId, travel_week: Monday, context: Context, request: Request
 ) -> PricingCurve:
     """Return model-version-cached price recommendations for a horizon Monday."""
     return PricingCurve.model_validate(
@@ -253,7 +262,7 @@ def pricing(
     responses=problem_responses(404, 422),
 )
 def timing(
-    product_id: ProductId, travel_week: date, context: Context, request: Request
+    product_id: ProductId, travel_week: Monday, context: Context, request: Request
 ) -> TimingAnalysis:
     """Return model-version-cached purchase timing for a horizon Monday."""
     return TimingAnalysis.model_validate(

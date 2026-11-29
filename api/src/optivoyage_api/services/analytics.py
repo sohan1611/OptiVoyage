@@ -5,13 +5,15 @@ from datetime import UTC, datetime
 from threading import Lock
 from uuid import uuid4
 
-from optivoyage.pipeline.planning import PlanParameters, PlanResult
+from optivoyage.pipeline.planning import PlanningContext, PlanParameters, PlanResult
+from optivoyage_api.errors import ProblemError
 from optivoyage_api.schemas.models import (
     PlanAllocation,
     PlanLine,
     PlanMetrics,
     PlanRequest,
     PlanResponse,
+    SolverInfo,
 )
 
 
@@ -40,6 +42,26 @@ class ReadCache:
                 self._values.popitem(last=False)
 
 
+def validate_destination_ids(context: PlanningContext, ids: list[str] | None, field: str) -> None:
+    """Reject input filters containing IDs absent from the active catalog."""
+    unknown = set(ids or ()) - set(context.destinations["destination_id"])
+    if unknown:
+        raise ProblemError(
+            422,
+            "Invalid destination filter",
+            f"{field} contains unknown destination: {min(unknown)}",
+        )
+
+
+def normalized_filters(payload: dict[str, object]) -> dict[str, object]:
+    """Canonicalize set-valued filters for equivalent job requests."""
+    for name in ("destination_ids", "kinds"):
+        values = payload.get(name)
+        if isinstance(values, list):
+            payload[name] = sorted(set(values))
+    return payload
+
+
 def parameters(body: PlanRequest) -> PlanParameters:
     """Map validated transport filters to transport-independent INR planning inputs."""
     return PlanParameters(
@@ -65,4 +87,6 @@ def plan_response(body: PlanRequest, result: PlanResult) -> PlanResponse:
         metrics=PlanMetrics.model_validate(result.metrics),
         allocation=PlanAllocation.model_validate(result.allocation),
         lines=[PlanLine.model_validate(line) for line in result.lines],
+        solver=SolverInfo.model_validate(result.solver),
+        empty_reason=result.empty_reason,
     )

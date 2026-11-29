@@ -3,6 +3,7 @@
 from collections import OrderedDict
 from datetime import UTC, datetime
 from threading import Lock
+from typing import cast
 
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
@@ -11,6 +12,7 @@ from optivoyage_api.db.models import AuditLog, Plan, PlanLine
 from optivoyage_api.db.models import Frontier as FrontierRecord
 from optivoyage_api.schemas.analytics import Frontier
 from optivoyage_api.schemas.models import PlanResponse
+from optivoyage_api.services.frontiers import with_plan_diagnostics
 
 
 class PlanCache:
@@ -40,7 +42,11 @@ class PlanCache:
                 spend=plan.metrics.spend,
                 expected_profit=plan.metrics.expected_profit,
                 request=plan.request.model_dump(mode="json"),
-                metrics=plan.metrics.model_dump(mode="json"),
+                metrics={
+                    **plan.metrics.model_dump(mode="json"),
+                    "solver": plan.solver.model_dump(mode="json"),
+                    "empty_reason": plan.empty_reason,
+                },
                 allocation=plan.allocation.model_dump(mode="json"),
             )
         )
@@ -94,7 +100,20 @@ class PlanCache:
             return None
         with Session(self.engine) as session:
             record = session.get(FrontierRecord, frontier_id)
-            return Frontier.model_validate(record.payload) if record is not None else None
+            if record is None:
+                return None
+            payload = record.payload
+        points = cast(list[dict[str, str]], payload["points"])
+        if any("solver" not in point for point in points):
+            plans = {}
+            for point in points:
+                if "solver" not in point:
+                    plan = self.get(point["plan_id"])
+                    if plan is None:
+                        raise ValueError("Saved frontier is missing its linked plan")
+                    plans[plan.plan_id] = plan
+            payload = with_plan_diagnostics(payload, plans)
+        return Frontier.model_validate(payload)
 
     def _retain(self, plan: PlanResponse) -> None:
         with self._lock:
@@ -128,6 +147,11 @@ class PlanCache:
                     "created_at": created_at,
                     "request": header.request,
                     "metrics": header.metrics,
+                    **(
+                        {key: header.metrics[key] for key in ("solver", "empty_reason")}
+                        if "solver" in header.metrics
+                        else {}
+                    ),
                     "allocation": header.allocation,
                     "lines": [line.line for line in lines],
                 }

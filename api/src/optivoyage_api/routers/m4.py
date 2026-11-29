@@ -1,9 +1,9 @@
 """Seasonal comparison jobs and durable weekly operations endpoints."""
 
-from datetime import date
+from dataclasses import asdict
 from typing import Annotated, cast
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Request, Response
 
 from optivoyage.backtest.models import BacktestReport as EngineReport
 from optivoyage.backtest.models import BacktestRequest as EngineRequest
@@ -26,7 +26,7 @@ from optivoyage_api.schemas.m4 import (
     SimSession,
     SimSessionRequest,
 )
-from optivoyage_api.schemas.models import JobAccepted
+from optivoyage_api.schemas.models import IdempotencyKey, JobAccepted, Monday
 from optivoyage_api.services.backtests import BacktestStore, effective_request
 from optivoyage_api.services.free_profile import require_paid
 from optivoyage_api.services.jobs import Commit, Progress
@@ -65,13 +65,19 @@ Sessions = Annotated[SessionStore, Depends(get_sessions)]
     response_model=JobAccepted,
     status_code=202,
     operation_id="createBacktest",
-    responses=problem_responses(422, 503),
+    responses={200: {"model": JobAccepted}, **problem_responses(409, 422, 503)},
 )
 def create_backtest(
-    body: BacktestRequest, context: Context, jobs: Jobs, reports: Backtests, request: Request
+    body: BacktestRequest,
+    context: Context,
+    jobs: Jobs,
+    reports: Backtests,
+    request: Request,
+    response: Response,
+    idempotency_key: IdempotencyKey = None,
 ) -> JobAccepted:
     """Validate seasons before queueing a cancellable engine comparison."""
-    require_paid(request, "Fresh backtests", "Use the precomputed comparison on the Proof screen.")
+    require_paid(request, "fresh_backtest")
     settings = cast(Settings, request.app.state.settings)
     effective = effective_request(
         body, context.store, sale_price_calibration=settings.sale_price_calibration
@@ -87,7 +93,12 @@ def create_backtest(
 
         return commit
 
-    return jobs.submit(JobKind.BACKTEST, work)
+    accepted, reused = jobs.submit_request(
+        JobKind.BACKTEST, work, asdict(effective), idempotency_key
+    )
+    if reused:
+        response.status_code = 200
+    return accepted
 
 
 @router.get(
@@ -125,8 +136,7 @@ def create_session(body: SimSessionRequest, request: Request, sessions: Sessions
         effective = EngineSessionRequest(body.plan_id, body.seed, body.start_week)
     except ValueError as exc:
         raise ProblemError(422, "Invalid session", str(exc)) from exc
-    result = sessions.create(effective, request.app.state.plan_cache)
-    return SimSession.model_validate(result.to_dict())
+    return sessions.create(effective, request.app.state.plan_cache)
 
 
 @router.get(
@@ -137,7 +147,7 @@ def create_session(body: SimSessionRequest, request: Request, sessions: Sessions
 )
 def get_session(session_id: str, sessions: Sessions) -> SimSession:
     """Read a persisted session's current portfolio and weekly clock."""
-    return SimSession.model_validate(sessions.get(session_id).to_dict())
+    return sessions.get(session_id)
 
 
 @router.post(
@@ -146,10 +156,15 @@ def get_session(session_id: str, sessions: Sessions) -> SimSession:
     operation_id="advanceSimSession",
     responses=problem_responses(404, 409, 422),
 )
-def advance_session(session_id: str, body: AdvanceRequest, sessions: Sessions) -> SimSession:
+def advance_session(
+    session_id: str,
+    body: AdvanceRequest,
+    sessions: Sessions,
+    idempotency_key: IdempotencyKey = None,
+) -> SimSession:
     """Reveal one to eight weeks, stopping at the last travel week."""
-    return SimSession.model_validate(
-        sessions.advance(session_id, EngineAdvance(body.weeks)).to_dict()
+    return sessions.advance(
+        session_id, EngineAdvance(body.weeks, body.expected_version), idempotency_key
     )
 
 
@@ -160,7 +175,7 @@ def advance_session(session_id: str, body: AdvanceRequest, sessions: Sessions) -
     responses=problem_responses(404, 422),
 )
 def get_pickup(
-    session_id: str, product_id: str, travel_week: date, sessions: Sessions
+    session_id: str, product_id: str, travel_week: Monday, sessions: Sessions
 ) -> PickupSeries:
     """Read revealed pickup for a required product and Monday travel-week pair."""
     return PickupSeries.model_validate(
@@ -185,10 +200,25 @@ def list_alerts(session_id: str, sessions: Sessions) -> list[SimAlert]:
     operation_id="applySimAction",
     responses=problem_responses(404, 409, 422),
 )
-def apply_action(session_id: str, body: SimActionRequest, sessions: Sessions) -> SimActionResult:
+def apply_action(
+    session_id: str,
+    body: SimActionRequest,
+    sessions: Sessions,
+    idempotency_key: IdempotencyKey = None,
+) -> SimActionResult:
     """Apply one open alert action with engine validation and durable updated state."""
-    result = sessions.apply(session_id, EngineAction(body.alert_id, body.action, body.parameters))
-    return SimActionResult.model_validate(result.to_dict())
+    return sessions.apply(
+        session_id,
+        EngineAction(
+            body.alert_id,
+            body.action,
+            body.parameters,
+            allow_budget_overrun=body.allow_budget_overrun,
+            expected_version=body.expected_version,
+            dry_run=body.dry_run,
+        ),
+        idempotency_key,
+    )
 
 
 @router.get(

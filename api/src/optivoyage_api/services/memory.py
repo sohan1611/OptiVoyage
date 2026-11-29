@@ -9,6 +9,7 @@ from threading import Lock
 from optivoyage_api.errors import ProblemError
 
 logger = logging.getLogger(__name__)
+COMPUTE_BUSY = "Another computation is running. Wait for it to finish and retry."
 
 
 def release_memory() -> None:
@@ -38,7 +39,7 @@ class ComputeGate:
             raise ProblemError(
                 503,
                 "Demo server busy",
-                "Another computation is running. Wait for it to finish and retry.",
+                COMPUTE_BUSY,
             )
 
     def __exit__(self, *args: object) -> None:

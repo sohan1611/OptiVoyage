@@ -303,6 +303,14 @@ def test_negative_sale_margin_matches_permitted_recourse() -> None:
     assert result.objective == pytest.approx(-6)
 
 
+def test_zero_spend_cap_yields_a_feasible_empty_portfolio() -> None:
+    items = _items(3)
+    result = solve_portfolio(items, _scenarios(items), 100, max_destination_share=0)
+    assert result.feasible
+    assert result.spend == 0
+    assert not np.any(result.quantities)
+
+
 def test_timeout_keeps_feasible_incumbent() -> None:
     items = _items(3)
     scenarios = _scenarios(items)
@@ -316,6 +324,10 @@ def test_timeout_keeps_feasible_incumbent() -> None:
     assert actual.feasible
     assert not actual.fallback
     assert actual.gap == 0.02
+    assert actual.solver.status == "feasible"
+    assert actual.solver.actual == "milp_cvar"
+    assert actual.solver.gap == 0.02
+    assert actual.solver.fallback_reason is None
     np.testing.assert_array_equal(actual.quantities, exact.quantities)
 
 
@@ -535,7 +547,7 @@ def test_scenario_columns_align_by_id_and_may_include_extra_items() -> None:
         {"risk_aversion": np.nan},
         {"alpha": 0},
         {"alpha": 1},
-        {"max_destination_share": 0},
+        {"max_destination_share": -0.01},
         {"max_supplier_share": np.nan},
         {"min_items": -1},
         {"min_items": True},

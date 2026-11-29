@@ -87,6 +87,9 @@ def test_imported_startup_never_generates_or_trains(
     )
     with TestClient(create_app(settings)) as client:
         assert client.get("/api/v1/health").status_code == 200
+        meta = client.get("/api/v1/meta").json()
+        assert meta["dataset"]["simulated"] is False
+        assert "Imported" in meta["dataset"]["source"]
         assert client.app.state.planning_context.store.path.name == "customer"
         assert not (imported_root / "datasets/customer/models").exists()
 

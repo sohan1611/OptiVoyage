@@ -1,5 +1,6 @@
 """Environment-backed API configuration."""
 
+from datetime import datetime
 from functools import lru_cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Literal, Self
@@ -26,6 +27,7 @@ class Settings(BaseSettings):
     cors_origins: Annotated[list[str], NoDecode] = Field(default_factory=list)
     port: int = Field(8000, validation_alias="PORT", ge=1, le=65535)
     baked_preset: str = ""
+    built_at: datetime | None = None
     job_workers: int = Field(2, ge=1)
     job_ttl_seconds: float = Field(3600, gt=0)
     job_queue_capacity: int = Field(32, ge=1)

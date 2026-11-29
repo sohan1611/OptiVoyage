@@ -1,6 +1,7 @@
 """RFC 9457 problem responses for API failures."""
 
 from http import HTTPStatus
+from math import isfinite
 
 from fastapi import FastAPI, Request
 from fastapi.encoders import jsonable_encoder
@@ -72,8 +73,17 @@ def register_problem_handlers(app: FastAPI) -> None:
                 "type": "about:blank",
                 "title": "Unprocessable Entity",
                 "status": 422,
-                "detail": "Request validation failed.",
+                "detail": "Invalid fields: "
+                + ", ".join(
+                    dict.fromkeys(
+                        ".".join(map(str, error["loc"][1:])) or error["msg"]
+                        for error in exc.errors()
+                    )
+                ),
                 "instance": request.url.path,
-                "errors": jsonable_encoder(exc.errors()),
+                "errors": jsonable_encoder(
+                    exc.errors(),
+                    custom_encoder={float: lambda value: value if isfinite(value) else str(value)},
+                ),
             },
         )

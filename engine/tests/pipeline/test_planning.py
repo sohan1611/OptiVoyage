@@ -111,12 +111,9 @@ def test_filters_and_empty(context: PlanningContext) -> None:
     for request in (PlanParameters(1), PlanParameters(50_000_000, destination_ids=())):
         empty = context.make_plan(request)
         assert empty.lines == ()
-        assert (
-            empty.metrics.spend
-            == empty.metrics.expected_roi
-            == empty.metrics.expected_sell_through
-            == 0
-        )
+        assert empty.metrics.spend == empty.metrics.expected_sell_through == 0
+        assert empty.metrics.expected_roi is None
+        assert empty.empty_reason is not None
 
 
 def test_full_horizon_uses_as_of_features(context: PlanningContext) -> None:

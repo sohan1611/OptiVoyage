@@ -148,8 +148,8 @@ def validate_options(
         raise ValueError("risk_aversion must be finite and nonnegative")
     if not np.isfinite(alpha) or not 0 < alpha < 1:
         raise ValueError("alpha must lie strictly inside (0, 1)")
-    if not (0 < max_destination_share <= 1 and 0 < max_supplier_share <= 1):
-        raise ValueError("Destination and supplier shares must lie in (0, 1]")
+    if not (0 <= max_destination_share <= 1 and 0 <= max_supplier_share <= 1):
+        raise ValueError("Destination and supplier shares must lie in [0, 1]")
     if min_items is not None and (
         isinstance(min_items, bool) or not isinstance(min_items, int) or min_items < 0
     ):

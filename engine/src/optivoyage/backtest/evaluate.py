@@ -100,7 +100,7 @@ def realized_result(
         season=season,
         spend=spend,
         realized_profit=profit,
-        realized_roi=profit / spend if spend > 0 else 0.0,
+        realized_roi=profit / spend if spend > 0 else None,
         sell_through=float(sales.sum()) / bought if bought > 0 else 0.0,
         unsold_units=int(np.rint(unsold.sum())),
         unsold_cost=float(unsold @ cost),

@@ -34,14 +34,16 @@ ALERT = SimAlert(
 RECORDS = (
     SimSessionRequest("p", 7),
     SimSessionRequest("p", 7, WEEK),
-    AdvanceRequest(),
+    AdvanceRequest(expected_version=0),
     KPIS,
     SimSession("s", "p", WEEK, WEEK, WEEK, "running", KPIS, 1),
     PickupPoint(3, 1, 2, 3, 4, 5),
     PickupSeries((PickupPoint(3, 1, 2, 3, 4, 5),)),
     ALERT,
-    SimActionRequest("a", SimActionKind.HOLD),
-    SimActionRequest("a", SimActionKind.REPRICE, {"price_multiplier": 0.9}),
+    SimActionRequest("a", SimActionKind.HOLD, expected_version=0),
+    SimActionRequest(
+        "a", SimActionKind.REPRICE, {"price_multiplier": 0.9}, expected_version=1, dry_run=True
+    ),
     SimActionResult("a", SimActionKind.REPRICE, True, 10, "Applied", KPIS),
     SimEvent(WEEK, "cancellation", "p", 1, -100, "Refund"),
     SimEvent(WEEK, "alert", None, None, None, "Alert"),

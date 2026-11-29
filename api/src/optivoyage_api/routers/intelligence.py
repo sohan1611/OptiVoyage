@@ -1,6 +1,5 @@
 """Observed-only demand exploration and persisted model evaluation endpoints."""
 
-from datetime import date
 from typing import Annotated, cast
 
 from fastapi import APIRouter, Query, Request
@@ -13,7 +12,8 @@ from optivoyage_api.schemas.intelligence import (
     ModelMetrics,
     OpportunityPage,
 )
-from optivoyage_api.schemas.models import ProductKind
+from optivoyage_api.schemas.models import Monday, ProductKind
+from optivoyage_api.services.analytics import validate_destination_ids
 from optivoyage_api.services.baked import BakedStore
 from optivoyage_api.services.intelligence import IntelligenceCache
 
@@ -38,9 +38,11 @@ def heatmap(context: Context, request: Request) -> DemandHeatmap:
     responses=problem_responses(404, 422, 503),
 )
 def item_forecast(
-    product_id: str, context: Context, request: Request, driver_week: date | None = None
+    product_id: str, context: Context, request: Request, driver_week: Monday | None = None
 ) -> ItemForecast:
     """Return observed history and the selected horizon week's local model explanation."""
+    if product_id not in set(context.products["product_id"]):
+        raise ProblemError(404, "Not Found", f"Unknown product_id: {product_id}")
     if request.app.state.settings.profile == "free":
         return cast(BakedStore, request.app.state.baked_store).item(product_id, driver_week)
     try:
@@ -52,7 +54,12 @@ def item_forecast(
     return ItemForecast.model_validate(result)
 
 
-@router.get("/opportunities", response_model=OpportunityPage, operation_id="listOpportunities")
+@router.get(
+    "/opportunities",
+    response_model=OpportunityPage,
+    operation_id="listOpportunities",
+    responses=problem_responses(422),
+)
 def opportunities(
     context: Context,
     destination_id: str | None = None,
@@ -61,6 +68,8 @@ def opportunities(
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> OpportunityPage:
     """Page ranked open offers using the engine's shared economics and reasons."""
+    if destination_id is not None:
+        validate_destination_ids(context, [destination_id], "destination_id")
     return OpportunityPage.model_validate(
         context.opportunities(destination_id, kind, limit, offset)
     )

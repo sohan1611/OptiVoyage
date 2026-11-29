@@ -69,13 +69,26 @@ paths:
     post:
       operationId: createPlan
       tags: [plans]
-      summary: Build a buy plan for a budget (fast mode in M1)
+      summary: Build a fast plan or queue an exact plan for a budget
+      description: Idempotency-Key applies to queued exact mode.
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
       requestBody:
         required: true
         content:
           application/json:
             schema: { $ref: "#/components/schemas/PlanRequest" }
       responses:
+        '200':
+          description: Reused equivalent queued or running job, or replayed submission by key
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/JobAccepted' }
+        '409':
+          description: Idempotency key already used with a different request
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
         "201":
           description: Plan created
           content:
@@ -91,8 +104,8 @@ paths:
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
-        "501":
-          description: exact mode not available on this server
+        "503":
+          description: Compute slot or job queue unavailable
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
@@ -207,14 +220,14 @@ paths:
         - { name: job_id, in: path, required: true, schema: { type: string } }
       responses:
         "204":
-          description: Job cancelled
+          description: Job canceled
         "404":
           description: Unknown job
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
         "409":
-          description: Job already finished (succeeded, failed or cancelled)
+          description: Job already finished (succeeded, failed, canceled or expired)
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
@@ -234,9 +247,9 @@ paths:
       responses:
         "200":
           description: >
-            Server-sent events named progress, succeeded, failed or cancelled.
+            Server-sent events named progress, succeeded, failed, canceled or expired.
             Each data: payload is a JSON-encoded JobEvent. The stream closes
-            after a succeeded, failed or cancelled event.
+            after a succeeded, failed, canceled or expired event.
           content:
             text/event-stream:
               schema:
@@ -265,24 +278,31 @@ paths:
       x-milestone: M3
       tags: [plans]
       summary: Queue a risk-return frontier across risk aversion values and budgets
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
       requestBody:
         required: true
         content:
           application/json:
             schema: { $ref: "#/components/schemas/FrontierRequest" }
       responses:
+        '200':
+          description: Reused equivalent queued or running job, or replayed submission by key
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/JobAccepted' }
+        '409':
+          description: Idempotency key already used with a different request
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
         "202":
           description: Frontier computation queued
           content:
             application/json:
               schema: { $ref: "#/components/schemas/JobAccepted" }
-        "404":
-          description: Unknown destination filter
-          content:
-            application/problem+json:
-              schema: { $ref: "#/components/schemas/Problem" }
         "422":
-          description: Invalid request
+          description: Invalid frontier request or unknown destination filter
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
@@ -326,7 +346,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/RiskReport" }
         "404":
-          description: Unknown plan or stress test
+          description: Unknown plan
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
@@ -407,12 +427,24 @@ paths:
       tags: [backtests]
       summary: Queue a seasonal strategy comparison on the simulated twin
       description: Poll the existing job status URL for a Job; its result_id identifies the completed backtest report.
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
       requestBody:
         required: true
         content:
           application/json:
             schema: { $ref: "#/components/schemas/BacktestRequest" }
       responses:
+        '200':
+          description: Reused equivalent queued or running job, or replayed submission by key
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/JobAccepted' }
+        '409':
+          description: Idempotency key already used with a different request
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
         "202":
           description: Backtest queued
           content:
@@ -524,6 +556,7 @@ paths:
       tags: [sim]
       summary: Advance the simulation clock by one or more weeks
       parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
         - { name: session_id, in: path, required: true, schema: { type: string } }
       requestBody:
         required: true
@@ -542,7 +575,7 @@ paths:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
         "409":
-          description: Simulation session already finished
+          description: Stale expected_version, idempotency key conflict, or a finished session
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
@@ -604,7 +637,9 @@ paths:
       operationId: applySimAction
       x-milestone: M4
       tags: [sim]
+      description: Dry runs evaluate the supplied revision. Idempotency keys apply to committed actions.
       parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
         - { name: session_id, in: path, required: true, schema: { type: string } }
       requestBody:
         required: true
@@ -613,12 +648,17 @@ paths:
             schema: { $ref: "#/components/schemas/SimActionRequest" }
       responses:
         "200":
-          description: Action outcome and updated simulation KPIs
+          description: Action deltas and committed KPIs. Dry runs return current KPIs and projected deltas.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/SimActionResult" }
         "404":
           description: Unknown simulation session or alert
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "409":
+          description: Stale expected_version, idempotency key conflict, or an alert from an earlier week or already resolved
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
@@ -651,6 +691,13 @@ paths:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
 components:
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      description: Replay the original result for the same request during its retention period. A different payload with the same key returns 409.
+      schema: { type: string, minLength: 1, maxLength: 128 }
   schemas:
     Problem:
       type: object
@@ -672,7 +719,7 @@ components:
         environment: { type: string }
     DatasetInfo:
       type: object
-      required: [preset, config_hash, seed, as_of, history_start, horizon_start, horizon_end, generated_at]
+      required: [preset, config_hash, seed, as_of, history_start, horizon_start, horizon_end, generated_at, simulated, source]
       properties:
         preset: { type: string, examples: [small] }
         config_hash: { type: string, examples: ["948a1b8aa872"] }
@@ -682,6 +729,8 @@ components:
         horizon_start: { type: string, format: date, description: First travel week that can be planned }
         horizon_end: { type: string, format: date, description: Last travel week that can be planned }
         generated_at: { type: string, format: date-time }
+        simulated: { type: boolean, description: Whether the underlying dataset was simulated }
+        source: { type: string }
     CatalogCounts:
       type: object
       required: [destinations, suppliers, hotel_products, flight_products, open_offers]
@@ -693,13 +742,35 @@ components:
         open_offers: { type: integer, description: Allotment offers open at the as-of date for travel in the horizon }
     MetaResponse:
       type: object
-      required: [dataset, counts, currency, engine_version, default_budget]
+      required: [dataset, counts, currency, engine_version, default_budget, capabilities, build]
       properties:
         dataset: { $ref: "#/components/schemas/DatasetInfo" }
         counts: { $ref: "#/components/schemas/CatalogCounts" }
         currency: { type: string, const: INR }
         engine_version: { type: string }
         default_budget: { type: number, examples: [50000000] }
+        capabilities:
+          description: Free-profile limits keyed by custom_frontier, fresh_backtest, stress_tests, oversized_risk, unbaked_explanations, unbaked_explanation_weeks, and concurrent_compute.
+          type: object
+          additionalProperties: { $ref: '#/components/schemas/Capability' }
+        build: { $ref: '#/components/schemas/BuildInfo' }
+    Capability:
+      type: object
+      required: [available, reason, alternative]
+      properties:
+        available: { type: boolean }
+        reason: { type: [string, 'null'], description: Problem detail returned when the feature is restricted }
+        alternative: { type: [string, 'null'] }
+    BuildInfo:
+      type: object
+      required: [api_version, engine_version, git_sha, built_at, profile, compute_mode]
+      properties:
+        api_version: { type: string }
+        engine_version: { type: string }
+        git_sha: { type: [string, 'null'] }
+        built_at: { type: [string, 'null'], format: date-time }
+        profile: { type: string, enum: [normal, free] }
+        compute_mode: { type: string, enum: [baked, live], description: Default source for restricted computations }
     Destination:
       type: object
       required: [destination_id, name, country, region, dest_type, airport, lat, lon, is_international, product_count, open_offer_count]
@@ -757,14 +828,14 @@ components:
       properties:
         budget: { type: number, exclusiveMinimum: 0, maximum: 10000000000, description: Maximum spend in INR }
         mode: { $ref: "#/components/schemas/PlanMode", default: fast }
-        risk_aversion: { type: number, minimum: 0, default: 0.5, description: "λ; echoed in fast mode, used by exact mode (M3)" }
+        risk_aversion: { type: number, minimum: 0, maximum: 100, default: 0.5, description: Risk penalty coefficient used by exact planning }
         alpha: { type: number, minimum: 0.5, maximum: 0.995, default: 0.95 }
-        max_destination_share: { type: number, exclusiveMinimum: 0, maximum: 1, default: 0.25 }
-        max_supplier_share: { type: number, exclusiveMinimum: 0, maximum: 1, default: 0.2 }
+        max_destination_share: { type: number, minimum: 0, maximum: 1, default: 0.25 }
+        max_supplier_share: { type: number, minimum: 0, maximum: 1, default: 0.2 }
         destination_ids: { type: [array, "null"], items: { type: string }, default: null }
         kinds: { type: [array, "null"], items: { $ref: "#/components/schemas/ProductKind" }, default: null }
-        horizon_start: { type: [string, "null"], format: date, default: null }
-        horizon_end: { type: [string, "null"], format: date, default: null }
+        horizon_start: { type: [string, "null"], format: date, default: null, description: ISO Monday }
+        horizon_end: { type: [string, "null"], format: date, default: null, description: ISO Monday }
     ReasonCode:
       type: object
       required: [code, label]
@@ -796,7 +867,7 @@ components:
         demand_p50: { type: number }
         demand_p90: { type: number }
         expected_sales: { type: number }
-        expected_profit: { type: number }
+        expected_profit: { type: number, description: Expected net sales proceeds plus recovery on unsold units minus acquisition spend in INR }
         sell_through_probability: { type: number, minimum: 0, maximum: 1, description: "P(demand ≥ quantity)" }
         critical_ratio: { type: number, minimum: 0, maximum: 1 }
         reasons: { type: array, items: { $ref: "#/components/schemas/ReasonCode" } }
@@ -808,8 +879,8 @@ components:
         spend: { type: number }
         budget_utilization: { type: number, minimum: 0, maximum: 1 }
         expected_revenue: { type: number }
-        expected_profit: { type: number }
-        expected_roi: { type: number, description: expected_profit ÷ spend }
+        expected_profit: { type: number, description: Expected net sales proceeds plus recovery on unsold units minus acquisition spend in INR }
+        expected_roi: { type: [number, 'null'], description: Expected profit divided by acquisition spend. Null when spend is zero. }
         units_bought: { type: integer }
         expected_units_sold: { type: number }
         expected_sell_through: { type: number, minimum: 0, maximum: 1 }
@@ -820,8 +891,8 @@ components:
         lines: { type: integer }
         method: { type: string, enum: [greedy_lagrangian, milp_cvar] }
         solve_ms: { type: number }
-        var_95: { type: [number, "null"], description: Value at risk at 95% confidence in INR; null for fast plans }
-        cvar_95: { type: [number, "null"], description: Conditional value at risk at 95% confidence in INR; null for fast plans }
+        var_95: { type: [number, "null"], description: 95th percentile of loss in INR where loss is negative profit. Positive denotes loss. Null for fast plans. }
+        cvar_95: { type: [number, "null"], description: Average of the worst 5 percent of losses in INR where loss is negative profit. Positive denotes loss. Null for fast plans. }
         prob_loss: { type: [number, "null"], minimum: 0, maximum: 1, description: Probability of negative profit; null for fast plans }
     AllocationSlice:
       type: object
@@ -831,7 +902,7 @@ components:
         label: { type: string }
         spend: { type: number }
         units: { type: integer }
-        expected_profit: { type: number }
+        expected_profit: { type: number, description: Expected net sales proceeds plus recovery on unsold units minus acquisition spend in INR }
     PlanAllocation:
       type: object
       required: [by_destination, by_kind, by_week]
@@ -839,9 +910,22 @@ components:
         by_destination: { type: array, items: { $ref: "#/components/schemas/AllocationSlice" } }
         by_kind: { type: array, items: { $ref: "#/components/schemas/AllocationSlice" } }
         by_week: { type: array, items: { $ref: "#/components/schemas/AllocationSlice" } }
+    SolverInfo:
+      type: object
+      required: [requested, actual, status, gap, time_limit_s, fallback_reason]
+      properties:
+        requested: { $ref: '#/components/schemas/PlanMode' }
+        actual: { type: string, enum: [greedy_lagrangian, milp_cvar] }
+        status: { type: string, enum: [optimal, feasible, fallback, heuristic], description: Optimal denotes the solver-reported status for the modeled allocation problem. }
+        gap: { type: [number, 'null'], description: Solver-reported relative MIP gap }
+        time_limit_s: { type: [number, 'null'], description: Seconds allowed per MILP invocation }
+        fallback_reason: { type: [string, 'null'] }
+    EmptyReason:
+      type: string
+      enum: [budget_below_cheapest_lot, no_open_offers, caps_exclude_everything, no_allocation_selected, legacy_empty_plan]
     PlanResponse:
       type: object
-      required: [plan_id, created_at, request, metrics, allocation, lines]
+      required: [plan_id, created_at, request, metrics, allocation, lines, solver, empty_reason]
       properties:
         plan_id: { type: string }
         created_at: { type: string, format: date-time }
@@ -850,6 +934,12 @@ components:
         allocation: { $ref: "#/components/schemas/PlanAllocation" }
         lines: { type: array, items: { $ref: "#/components/schemas/PlanLine" } }
     # ------------------------------------------------------------ M2 schemas (x-milestone: M2)
+        solver: { $ref: '#/components/schemas/SolverInfo' }
+        empty_reason:
+          anyOf:
+            - { $ref: '#/components/schemas/EmptyReason' }
+            - { type: 'null' }
+          description: Reason code when the plan bought no inventory
     HeatmapCell:
       x-milestone: M2
       type: object
@@ -1002,7 +1092,8 @@ components:
     JobStatus:
       x-milestone: M3
       type: string
-      enum: [queued, running, succeeded, failed, cancelled]
+      description: Expired records remain visible for one additional job retention interval. Completed resources have separate identifiers.
+      enum: [queued, running, succeeded, failed, canceled, expired]
     Job:
       x-milestone: M3
       type: object
@@ -1047,11 +1138,11 @@ components:
       required: [budget]
       properties:
         budget: { type: number, exclusiveMinimum: 0, maximum: 10000000000, description: Maximum spend in INR before applying optional multipliers }
-        risk_aversions: { type: array, minItems: 1, items: { type: number, minimum: 0 }, default: [0, 0.1, 0.25, 0.5, 1, 2] }
-        budget_multipliers: { type: [array, "null"], minItems: 1, items: { type: number, exclusiveMinimum: 0 }, default: null, description: Each multiplier scales budget; null uses the base budget only }
+        risk_aversions: { type: array, minItems: 1, items: { type: number, minimum: 0, maximum: 100 }, default: [0, 0.1, 0.25, 0.5, 1, 2] }
+        budget_multipliers: { type: [array, "null"], minItems: 1, items: { type: number, exclusiveMinimum: 0 }, default: null, description: Each multiplier scales the base budget. Each resulting budget must be at most INR 10 billion. }
         alpha: { type: number, minimum: 0.5, maximum: 0.995, default: 0.95 }
-        max_destination_share: { type: number, exclusiveMinimum: 0, maximum: 1, default: 0.25 }
-        max_supplier_share: { type: number, exclusiveMinimum: 0, maximum: 1, default: 0.2 }
+        max_destination_share: { type: number, minimum: 0, maximum: 1, default: 0.25 }
+        max_supplier_share: { type: number, minimum: 0, maximum: 1, default: 0.2 }
         destination_ids: { type: [array, "null"], items: { type: string }, default: null }
         kinds: { type: [array, "null"], items: { $ref: "#/components/schemas/ProductKind" }, default: null }
         horizon_start: { type: [string, "null"], format: date, default: null, description: First travel week identified by its Monday date }
@@ -1059,16 +1150,22 @@ components:
     FrontierPoint:
       x-milestone: M3
       type: object
-      required: [risk_aversion, budget, spend, expected_profit, var_95, cvar_95, prob_loss, plan_id]
+      required: [risk_aversion, budget, spend, expected_profit, var_95, cvar_95, prob_loss, plan_id, solver, empty_reason]
       properties:
         risk_aversion: { type: number, minimum: 0 }
         budget: { type: number, exclusiveMinimum: 0, description: Maximum spend in INR for this point }
         spend: { type: number, minimum: 0 }
-        expected_profit: { type: number }
-        var_95: { type: number, description: Value at risk at 95% confidence in INR }
-        cvar_95: { type: number, description: Conditional value at risk at 95% confidence in INR }
+        expected_profit: { type: number, description: Expected net sales proceeds plus recovery on unsold units minus acquisition spend in INR }
+        var_95: { type: number, description: 95th percentile of loss in INR where loss is negative profit. A positive value denotes a loss. }
+        cvar_95: { type: number, description: Average of the worst 5 percent of losses in INR where loss is negative profit. A positive value denotes a loss. }
         prob_loss: { type: number, minimum: 0, maximum: 1 }
         plan_id: { type: string }
+        solver: { $ref: '#/components/schemas/SolverInfo' }
+        empty_reason:
+          anyOf:
+            - { $ref: '#/components/schemas/EmptyReason' }
+            - { type: 'null' }
+          description: Reason code when the plan bought no inventory
     Frontier:
       x-milestone: M3
       type: object
@@ -1102,7 +1199,7 @@ components:
         line_id: { type: string }
         destination_id: { type: string }
         cvar_contribution: { type: number, description: Contribution to portfolio CVaR in INR }
-        expected_profit: { type: number }
+        expected_profit: { type: number, description: Expected net sales proceeds plus recovery on unsold units minus acquisition spend in INR }
     DestinationRisk:
       x-milestone: M3
       type: object
@@ -1110,7 +1207,7 @@ components:
       properties:
         destination_id: { type: string }
         spend: { type: number, minimum: 0 }
-        expected_profit: { type: number }
+        expected_profit: { type: number, description: Expected net sales proceeds plus recovery on unsold units minus acquisition spend in INR }
         cvar_contribution: { type: number, description: Contribution to portfolio CVaR in INR }
     StressResult:
       x-milestone: M3
@@ -1119,8 +1216,8 @@ components:
       properties:
         stress_id: { type: string }
         label: { type: string }
-        expected_profit: { type: number }
-        cvar_95: { type: number, description: Conditional value at risk at 95% confidence in INR }
+        expected_profit: { type: number, description: Expected net sales proceeds plus recovery on unsold units minus acquisition spend in INR }
+        cvar_95: { type: number, description: Average of the worst 5 percent of losses in INR where loss is negative profit. A positive value denotes a loss. }
         prob_loss: { type: number, minimum: 0, maximum: 1 }
         delta_profit: { type: number, description: Stressed expected profit minus baseline expected profit in INR }
     RiskReport:
@@ -1130,10 +1227,10 @@ components:
       properties:
         plan_id: { type: string }
         n_scenarios: { type: integer, minimum: 1, maximum: 50000 }
-        expected_profit: { type: number }
+        expected_profit: { type: number, description: Expected net sales proceeds plus recovery on unsold units minus acquisition spend in INR }
         std: { type: number, minimum: 0, description: Standard deviation of scenario profit in INR }
-        var_95: { type: number, description: Value at risk at 95% confidence in INR }
-        cvar_95: { type: number, description: Conditional value at risk at 95% confidence in INR }
+        var_95: { type: number, description: 95th percentile of loss in INR where loss is negative profit. A positive value denotes a loss. }
+        cvar_95: { type: number, description: Average of the worst 5 percent of losses in INR where loss is negative profit. A positive value denotes a loss. }
         prob_loss: { type: number, minimum: 0, maximum: 1 }
         expected_sell_through: { type: number, minimum: 0, maximum: 1 }
         expected_unsold_units: { type: number, minimum: 0 }
@@ -1162,7 +1259,7 @@ components:
         conversion: { type: number, minimum: 0, maximum: 1 }
         expected_demand: { type: number, minimum: 0, description: Expected units demanded at this price }
         expected_revenue: { type: number, minimum: 0 }
-        expected_profit: { type: number }
+        expected_profit: { type: number, description: Expected net sales proceeds plus recovery on unsold units minus acquisition spend in INR }
     MarkdownStep:
       x-milestone: M3
       type: object
@@ -1224,7 +1321,7 @@ components:
         budget: { type: number, exclusiveMinimum: 0, maximum: 10000000000, description: Maximum spend per strategy and season in INR }
         strategies: { type: array, minItems: 1, uniqueItems: true, items: { $ref: "#/components/schemas/StrategyId" }, default: [naive_last_year, proportional, newsvendor_greedy, optivoyage, oracle] }
         seasons: { type: array, minItems: 1, uniqueItems: true, items: { $ref: "#/components/schemas/SeasonId" }, default: [diwali_2024, christmas_2024, summer_2025, diwali_2025, christmas_2025, summer_2026] }
-        risk_aversion: { type: number, minimum: 0, default: 0.5, description: Risk penalty coefficient }
+        risk_aversion: { type: number, minimum: 0, maximum: 100, default: 0.5, description: Risk penalty coefficient }
         seed: { type: integer, minimum: 0, description: Explicit random seed for reproducible backtests }
         decision_lead_weeks: { type: integer, minimum: 1, default: 12, description: Whole weeks before the first travel Monday to make the decision. }
     BacktestResult:
@@ -1235,13 +1332,13 @@ components:
         strategy: { $ref: "#/components/schemas/StrategyId" }
         season: { $ref: "#/components/schemas/SeasonId" }
         spend: { type: number, minimum: 0, description: Inventory spend in INR }
-        realized_profit: { type: number, description: Realized profit in INR }
-        realized_roi: { type: number, description: Realized profit divided by spend }
+        realized_profit: { type: number, description: Net realized receipts including refunds and salvage minus all acquisition spend in INR }
+        realized_roi: { type: [number, 'null'], description: Realized profit divided by acquisition spend. Null when spend is zero. }
         sell_through: { type: number, minimum: 0, maximum: 1 }
         unsold_units: { type: integer, minimum: 0 }
         unsold_cost: { type: number, minimum: 0, description: Cost of unsold inventory in INR }
         lost_sales_units: { type: integer, minimum: 0 }
-        cvar_95: { type: [number, "null"], description: Conditional value at risk at 95% confidence in INR; null when unavailable }
+        cvar_95: { type: [number, "null"], description: Average of the worst 5 percent of losses in INR where loss is negative profit. A positive value denotes a loss. }
     BacktestSummary:
       x-milestone: M4
       type: object
@@ -1249,7 +1346,7 @@ components:
       properties:
         strategy: { $ref: "#/components/schemas/StrategyId" }
         total_realized_profit: { type: number, description: Total realized profit across the requested seasons in INR }
-        mean_roi: { type: number, description: Arithmetic mean of seasonal realized ROI }
+        mean_roi: { type: [number, 'null'], description: Arithmetic mean across seasons with positive spend. Null if every season has zero spend. }
         mean_sell_through: { type: number, minimum: 0, maximum: 1 }
         worst_season_profit: { type: number, description: Lowest seasonal realized profit in INR }
         share_of_oracle: { type: number, description: Total realized profit divided by oracle total realized profit over the same seasons }
@@ -1277,7 +1374,7 @@ components:
       required: [realized_revenue, realized_profit, static_plan_profit, units_sold, units_unsold_projected, sell_through_to_date]
       properties:
         realized_revenue: { type: number, minimum: 0, description: Revenue realized to date in INR }
-        realized_profit: { type: number, description: Profit realized to date in INR }
+        realized_profit: { type: number, description: Net realized receipts including refunds and salvage minus all acquisition spend in INR }
         static_plan_profit: { type: number, description: Profit in INR for the same plan and simulation clock without operational actions }
         units_sold: { type: integer, minimum: 0 }
         units_unsold_projected: { type: number, minimum: 0, description: Projected units remaining unsold at the end of the session }
@@ -1285,7 +1382,7 @@ components:
     SimSession:
       x-milestone: M4
       type: object
-      required: [session_id, plan_id, current_week, start_week, end_week, status, kpis, items]
+      required: [session_id, plan_id, current_week, start_week, end_week, status, kpis, items, version]
       properties:
         session_id: { type: string }
         plan_id: { type: string }
@@ -1295,11 +1392,17 @@ components:
         status: { type: string, enum: [running, finished] }
         kpis: { $ref: "#/components/schemas/SimKpis" }
         items: { type: integer, minimum: 0, description: Number of product and travel-week items in the session }
+        version: { type: integer, minimum: 0, description: Revision incremented for each applied action or revealed simulation week }
     AdvanceRequest:
       x-milestone: M4
       type: object
       properties:
         weeks: { type: integer, minimum: 1, maximum: 8, default: 1 }
+        expected_version:
+          type: [integer, 'null']
+          minimum: 0
+          default: null
+          description: When present, the request is rejected with 409 if the session has moved on; omit to skip the check.
     PickupPoint:
       x-milestone: M4
       type: object
@@ -1345,10 +1448,17 @@ components:
         alert_id: { type: string }
         action: { $ref: "#/components/schemas/SimActionKind" }
         parameters: { type: [object, "null"], additionalProperties: true, default: null, description: Action-specific parameters; monetary values are INR }
+        expected_version:
+          type: [integer, 'null']
+          minimum: 0
+          default: null
+          description: When present, the request is rejected with 409 if the session has moved on; omit to skip the check.
+        dry_run: { type: boolean, default: false, description: Evaluate the action and return projected state without applying it }
+        allow_budget_overrun: { type: boolean, default: false, description: Explicitly permit a top-up above the original plan budget }
     SimActionResult:
       x-milestone: M4
       type: object
-      required: [alert_id, action, applied, expected_impact, message, kpis]
+      required: [alert_id, action, applied, expected_impact, message, kpis, version, dry_run, budget_policy, deltas]
       properties:
         alert_id: { type: string }
         action: { $ref: "#/components/schemas/SimActionKind" }
@@ -1356,6 +1466,19 @@ components:
         expected_impact: { type: number, description: Expected change in profit from the action in INR }
         message: { type: string }
         kpis: { $ref: "#/components/schemas/SimKpis" }
+        version: { type: integer, minimum: 0, description: Committed revision or the unchanged revision on preview }
+        dry_run: { type: boolean }
+        budget_policy: { type: string, enum: [plan_budget, allow_overrun], description: By default cumulative gross acquisition spend including top-ups must stay within the original plan budget. Refunds do not restore acquisition budget. }
+        deltas: { $ref: '#/components/schemas/ActionDeltas' }
+    ActionDeltas:
+      type: object
+      required: [cash, spend, exposure, inventory, projected_profit]
+      properties:
+        cash: { type: number, description: Incremental net cash flow in INR }
+        spend: { type: number, description: Incremental gross acquisition spend in INR }
+        exposure: { type: number, description: Change in acquisition cost of remaining unsold inventory in INR }
+        inventory: { type: number, description: Change in remaining unsold units. Resale previews use expected fills and may be fractional. }
+        projected_profit: { type: number, description: Change in expected full-lifecycle profit in INR based on revealed information }
     SimEvent:
       x-milestone: M4
       type: object

@@ -6,7 +6,15 @@ from typing import Annotated, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from optivoyage_api.schemas.models import Problem, ProductKind
+from optivoyage.pipeline.planning import EmptyReason
+from optivoyage_api.schemas.models import (
+    MAX_BUDGET,
+    MAX_RISK_AVERSION,
+    Monday,
+    Problem,
+    ProductKind,
+    SolverInfo,
+)
 
 
 class JobKind(StrEnum):
@@ -25,7 +33,8 @@ class JobStatus(StrEnum):
     RUNNING = "running"
     SUCCEEDED = "succeeded"
     FAILED = "failed"
-    CANCELLED = "cancelled"
+    CANCELED = "canceled"
+    EXPIRED = "expired"
 
 
 class Job(BaseModel):
@@ -63,24 +72,31 @@ class FrontierRequest(BaseModel):
 
     model_config = ConfigDict(allow_inf_nan=False)
 
-    budget: float = Field(gt=0, le=10000000000)
-    risk_aversions: list[Annotated[float, Field(ge=0)]] = Field(
+    budget: float = Field(gt=0, le=MAX_BUDGET, strict=True)
+    risk_aversions: list[Annotated[float, Field(ge=0, le=MAX_RISK_AVERSION)]] = Field(
         [0, 0.1, 0.25, 0.5, 1, 2], min_length=1
     )
     budget_multipliers: list[Annotated[float, Field(gt=0)]] | None = Field(None, min_length=1)
     alpha: float = Field(0.95, ge=0.5, le=0.995)
-    max_destination_share: float = Field(0.25, gt=0, le=1)
-    max_supplier_share: float = Field(0.2, gt=0, le=1)
+    max_destination_share: float = Field(0.25, ge=0, le=1)
+    max_supplier_share: float = Field(0.2, ge=0, le=1)
     destination_ids: list[str] | None = Field(None)
     kinds: list[ProductKind] | None = Field(None)
-    horizon_start: date | None = Field(None)
-    horizon_end: date | None = Field(None)
+    horizon_start: Monday | None = Field(None)
+    horizon_end: Monday | None = Field(None)
 
     @model_validator(mode="after")
     def ordered_horizon(self) -> Self:
         """Reject reversed horizons before queueing computation."""
         if self.horizon_start and self.horizon_end and self.horizon_start > self.horizon_end:
             raise ValueError("horizon_start must be on or before horizon_end")
+        if any(
+            not 0 < self.budget * multiplier <= MAX_BUDGET
+            for multiplier in self.budget_multipliers or ()
+        ):
+            raise ValueError(
+                "budget_multipliers must produce positive budgets at or below INR 10 billion"
+            )
         return self
 
 
@@ -97,6 +113,8 @@ class FrontierPoint(BaseModel):
     cvar_95: float
     prob_loss: float = Field(ge=0, le=1)
     plan_id: str
+    solver: SolverInfo
+    empty_reason: EmptyReason | None
 
 
 class Frontier(BaseModel):

@@ -9,6 +9,11 @@ from scipy.optimize import Bounds, LinearConstraint, OptimizeResult
 from scipy.optimize import milp as scipy_milp
 
 
+def effective_time_limit(seconds: float) -> float:
+    """Return the actual per-invocation safety limit in seconds."""
+    return max(300.0, 5 * seconds)
+
+
 def deterministic_milp(
     c: ArrayLike,
     *,
@@ -30,7 +35,7 @@ def deterministic_milp(
         parallel=False,
         node_limit=500,
         simplex_iteration_limit=200_000,
-        time_limit=max(300.0, 5 * float(options.get("time_limit", 60))),
+        time_limit=effective_time_limit(float(options.get("time_limit", 60))),
     )
     with warnings.catch_warnings():
         # These native HiGHS options are intentionally forwarded by SciPy.

@@ -120,7 +120,7 @@ def run_backtest(
                     season=window.season,
                     spend=0.0,
                     realized_profit=0.0,
-                    realized_roi=0.0,
+                    realized_roi=None,
                     sell_through=0.0,
                     unsold_units=0,
                     unsold_cost=0.0,
@@ -163,11 +163,12 @@ def run_backtest(
     for strategy in request.strategies:
         rows = [result for result in results if result.strategy is strategy]
         total = sum(result.realized_profit for result in rows)
+        ratios = [result.realized_roi for result in rows if result.realized_roi is not None]
         summary.append(
             BacktestSummary(
                 strategy=strategy,
                 total_realized_profit=total,
-                mean_roi=float(np.mean([result.realized_roi for result in rows])),
+                mean_roi=sum(ratios) / len(ratios) if ratios else None,
                 mean_sell_through=float(np.mean([result.sell_through for result in rows])),
                 worst_season_profit=min(result.realized_profit for result in rows),
                 share_of_oracle=total / oracle_total if oracle_total > 0 else 0.0,

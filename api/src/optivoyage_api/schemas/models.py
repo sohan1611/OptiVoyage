@@ -1,10 +1,36 @@
 """Public request and response models for the inventory planning API."""
 
+import re
 from datetime import date, datetime
 from enum import StrEnum
-from typing import Literal, Self
+from typing import Annotated, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from fastapi import Header
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, model_validator
+
+from optivoyage.pipeline.planning import EmptyReason
+
+MAX_BUDGET = 10_000_000_000
+MAX_RISK_AVERSION = 100
+
+
+def iso_monday(value: object) -> date:
+    """Accept an ISO calendar date identifying a Monday."""
+    if type(value) is date:
+        parsed = value
+    elif isinstance(value, str) and re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value):
+        parsed = date.fromisoformat(value)
+    else:
+        raise ValueError("Must be an ISO Monday (YYYY-MM-DD)")
+    if parsed.weekday() != 0:
+        raise ValueError("Must be an ISO Monday (YYYY-MM-DD)")
+    return parsed
+
+
+Monday = Annotated[date, BeforeValidator(iso_monday)]
+IdempotencyKey = Annotated[
+    str | None, Header(alias="Idempotency-Key", min_length=1, max_length=128)
+]
 
 
 class Problem(BaseModel):
@@ -38,6 +64,8 @@ class DatasetInfo(BaseModel):
     horizon_start: date
     horizon_end: date
     generated_at: datetime
+    simulated: bool
+    source: str
 
 
 class CatalogCounts(BaseModel):
@@ -50,6 +78,25 @@ class CatalogCounts(BaseModel):
     open_offers: int
 
 
+class Capability(BaseModel):
+    """Availability of one named computation and the alternative for a restricted request."""
+
+    available: bool
+    reason: str | None
+    alternative: str | None
+
+
+class BuildInfo(BaseModel):
+    """Deployed versions, build provenance and the default computation source."""
+
+    api_version: str
+    engine_version: str
+    git_sha: str | None
+    built_at: datetime | None
+    profile: Literal["normal", "free"]
+    compute_mode: Literal["baked", "live"]
+
+
 class MetaResponse(BaseModel):
     """MetaResponse payload with INR monetary values and ISO dates."""
 
@@ -58,6 +105,8 @@ class MetaResponse(BaseModel):
     currency: Literal["INR"]
     engine_version: str
     default_budget: float
+    capabilities: dict[str, Capability]
+    build: BuildInfo
 
 
 class Destination(BaseModel):
@@ -128,16 +177,16 @@ class PlanRequest(BaseModel):
 
     model_config = ConfigDict(allow_inf_nan=False)
 
-    budget: float = Field(gt=0, le=10000000000)
+    budget: float = Field(gt=0, le=MAX_BUDGET, strict=True)
     mode: PlanMode = Field(PlanMode.FAST)
-    risk_aversion: float = Field(0.5, ge=0)
+    risk_aversion: float = Field(0.5, ge=0, le=MAX_RISK_AVERSION)
     alpha: float = Field(0.95, ge=0.5, le=0.995)
-    max_destination_share: float = Field(0.25, gt=0, le=1)
-    max_supplier_share: float = Field(0.2, gt=0, le=1)
+    max_destination_share: float = Field(0.25, ge=0, le=1)
+    max_supplier_share: float = Field(0.2, ge=0, le=1)
     destination_ids: list[str] | None = Field(None)
     kinds: list[ProductKind] | None = Field(None)
-    horizon_start: date | None = Field(None)
-    horizon_end: date | None = Field(None)
+    horizon_start: Monday | None = Field(None)
+    horizon_end: Monday | None = Field(None)
 
     @model_validator(mode="after")
     def ordered_horizon(self) -> Self:
@@ -217,7 +266,7 @@ class PlanMetrics(BaseModel):
     budget_utilization: float = Field(ge=0, le=1)
     expected_revenue: float
     expected_profit: float
-    expected_roi: float
+    expected_roi: float | None
     var_95: float | None = None
     cvar_95: float | None = None
     prob_loss: float | None = None
@@ -231,6 +280,13 @@ class PlanMetrics(BaseModel):
     lines: int
     method: Literal["greedy_lagrangian", "milp_cvar"]
     solve_ms: float
+
+    @model_validator(mode="after")
+    def zero_spend_roi(self) -> Self:
+        """Normalize previously persisted zero-spend ratios."""
+        if self.spend == 0:
+            self.expected_roi = None
+        return self
 
 
 class AllocationSlice(BaseModel):
@@ -255,6 +311,19 @@ class PlanAllocation(BaseModel):
     by_week: list[AllocationSlice]
 
 
+class SolverInfo(BaseModel):
+    """Requested mode, actual algorithm and certified solver diagnostics."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    requested: PlanMode
+    actual: Literal["greedy_lagrangian", "milp_cvar"]
+    status: Literal["optimal", "feasible", "fallback", "heuristic"]
+    gap: float | None
+    time_limit_s: float | None
+    fallback_reason: str | None
+
+
 class PlanResponse(BaseModel):
     """PlanResponse payload with INR monetary values and ISO dates."""
 
@@ -266,3 +335,42 @@ class PlanResponse(BaseModel):
     metrics: PlanMetrics
     allocation: PlanAllocation
     lines: list[PlanLine]
+    solver: SolverInfo
+    empty_reason: EmptyReason | None
+
+    @model_validator(mode="before")
+    @classmethod
+    def legacy_diagnostics(cls, value: object) -> object:
+        """Restore older saved plans with only the recorded method and request mode."""
+        if not isinstance(value, dict) or "solver" in value:
+            return value
+        request, metrics = value.get("request"), value.get("metrics")
+        if not isinstance(request, dict) or not isinstance(metrics, dict):
+            return value
+        mode = PlanMode(request.get("mode", "fast"))
+        # Request bounds may have tightened since this immutable plan was saved.
+        original = dict(request)
+        original["mode"] = mode
+        for name in ("horizon_start", "horizon_end"):
+            if isinstance(day := original.get(name), str):
+                original[name] = date.fromisoformat(day)
+        if isinstance(kinds := original.get("kinds"), list):
+            original["kinds"] = [ProductKind(kind) for kind in kinds]
+        actual = metrics.get("method", "greedy_lagrangian")
+        fallback = mode == "exact" and actual == "greedy_lagrangian"
+        status = "fallback" if fallback else "heuristic" if mode == "fast" else "feasible"
+        return {
+            **value,
+            "request": PlanRequest.model_construct(**original),
+            "solver": {
+                "requested": mode,
+                "actual": actual,
+                "status": status,
+                "gap": None,
+                "time_limit_s": None,
+                "fallback_reason": "The saved plan has no recorded fallback detail."
+                if fallback
+                else None,
+            },
+            "empty_reason": None if value.get("lines") else EmptyReason.LEGACY_EMPTY_PLAN,
+        }

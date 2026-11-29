@@ -12,6 +12,7 @@ from optivoyage.backtest.models import (
     StrategyId,
 )
 from optivoyage.ops.models import SimActionKind
+from optivoyage_api.schemas.models import MAX_BUDGET, MAX_RISK_AVERSION, Monday
 
 
 class BacktestRequest(BaseModel):
@@ -19,10 +20,10 @@ class BacktestRequest(BaseModel):
 
     model_config = ConfigDict(allow_inf_nan=False)
 
-    budget: float = Field(gt=0, le=10_000_000_000)
+    budget: float = Field(gt=0, le=MAX_BUDGET, strict=True)
     strategies: list[StrategyId] = Field(list(StrategyId), min_length=1)
     seasons: list[SeasonId] = Field(list(SeasonId), min_length=1)
-    risk_aversion: float = Field(0.5, ge=0)
+    risk_aversion: float = Field(0.5, ge=0, le=MAX_RISK_AVERSION)
     seed: int = Field(ge=0, strict=True)
     decision_lead_weeks: int = Field(
         DEFAULT_DECISION_LEAD_WEEKS,
@@ -48,12 +49,19 @@ class BacktestResult(BaseModel):
     season: SeasonId
     spend: float = Field(ge=0)
     realized_profit: float
-    realized_roi: float
+    realized_roi: float | None
     sell_through: float = Field(ge=0, le=1)
     unsold_units: int = Field(ge=0)
     unsold_cost: float = Field(ge=0)
     lost_sales_units: int = Field(ge=0)
     cvar_95: float | None
+
+    @model_validator(mode="after")
+    def zero_spend_roi(self) -> Self:
+        """Normalize previously persisted results with zero acquisition spend."""
+        if self.spend == 0:
+            self.realized_roi = None
+        return self
 
 
 class BacktestSummary(BaseModel):
@@ -61,7 +69,7 @@ class BacktestSummary(BaseModel):
 
     strategy: StrategyId
     total_realized_profit: float
-    mean_roi: float
+    mean_roi: float | None
     mean_sell_through: float = Field(ge=0, le=1)
     worst_season_profit: float
     share_of_oracle: float
@@ -76,6 +84,18 @@ class BacktestReport(BaseModel):
     generated_at: datetime
     simulated: Literal[True]
 
+    @model_validator(mode="after")
+    def normalize_mean_roi(self) -> Self:
+        """Average only defined seasonal ROI, including for saved legacy reports."""
+        for summary in self.summary:
+            ratios = [
+                row.realized_roi
+                for row in self.results
+                if row.strategy == summary.strategy and row.realized_roi is not None
+            ]
+            summary.mean_roi = sum(ratios) / len(ratios) if ratios else None
+        return self
+
     @field_validator("request", mode="before")
     @classmethod
     def recorded_lead(cls, value: object) -> object:
@@ -89,7 +109,7 @@ class SimSessionRequest(BaseModel):
     """Saved plan, explicit seed and optional Monday start date."""
 
     plan_id: str = Field(min_length=1)
-    start_week: date | None = None
+    start_week: Monday | None = None
     seed: int = Field(ge=0, strict=True)
 
 
@@ -115,12 +135,14 @@ class SimSession(BaseModel):
     status: Literal["running", "finished"]
     kpis: SimKpis
     items: int = Field(ge=0)
+    version: int = Field(ge=0)
 
 
 class AdvanceRequest(BaseModel):
     """Reveal one to eight weekly market observations."""
 
     weeks: int = Field(1, ge=1, le=8, strict=True)
+    expected_version: int | None = Field(None, ge=0, strict=True)
 
 
 class PickupPoint(BaseModel):
@@ -162,6 +184,19 @@ class SimActionRequest(BaseModel):
     alert_id: str
     action: SimActionKind
     parameters: dict[str, object] | None = None
+    expected_version: int | None = Field(None, ge=0, strict=True)
+    dry_run: bool = Field(False, strict=True)
+    allow_budget_overrun: bool = Field(False, strict=True)
+
+
+class ActionDeltas(BaseModel):
+    """Incremental cash, acquisition spend, unsold exposure, units and expected profit."""
+
+    cash: float
+    spend: float
+    exposure: float
+    inventory: float
+    projected_profit: float
 
 
 class SimActionResult(BaseModel):
@@ -173,6 +208,10 @@ class SimActionResult(BaseModel):
     expected_impact: float
     message: str
     kpis: SimKpis
+    version: int = Field(ge=0)
+    dry_run: bool
+    budget_policy: Literal["plan_budget", "allow_overrun"]
+    deltas: ActionDeltas
 
 
 class SimEvent(BaseModel):

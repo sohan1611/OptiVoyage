@@ -1,6 +1,7 @@
 """Versioned metadata, catalog and purchasing endpoints."""
 
 from datetime import datetime
+from os import getenv
 from typing import Annotated
 
 import pandas as pd
@@ -10,14 +11,17 @@ from starlette.responses import JSONResponse
 from optivoyage import __version__ as engine_version
 from optivoyage.domain.time import week_start
 from optivoyage.pipeline.planning import PlanningContext
+from optivoyage_api import __version__ as api_version
 from optivoyage_api.dependencies import get_context, get_jobs, get_plan_cache
 from optivoyage_api.errors import ProblemError, problem_responses
 from optivoyage_api.schemas.analytics import JobKind
 from optivoyage_api.schemas.models import (
+    BuildInfo,
     CatalogCounts,
     DatasetInfo,
     Destination,
     DestinationList,
+    IdempotencyKey,
     JobAccepted,
     MetaResponse,
     PlanRequest,
@@ -26,8 +30,13 @@ from optivoyage_api.schemas.models import (
     ProductKind,
     ProductPage,
 )
-from optivoyage_api.services.analytics import parameters, plan_response
-from optivoyage_api.services.free_profile import compute, planning_progress
+from optivoyage_api.services.analytics import (
+    normalized_filters,
+    parameters,
+    plan_response,
+    validate_destination_ids,
+)
+from optivoyage_api.services.free_profile import capabilities, compute, planning_progress
 from optivoyage_api.services.jobs import Commit, JobManager, Progress
 from optivoyage_api.services.plans import PlanCache
 
@@ -40,9 +49,11 @@ Jobs = Annotated[JobManager, Depends(get_jobs)]
 @router.get(
     "/meta", response_model=MetaResponse, operation_id="getMeta", responses=problem_responses(503)
 )
-def meta(context: Context) -> MetaResponse:
+def meta(context: Context, request: Request) -> MetaResponse:
     """Report dataset provenance and the active candidate universe."""
     config, manifest = context.store.config, context.store.manifest
+    settings = request.app.state.settings
+    simulated = manifest.get("dataset_type") != "imported"
     return MetaResponse(
         dataset=DatasetInfo(
             preset=config.name,
@@ -53,6 +64,10 @@ def meta(context: Context) -> MetaResponse:
             horizon_start=(week_start(config.as_of) + pd.Timedelta(weeks=1)).date(),
             horizon_end=week_start(config.horizon_end).date(),
             generated_at=datetime.fromisoformat(str(manifest["generated_at"])),
+            simulated=simulated,
+            source="OptiVoyage inventory and demand simulator"
+            if simulated
+            else "Imported inventory and booking tables",
         ),
         counts=CatalogCounts(
             destinations=len(context.destinations),
@@ -64,6 +79,15 @@ def meta(context: Context) -> MetaResponse:
         currency="INR",
         engine_version=engine_version,
         default_budget=50_000_000,
+        capabilities=capabilities(request),
+        build=BuildInfo(
+            api_version=api_version,
+            engine_version=engine_version,
+            git_sha=getenv("RENDER_GIT_COMMIT") or getenv("OPTIVOYAGE_BUILD_SHA") or None,
+            built_at=settings.built_at,
+            profile=settings.profile,
+            compute_mode="baked" if settings.profile == "free" else "live",
+        ),
     )
 
 
@@ -100,6 +124,7 @@ def products(
     """Page products with optional destination and product-kind filters."""
     frame = context.products
     if destination_id is not None:
+        validate_destination_ids(context, [destination_id], "destination_id")
         frame = frame.loc[frame["destination_id"] == destination_id]
     if kind is not None:
         frame = frame.loc[frame["kind"] == kind]
@@ -128,12 +153,22 @@ def products(
     response_model=PlanResponse,
     status_code=201,
     operation_id="createPlan",
-    responses={202: {"model": JobAccepted}, **problem_responses(422, 501, 503)},
+    responses={
+        200: {"model": JobAccepted},
+        202: {"model": JobAccepted},
+        **problem_responses(409, 422, 503),
+    },
 )
 def create_plan(
-    body: PlanRequest, context: Context, cache: Cache, jobs: Jobs, request: Request
+    body: PlanRequest,
+    context: Context,
+    cache: Cache,
+    jobs: Jobs,
+    request: Request,
+    idempotency_key: IdempotencyKey = None,
 ) -> PlanResponse | JSONResponse:
     """Persist a fast plan synchronously or queue exact risk-aware computation."""
+    validate_destination_ids(context, body.destination_ids, "destination_ids")
     if body.mode == "exact":
         seed = request.app.state.settings.seed
 
@@ -151,8 +186,15 @@ def create_plan(
 
             return commit
 
-        accepted = jobs.submit(JobKind.EXACT_PLAN, work)
-        return JSONResponse(status_code=202, content=accepted.model_dump(mode="json"))
+        accepted, reused = jobs.submit_request(
+            JobKind.EXACT_PLAN,
+            work,
+            [seed, normalized_filters(body.model_dump(mode="json"))],
+            idempotency_key,
+        )
+        return JSONResponse(
+            status_code=200 if reused else 202, content=accepted.model_dump(mode="json")
+        )
     with compute(request):
         response = plan_response(body, context.make_plan(parameters(body)))
     cache.put(response)

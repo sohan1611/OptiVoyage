@@ -5,6 +5,7 @@ import logging
 from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass, field, replace
 from datetime import date
+from enum import StrEnum
 from time import perf_counter
 from typing import TYPE_CHECKING, Any, Literal, Self, cast
 
@@ -31,7 +32,7 @@ from optivoyage.optimize.economics import build_economics
 from optivoyage.optimize.evaluation import PortfolioEvaluation, evaluate_portfolio
 from optivoyage.optimize.frontier import efficient_frontier
 from optivoyage.optimize.greedy import allocate_greedy
-from optivoyage.optimize.milp import solve_portfolio
+from optivoyage.optimize.milp import SolverInfo, solve_portfolio
 from optivoyage.optimize.newsvendor import critical_ratio, expected_profit
 from optivoyage.optimize.purchase import purchase_distributions
 from optivoyage.optimize.reasons import ReasonCode, reason_codes
@@ -73,6 +74,7 @@ def train_and_save(store: DatasetStore) -> "LightGBMQuantileForecaster":
 
 
 logger = logging.getLogger(__name__)
+FAST_SOLVER = SolverInfo("fast", "greedy_lagrangian", "heuristic")
 
 
 def _no_progress(value: float, message: str) -> None:
@@ -128,14 +130,14 @@ class PlanLine:
 
 @dataclass(frozen=True, slots=True)
 class PlanMetrics:
-    """Portfolio totals in INR and units; ratios are zero for an empty purchase."""
+    """Portfolio totals in INR and units. ROI is undefined for zero spend."""
 
     budget: float
     spend: float
     budget_utilization: float
     expected_revenue: float
     expected_profit: float
-    expected_roi: float
+    expected_roi: float | None
     units_bought: int
     expected_units_sold: float
     expected_sell_through: float
@@ -171,6 +173,16 @@ class PlanAllocation:
     by_week: tuple[AllocationSlice, ...]
 
 
+class EmptyReason(StrEnum):
+    """Reasons a feasible portfolio contains no inventory purchases."""
+
+    BUDGET_BELOW_CHEAPEST_LOT = "budget_below_cheapest_lot"
+    NO_OPEN_OFFERS = "no_open_offers"
+    CAPS_EXCLUDE_EVERYTHING = "caps_exclude_everything"
+    NO_ALLOCATION_SELECTED = "no_allocation_selected"
+    LEGACY_EMPTY_PLAN = "legacy_empty_plan"
+
+
 @dataclass(frozen=True, slots=True)
 class PlanResult:
     """Engine plan without transport identifiers or wall-clock timestamps."""
@@ -178,6 +190,8 @@ class PlanResult:
     metrics: PlanMetrics
     allocation: PlanAllocation
     lines: tuple[PlanLine, ...]
+    solver: SolverInfo
+    empty_reason: EmptyReason | None
 
 
 def _slices(lines: tuple[PlanLine, ...], dimension: str) -> tuple[AllocationSlice, ...]:
@@ -678,6 +692,25 @@ class PlanningContext:
         items = self.items.loc[mask]
         return items
 
+    @staticmethod
+    def _empty_reason(request: PlanParameters, items: pd.DataFrame) -> EmptyReason:
+        lots, minimum, available, cost = (
+            items[column].to_numpy(dtype=np.float64)
+            for column in ("lot_size", "min_units", "available_units", "unit_cost")
+        )
+        units = np.maximum(1, np.ceil(minimum / lots)) * lots
+        eligible = units <= available
+        if not eligible.any():
+            return EmptyReason.NO_OPEN_OFFERS
+        cheapest = float(np.min(units[eligible] * cost[eligible]))
+        if cheapest > request.budget:
+            return EmptyReason.BUDGET_BELOW_CHEAPEST_LOT
+        if cheapest > request.budget * min(
+            request.max_destination_share, request.max_supplier_share
+        ):
+            return EmptyReason.CAPS_EXCLUDE_EVERYTHING
+        return EmptyReason.NO_ALLOCATION_SELECTED
+
     def _plan_result(
         self,
         request: PlanParameters,
@@ -685,7 +718,7 @@ class PlanningContext:
         q: NDArray[np.int64],
         started: float,
         evaluation: PortfolioEvaluation | None = None,
-        method: str = "greedy_lagrangian",
+        solver: SolverInfo = FAST_SOLVER,
     ) -> PlanResult:
         dist = purchase_distributions(items)
         c, p, v = (
@@ -743,7 +776,7 @@ class PlanningContext:
             spend / request.budget,
             float((p * sales + v * overage).sum()),
             total_profit,
-            total_profit / spend if spend else 0,
+            total_profit / spend if spend else None,
             units,
             sold,
             sold / units if units else 0,
@@ -752,7 +785,7 @@ class PlanningContext:
             float(dist.expected_shortfall(q).sum()),
             len(items),
             len(lines),
-            method,
+            solver.actual,
             (perf_counter() - started) * 1000,
             evaluation.var95 if evaluation is not None else None,
             evaluation.cvar95 if evaluation is not None else None,
@@ -766,6 +799,8 @@ class PlanningContext:
                 _slices(lines, "travel_week"),
             ),
             lines,
+            solver,
+            self._empty_reason(request, self._filtered_items(request)) if not lines else None,
         )
 
     def scenario_inputs(self, items: pd.DataFrame, *, plan_id: str = "") -> ScenarioInputs:
@@ -929,7 +964,7 @@ class PlanningContext:
             solution.quantities,
             started,
             evaluation,
-            "greedy_lagrangian" if solution.fallback else "milp_cvar",
+            solution.solver,
         )
 
     def frontier(
@@ -993,7 +1028,7 @@ class PlanningContext:
                             point.solution.quantities,
                             started,
                             evaluation,
-                            "greedy_lagrangian" if point.solution.fallback else "milp_cvar",
+                            point.solution.solver,
                         ),
                     )
                 )

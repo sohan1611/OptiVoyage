@@ -1,5 +1,6 @@
 """Constructed alert thresholds and auditable action cash-flow accounting."""
 
+from dataclasses import replace
 from datetime import date
 
 import pytest
@@ -240,3 +241,33 @@ def test_cumulative_price_bound(constructed: tuple[DatasetStore, tuple[PlanLine,
     assert not result.applied
     assert "cumulative" in result.message
     assert session.to_dict() == before
+
+
+def test_topups_enforce_cumulative_gross_budget_and_preview(
+    constructed: tuple[DatasetStore, tuple[PlanLine, ...]],
+) -> None:
+    store, plan = constructed
+    spend = sum(line.spend for line in plan)
+    session = OpsSession(store, plan, SimSessionRequest("p", 7), plan_budget=spend)
+    session.advance()
+    alert = next(a for a in session.alerts if a.kind == "pickup_surge")
+    request = SimActionRequest(alert.alert_id, SimActionKind.TOP_UP, {"units": 10})
+    before = session.to_dict()
+    rejected = session.apply(request)
+    assert not rejected.applied
+    assert "allow_budget_overrun" in rejected.message
+    assert session.to_dict() == before
+    override = SimActionRequest(alert.alert_id, SimActionKind.TOP_UP, {"units": 10}, True)
+    projected = session.apply(replace(override, dry_run=True))
+    assert projected.dry_run
+    assert not projected.applied
+    assert projected.deltas.cash == -600
+    assert projected.deltas.spend == 600
+    assert projected.deltas.exposure == 600
+    assert projected.deltas.inventory == 10
+    assert projected.deltas.projected_profit == projected.expected_impact
+    assert session.to_dict() == before
+    applied = session.apply(override)
+    assert applied.applied
+    assert not applied.dry_run
+    assert applied.deltas == projected.deltas

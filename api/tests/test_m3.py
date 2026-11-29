@@ -22,7 +22,7 @@ from optivoyage_api.settings import Settings
 
 API = "/api/v1"
 BUDGET = 50_000_000
-TERMINAL = {"succeeded", "failed", "cancelled"}
+TERMINAL = {"succeeded", "failed", "canceled", "expired"}
 
 
 def wait_job(client: TestClient, job_id: str, timeout: float = 180) -> dict[str, Any]:
@@ -165,14 +165,14 @@ def test_cancel_discards_running_work() -> None:
         release.set()
         time.sleep(0.2)
         job = manager.get(job_id)
-        assert job.status == JobStatus.CANCELLED
+        assert job.status == JobStatus.CANCELED
         assert job.result_id is None
         assert committed == []
         with pytest.raises(ProblemError) as error:
             manager.cancel(job_id)
         assert error.value.status == 409
         events = list(manager.events(job_id))
-        assert events[0].startswith("event: cancelled")
+        assert events[0].startswith("event: canceled")
     finally:
         release.set()
         manager.close()
@@ -201,7 +201,7 @@ def test_cancel_queued_job_never_runs_and_queue_is_bounded() -> None:
         release.set()
         time.sleep(0.3)
         assert ran == []
-        assert manager.get(second).status == JobStatus.CANCELLED
+        assert manager.get(second).status == JobStatus.CANCELED
     finally:
         release.set()
         manager.close()
@@ -224,6 +224,9 @@ def test_failed_job_reports_problem_and_ttl_expires() -> None:
         assert job.error.status == 500
         assert "secret" not in (job.error.detail or "")
         time.sleep(0.3)
+        assert manager.get(job_id).status is JobStatus.EXPIRED
+        assert next(manager.events(job_id)).startswith("event: expired")
+        time.sleep(0.2)
         with pytest.raises(ProblemError) as error:
             manager.get(job_id)
         assert error.value.status == 404
@@ -239,7 +242,8 @@ def test_frontier_job_persists_across_restart(api_settings: Settings, tmp_path: 
         missing = client.post(
             f"{API}/plans/frontier", json={"budget": BUDGET, "destination_ids": ["nowhere"]}
         )
-        assert missing.status_code == 404
+        assert missing.status_code == 422
+        assert "destination_ids" in missing.json()["detail"]
         accepted = client.post(
             f"{API}/plans/frontier", json={"budget": BUDGET, "risk_aversions": [0, 1, 4]}
         )
@@ -250,6 +254,10 @@ def test_frontier_job_persists_across_restart(api_settings: Settings, tmp_path: 
         assert job["result_type"] == "frontier"
         frontier = client.get(f"{API}/plans/frontier/{job['result_id']}").json()
         assert [point["risk_aversion"] for point in frontier["points"]] == [0, 1, 4]
+        for point in frontier["points"]:
+            plan = client.get(f"{API}/plans/{point['plan_id']}").json()
+            assert point["solver"] == plan["solver"]
+            assert point["empty_reason"] == plan["empty_reason"]
         assert 0 <= frontier["knee_index"] < len(frontier["points"])
         for point in frontier["points"]:
             assert point["spend"] <= BUDGET + 1e-6
@@ -302,7 +310,7 @@ def test_risk_simulate_and_stress_catalogue(client: TestClient) -> None:
     )
     for body, status in (
         ({"plan_id": "unknown", "seed": 1}, 404),
-        ({**request, "stress_ids": ["no-such-stress"]}, 404),
+        ({**request, "stress_ids": ["no-such-stress"]}, 422),
         ({**request, "n_scenarios": 0}, 422),
         ({**request, "n_scenarios": 50_001}, 422),
         ({"plan_id": plan["plan_id"]}, 422),
@@ -379,3 +387,74 @@ def test_small_preset_m3_latency(tmp_path: Path) -> None:
         assert exact_s < 30
         assert frontier_s < 90
         assert risk_s < 2
+
+
+def test_empty_exact_plan_explains_missing_open_offers(client: TestClient) -> None:
+    plan = run_exact(client, destination_ids=[])
+    assert plan["lines"] == []
+    assert plan["empty_reason"] == "no_open_offers"
+    assert plan["metrics"]["expected_roi"] is None
+    assert plan["solver"]["status"] == "fallback"
+    assert plan["solver"]["time_limit_s"] is None
+
+
+def test_exact_solver_failure_reports_greedy_fallback(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def failed(*args: object, **kwargs: object) -> None:
+        raise RuntimeError("solver failed for fixture")
+
+    monkeypatch.setattr("optivoyage.optimize.milp.milp", failed)
+    plan = run_exact(client)
+    assert plan["solver"]["requested"] == "exact"
+    assert plan["solver"]["actual"] == "greedy_lagrangian"
+    assert plan["solver"]["status"] == "fallback"
+    assert plan["solver"]["gap"] is None
+    assert plan["solver"]["time_limit_s"] == 300
+    assert "solver failed for fixture" in plan["solver"]["fallback_reason"]
+
+
+@pytest.mark.parametrize(
+    ("path", "body"),
+    [
+        ("/plans", {"budget": BUDGET, "mode": "exact"}),
+        ("/plans/frontier", {"budget": BUDGET, "risk_aversions": [0]}),
+        ("/backtests", {"budget": BUDGET, "seed": 7, "strategies": ["proportional"]}),
+    ],
+)
+def test_job_submissions_deduplicate_queued_requests(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, path: str, body: dict[str, object]
+) -> None:
+    manager: JobManager = client.app.state.jobs
+    release = threading.Event()
+    executor_submit = manager._executor.submit
+
+    def postpone(fn: object, *args: object, **kwargs: object) -> object:
+        def blocked() -> None:
+            assert release.wait(5)
+            assert callable(fn)
+            fn(*args, **kwargs)
+
+        return executor_submit(blocked)
+
+    monkeypatch.setattr(manager._executor, "submit", postpone)
+    try:
+        first = client.post(f"{API}{path}", json=body)
+        assert first.status_code == 202, first.text
+        assert client.get(first.json()["status_url"]).json()["status"] == "queued"
+        retry = client.post(f"{API}{path}", json=body)
+        assert retry.status_code == 200
+        assert retry.json() == first.json()
+        headers = {"Idempotency-Key": "comparison"}
+        keyed = client.post(f"{API}{path}", json=body, headers=headers)
+        assert keyed.status_code == 200
+        assert keyed.json() == first.json()
+        conflict = client.post(f"{API}{path}", json={**body, "budget": BUDGET / 2}, headers=headers)
+        assert conflict.status_code == 409, conflict.text
+        assert "Idempotency-Key" in conflict.json()["detail"]
+        assert client.delete(first.json()["status_url"]).status_code == 204
+        replay = client.post(f"{API}{path}", json=body, headers=headers)
+        assert replay.status_code == 200
+        assert replay.json() == first.json()
+    finally:
+        release.set()

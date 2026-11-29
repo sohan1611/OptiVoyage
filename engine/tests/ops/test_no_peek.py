@@ -1,6 +1,7 @@
 """Later hidden market perturbations cannot change current revealed decisions."""
 
 import shutil
+from dataclasses import replace
 from pathlib import Path
 
 import pandas as pd
@@ -55,6 +56,9 @@ def test_unrevealed_rows_do_not_affect_current_state(
             left = original.recommendation(alert.alert_id)
             right = changed.recommendation(alert.alert_id)
             assert left == right
+            assert original.apply(replace(left, dry_run=True)) == changed.apply(
+                replace(right, dry_run=True)
+            )
             assert original.apply(left) == changed.apply(right)
     assert original.to_dict() == changed.to_dict()
     original.advance()

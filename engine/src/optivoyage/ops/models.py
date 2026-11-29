@@ -107,6 +107,7 @@ class AdvanceRequest(Record):
     """Number of weekly reveals, limited to eight per operation."""
 
     weeks: int = 1
+    expected_version: int | None = None
 
     def __post_init__(self) -> None:
         if type(self.weeks) is not int or not 1 <= self.weeks <= 8:
@@ -137,6 +138,7 @@ class SimSession(Record):
     status: Literal["running", "finished"]
     kpis: SimKpis
     items: int
+    version: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -182,9 +184,23 @@ class SimActionRequest(Record):
     alert_id: str
     action: SimActionKind
     parameters: dict[str, object] | None = None
+    allow_budget_overrun: bool = False
+    expected_version: int | None = None
+    dry_run: bool = False
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "action", SimActionKind(self.action))
+
+
+@dataclass(frozen=True, slots=True)
+class ActionDeltas(Record):
+    """INR cash, gross spend, unsold cost exposure, units and projected profit changes."""
+
+    cash: float = 0.0
+    spend: float = 0.0
+    exposure: float = 0.0
+    inventory: float = 0.0
+    projected_profit: float = 0.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -197,6 +213,10 @@ class SimActionResult(Record):
     expected_impact: float
     message: str
     kpis: SimKpis
+    deltas: ActionDeltas = ActionDeltas()
+    version: int = 0
+    dry_run: bool = False
+    budget_policy: Literal["plan_budget", "allow_overrun"] = "plan_budget"
 
 
 @dataclass(frozen=True, slots=True)

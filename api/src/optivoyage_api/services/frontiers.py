@@ -4,7 +4,7 @@ from dataclasses import asdict
 from typing import cast
 from uuid import uuid4
 
-from pydantic import BaseModel
+from pydantic import BaseModel, model_validator
 
 from optivoyage.pipeline.planning import PlanningContext
 from optivoyage_api.schemas.analytics import Frontier, FrontierPoint, FrontierRequest
@@ -18,6 +18,38 @@ class FrontierBundle(BaseModel):
 
     frontier: Frontier
     plans: list[PlanResponse]
+
+    @model_validator(mode="before")
+    @classmethod
+    def legacy_points(cls, value: object) -> object:
+        """Recover older baked frontier diagnostics from their linked plans."""
+        if not isinstance(value, dict) or not isinstance(value.get("frontier"), dict):
+            return value
+        frontier = value["frontier"]
+        if all("solver" in point for point in frontier.get("points", [])):
+            return value
+        plans = [PlanResponse.model_validate(row) for row in value["plans"]]
+        return {**value, "frontier": with_plan_diagnostics(frontier, {p.plan_id: p for p in plans})}
+
+
+def with_plan_diagnostics(
+    frontier: dict[str, object], plans: dict[str, PlanResponse]
+) -> dict[str, object]:
+    """Fill missing legacy point diagnostics from saved and validated linked plans."""
+    points = cast(list[dict[str, object]], frontier["points"])
+    return {
+        **frontier,
+        "points": [
+            point
+            if "solver" in point
+            else {
+                **point,
+                "solver": plans[str(point["plan_id"])].solver,
+                "empty_reason": plans[str(point["plan_id"])].empty_reason,
+            }
+            for point in points
+        ],
+    }
 
 
 def compute_frontier(
@@ -54,6 +86,8 @@ def compute_frontier(
                     cvar_95=cast(float, plan.metrics.cvar_95),
                     prob_loss=cast(float, plan.metrics.prob_loss),
                     plan_id=plan.plan_id,
+                    solver=plan.solver,
+                    empty_reason=plan.empty_reason,
                 )
                 for plan in plans
             ],

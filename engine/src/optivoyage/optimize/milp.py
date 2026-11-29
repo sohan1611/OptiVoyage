@@ -3,6 +3,7 @@
 import logging
 from dataclasses import dataclass, replace
 from time import perf_counter
+from typing import Literal
 
 import numpy as np
 import pandas as pd
@@ -24,6 +25,7 @@ from optivoyage.optimize._portfolio import (
 from optivoyage.optimize.distributions import QuantileDistributions
 from optivoyage.optimize.greedy import allocate_greedy
 from optivoyage.optimize.solver import deterministic_milp as milp
+from optivoyage.optimize.solver import effective_time_limit
 from optivoyage.scenarios import ScenarioSet
 
 logger = logging.getLogger(__name__)
@@ -39,6 +41,18 @@ class ModelSize:
     integer_variables: int
     constraints: int
     nonzeros: int
+
+
+@dataclass(frozen=True, slots=True)
+class SolverInfo:
+    """Requested planning mode, actual solver and reported MIP diagnostics."""
+
+    requested: Literal["fast", "exact"]
+    actual: Literal["greedy_lagrangian", "milp_cvar"]
+    status: Literal["optimal", "feasible", "fallback", "heuristic"]
+    gap: float | None = None
+    time_limit_s: float | None = None
+    fallback_reason: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -61,6 +75,26 @@ class PortfolioSolution:
     feasible: bool
     item_ids: tuple[str, ...]
     spend: float
+    time_limit_s: float | None
+
+    @property
+    def solver(self) -> SolverInfo:
+        """Expose only certified optimality and gaps for the selected portfolio."""
+        if self.fallback:
+            return SolverInfo(
+                "exact",
+                "greedy_lagrangian",
+                "fallback",
+                time_limit_s=self.time_limit_s,
+                fallback_reason=self.message,
+            )
+        return SolverInfo(
+            "exact",
+            "milp_cvar",
+            "optimal" if self.solver_status == 0 else "feasible",
+            self.gap,
+            self.time_limit_s,
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -392,6 +426,7 @@ def _finish_solution(
     reference_floor: float | None = None,
     fixed_quantities: IntArray | None = None,
     max_reallocation_loss: float | None = None,
+    time_limit_s: float | None = None,
 ) -> PortfolioSolution:
     greedy = _greedy_quantities(items, data, budget, destination_share, supplier_share)
     greedy_value = risk_objective(data, greedy, risk_aversion, alpha)
@@ -452,6 +487,10 @@ def _finish_solution(
     )
     fallback = not candidate_valid or (greedy_valid and greedy_value > value + 1e-7)
     if fallback:
+        if candidate_valid:
+            message += "; greedy incumbent has a better evaluated objective"
+        elif quantities is not None:
+            message += "; solver incumbent failed portfolio validation"
         quantities, value, gap = greedy, greedy_value, None
         message += "; using greedy fallback"
         if not greedy_valid:
@@ -470,6 +509,7 @@ def _finish_solution(
         greedy_valid if fallback else True,
         data.item_ids,
         float(quantities @ data.cost),
+        time_limit_s,
     )
 
 
@@ -644,4 +684,5 @@ def solve_portfolio(
         reference_floor,
         fixed_quantities,
         max_reallocation_loss,
+        effective_time_limit(time_limit) if len(items) else None,
     )

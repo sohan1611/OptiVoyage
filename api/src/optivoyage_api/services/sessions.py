@@ -2,35 +2,64 @@
 
 from collections import OrderedDict
 from collections.abc import Callable
+from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from threading import RLock
-from typing import TypeVar
+from typing import TypeVar, cast
 
-from pydantic import TypeAdapter
-from sqlalchemy import Engine
+from pydantic import BaseModel, TypeAdapter
+from sqlalchemy import Engine, func, update
 from sqlalchemy.orm import Session
 
 from optivoyage.data.store import DatasetStore
 from optivoyage.ops.models import (
     AdvanceRequest,
     PickupSeries,
+    Record,
     SimActionRequest,
-    SimActionResult,
     SimAlert,
     SimEvent,
-    SimSession,
     SimSessionRequest,
     monday,
 )
 from optivoyage.ops.session import OpsSession
 from optivoyage.pipeline.planning import PlanLine
 from optivoyage.pricing.response import DEFAULT_PRICE_EXTRAPOLATION, PriceExtrapolation
-from optivoyage_api.db.models import AuditLog
+from optivoyage_api.db.models import AuditLog, Plan
 from optivoyage_api.db.models import SimSession as SessionRecord
 from optivoyage_api.errors import ProblemError
+from optivoyage_api.schemas.m4 import SimActionResult, SimSession
+from optivoyage_api.services.jobs import request_fingerprint
 from optivoyage_api.services.plans import PlanCache
 
 T = TypeVar("T")
+Mutation = TypeVar("Mutation", bound=BaseModel)
+
+
+@dataclass(frozen=True, slots=True)
+class _Replay:
+    fingerprint: str
+    result: dict[str, object]
+
+
+@dataclass(slots=True)
+class _StoredSession:
+    engine: OpsSession
+    replays: dict[str, _Replay] = field(default_factory=dict)
+
+    def summary(self) -> SimSession:
+        """Read the engine summary at the committed public revision."""
+        return SimSession.model_validate(self.engine.summary().to_dict())
+
+    def to_dict(self) -> dict[str, object]:
+        """Persist the engine snapshot and mutation receipts together."""
+        return {
+            **self.engine.to_dict(),
+            "replays": {
+                key: {"fingerprint": replay.fingerprint, "result": replay.result}
+                for key, replay in self.replays.items()
+            },
+        }
 
 
 class SessionStore:
@@ -46,33 +75,49 @@ class SessionStore:
     ) -> None:
         self.engine, self.store, self.capacity = engine, store, capacity
         self._price_extrapolation = price_extrapolation
-        self._cache: OrderedDict[str, OpsSession] = OrderedDict()
+        self._cache: OrderedDict[str, _StoredSession] = OrderedDict()
         self._lock = RLock()
 
-    def _retain(self, value: OpsSession) -> None:
-        identifier = value.summary().session_id
+    def _retain(self, value: _StoredSession) -> None:
+        identifier = value.engine.summary().session_id
         self._cache[identifier] = value
         self._cache.move_to_end(identifier)
         while len(self._cache) > self.capacity:
             self._cache.popitem(last=False)
 
-    def _load(self, identifier: str) -> OpsSession:
-        if identifier in self._cache:
+    def _load(self, identifier: str, *, fresh: bool = False) -> _StoredSession:
+        if not fresh and identifier in self._cache:
             self._cache.move_to_end(identifier)
             return self._cache[identifier]
         with Session(self.engine) as session:
             record = session.get(SessionRecord, identifier)
             if record is None:
                 raise ProblemError(404, "Not Found", f"Unknown simulation session: {identifier}")
-            value = OpsSession.from_dict(record.state, self.store)
+            state = record.state
+            if state.get("plan_budget") is None:
+                plan = session.get(Plan, record.plan_id)
+                if plan is None:
+                    raise RuntimeError("Session has no originating plan budget")
+                state = {**state, "plan_budget": plan.budget}
+            replays = cast(dict[str, dict[str, object]], state.get("replays", {}))
+            value = _StoredSession(
+                OpsSession.from_dict(state, self.store),
+                {
+                    key: _Replay(
+                        str(receipt["fingerprint"]), cast(dict[str, object], receipt["result"])
+                    )
+                    for key, receipt in replays.items()
+                },
+            )
         self._retain(value)
         return value
 
-    def _persist(self, value: OpsSession, action: str) -> None:
+    def _persist(
+        self, value: _StoredSession, action: str, previous_revision: int | None = None
+    ) -> None:
         summary, now = value.summary(), datetime.now(UTC)
         with Session(self.engine) as session, session.begin():
-            record = session.get(SessionRecord, summary.session_id)
-            if record is None:
+            if action == "create":
                 session.add(
                     SessionRecord(
                         session_id=summary.session_id,
@@ -82,7 +127,21 @@ class SessionStore:
                     )
                 )
             else:
-                record.state = value.to_dict()
+                persisted = session.execute(
+                    update(SessionRecord)
+                    .where(
+                        SessionRecord.session_id == summary.session_id,
+                        func.coalesce(SessionRecord.state["revision"].as_integer(), 0)
+                        == previous_revision,
+                    )
+                    .values(state=value.to_dict())
+                    .returning(SessionRecord.session_id)
+                ).scalar_one_or_none()
+                if persisted is None:
+                    self._cache.pop(summary.session_id, None)
+                    raise ProblemError(
+                        409, "Conflict", "expected_version is stale; reload the session and retry"
+                    )
             session.add(
                 AuditLog(
                     at=now,
@@ -104,43 +163,99 @@ class SessionStore:
         )
         try:
             value = OpsSession(
-                self.store, lines, request, price_extrapolation=self._price_extrapolation
+                self.store,
+                lines,
+                request,
+                price_extrapolation=self._price_extrapolation,
+                plan_budget=plan.metrics.budget,
             )
         except ValueError as exc:
             raise ProblemError(422, "Invalid session", str(exc)) from exc
         with self._lock:
+            stored = _StoredSession(value)
             identifier = value.summary().session_id
             with Session(self.engine) as session:
                 exists = session.get(SessionRecord, identifier) is not None
             if exists:
-                return self._load(identifier).summary()
-            self._persist(value, "create")
-            return value.summary()
+                return self._load(identifier, fresh=True).summary()
+            self._persist(stored, "create")
+            return stored.summary()
 
     def _read(self, identifier: str, operation: Callable[[OpsSession], T]) -> T:
         with self._lock:
-            return operation(self._load(identifier))
+            return operation(self._load(identifier).engine)
 
-    def _mutate(self, identifier: str, action: str, operation: Callable[[OpsSession], T]) -> T:
+    def _mutate(
+        self,
+        identifier: str,
+        action: str,
+        operation: Callable[[OpsSession], Record],
+        result_model: type[Mutation],
+        *,
+        expected_version: int | None,
+        key: str | None,
+        payload: dict[str, object],
+        dry_run: bool = False,
+    ) -> Mutation:
+        receipt_key = (
+            request_fingerprint([action, key]) if key is not None and not dry_run else None
+        )
+        fingerprint = request_fingerprint(payload) if receipt_key is not None else None
         with self._lock:
-            value = OpsSession.from_dict(self._load(identifier).to_dict(), self.store)
-            result = operation(value)
-            self._persist(value, action)
+            current = self._load(identifier, fresh=True)
+            replay = current.replays.get(receipt_key) if receipt_key is not None else None
+            if replay is not None:
+                if replay.fingerprint != fingerprint:
+                    raise ProblemError(
+                        409, "Conflict", "Idempotency-Key already used with a different request"
+                    )
+                return result_model.model_validate(replay.result)
+            if expected_version is not None and current.engine.revision != expected_version:
+                raise ProblemError(
+                    409,
+                    "Conflict",
+                    f"expected_version {expected_version} is stale; current version is {current.engine.revision}",
+                )
+            engine = OpsSession.from_dict(current.engine.to_dict(), self.store)
+            result = result_model.model_validate(operation(engine).to_dict())
+            if not dry_run:
+                stored = _StoredSession(engine, current.replays.copy())
+                if receipt_key is not None and fingerprint is not None:
+                    stored.replays[receipt_key] = _Replay(
+                        fingerprint, result.model_dump(mode="json")
+                    )
+                try:
+                    self._persist(stored, action, current.engine.revision)
+                except ProblemError:
+                    latest = self._load(identifier, fresh=True)
+                    replay = latest.replays.get(receipt_key) if receipt_key is not None else None
+                    if replay is not None and replay.fingerprint == fingerprint:
+                        return result_model.model_validate(replay.result)
+                    raise
             return result
 
     def get(self, identifier: str) -> SimSession:
         """Return an immutable current summary in INR and ISO weeks."""
-        return self._read(identifier, lambda value: value.summary())
+        with self._lock:
+            return self._load(identifier, fresh=True).summary()
 
-    def advance(self, identifier: str, request: AdvanceRequest) -> SimSession:
+    def advance(self, identifier: str, request: AdvanceRequest, key: str | None) -> SimSession:
         """Advance by validated weekly steps; reject attempts to advance a finished session."""
 
-        def operation(value: OpsSession) -> SimSession:
+        def operation(value: OpsSession) -> Record:
             if value.summary().status == "finished":
                 raise ProblemError(409, "Conflict", "Simulation session already finished")
             return value.advance(request)
 
-        return self._mutate(identifier, "advance", operation)
+        return self._mutate(
+            identifier,
+            "advance",
+            operation,
+            SimSession,
+            expected_version=request.expected_version,
+            key=key,
+            payload=request.to_dict(),
+        )
 
     def pickup(self, identifier: str, product_id: str, travel_week: date) -> PickupSeries:
         """Select the exact product/travel-week line and return its revealed observations."""
@@ -165,10 +280,15 @@ class SessionStore:
         """Return immutable events in simulation creation order."""
         return self._read(identifier, lambda value: value.events)
 
-    def apply(self, identifier: str, request: SimActionRequest) -> SimActionResult:
+    def apply(
+        self,
+        identifier: str,
+        request: SimActionRequest,
+        key: str | None,
+    ) -> SimActionResult:
         """Validate alert state and translate rejected engine actions into problem responses."""
 
-        def operation(value: OpsSession) -> SimActionResult:
+        def operation(value: OpsSession) -> Record:
             alert = next((a for a in value.alerts if a.alert_id == request.alert_id), None)
             if alert is None:
                 raise ProblemError(404, "Not Found", f"Unknown alert: {request.alert_id}")
@@ -177,8 +297,17 @@ class SessionStore:
                     409, "Conflict", "Alert already resolved or from a previous week"
                 )
             result = value.apply(request)
-            if not result.applied:
+            if not (result.applied or result.dry_run):
                 raise ProblemError(422, "Invalid action", result.message)
             return result
 
-        return self._mutate(identifier, "action", operation)
+        return self._mutate(
+            identifier,
+            "action",
+            operation,
+            SimActionResult,
+            expected_version=request.expected_version,
+            key=key,
+            dry_run=request.dry_run,
+            payload={**request.to_dict(), "parameters": request.parameters or {}},
+        )

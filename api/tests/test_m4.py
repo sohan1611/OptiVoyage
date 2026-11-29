@@ -3,10 +3,10 @@
 import json
 import sys
 from collections.abc import Iterator
-from concurrent.futures import CancelledError
+from concurrent.futures import CancelledError, ThreadPoolExecutor
 from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
-from threading import Event
+from threading import Barrier, Event
 from time import monotonic, sleep
 from typing import Any
 from uuid import uuid4
@@ -84,7 +84,7 @@ def wait_job(client: TestClient, identifier: str) -> dict[str, Any]:
     deadline = monotonic() + 120
     while monotonic() < deadline:
         value: dict[str, Any] = client.get(f"{API}/jobs/{identifier}").json()
-        if value["status"] in {"succeeded", "failed", "cancelled"}:
+        if value["status"] in {"succeeded", "failed", "canceled", "expired"}:
             return value
         sleep(0.02)
     raise AssertionError("Backtest did not finish")
@@ -103,7 +103,7 @@ def create_session(client: TestClient) -> tuple[dict[str, Any], dict[str, Any]]:
 def current_alert(client: TestClient, session: dict[str, Any]) -> dict[str, Any]:
     url = f"{API}/sim/sessions/{session['session_id']}"
     while session["status"] == "running":
-        response = client.post(url + "/advance", json={})
+        response = client.post(url + "/advance", json={"expected_version": session["version"]})
         assert response.status_code == 200, response.text
         session = response.json()
         alerts = client.get(url + "/alerts").json()
@@ -217,7 +217,7 @@ def test_cancel_backtest_never_persists(
         if not queued:
             assert stopped.wait(5)
         job = wait_job(m4_client, identifier)
-        assert job["status"] == "cancelled"
+        assert job["status"] == "canceled"
         assert job["result_id"] is None
         problem(m4_client.get(f"{API}/backtests/latest"), 404)
         problem(m4_client.delete(f"{API}/jobs/{identifier}"), 409)
@@ -260,6 +260,14 @@ def test_session_clock_pickup_alert_action_timeline_and_restart(m4_settings: Set
         alert = current_alert(client, initial)
         before = client.get(url).json()
         timeline_before = client.get(url + "/timeline").json()
+
+        def persisted_state() -> str:
+            with Session(application.state.database) as database:
+                record = database.get(SessionRecord, initial["session_id"])
+                assert record is not None
+                return json.dumps(record.state, separators=(",", ":"))
+
+        snapshot = persisted_state()
         # Invalid operations must leave both the saved ledger and memory cache unchanged.
         problem(
             client.post(
@@ -268,17 +276,53 @@ def test_session_clock_pickup_alert_action_timeline_and_restart(m4_settings: Set
                     "alert_id": alert["alert_id"],
                     "action": "reprice",
                     "parameters": {"price_multiplier": -1},
+                    "expected_version": before["version"],
                 },
             ),
             422,
         )
         assert client.get(url).json() == before
         assert client.get(url + "/timeline").json() == timeline_before
-        action = {"alert_id": alert["alert_id"], "action": alert["recommended_action"]}
-        applied = client.post(url + "/actions", json=action)
+        assert persisted_state() == snapshot
+        action = {
+            "alert_id": alert["alert_id"],
+            "action": alert["recommended_action"],
+            "expected_version": before["version"],
+        }
+        preview = client.post(url + "/actions", json={**action, "dry_run": True})
+        assert preview.status_code == 200, preview.text
+        assert preview.json()["dry_run"] is True
+        assert preview.json()["applied"] is False
+        assert preview.json()["version"] == before["version"]
+        assert preview.json()["budget_policy"] == "plan_budget"
+        assert set(preview.json()["deltas"]) == {
+            "cash",
+            "spend",
+            "exposure",
+            "inventory",
+            "projected_profit",
+        }
+        assert persisted_state() == snapshot
+        headers = {"Idempotency-Key": "this-action"}
+        applied = client.post(url + "/actions", json=action, headers=headers)
         assert applied.status_code == 200, applied.text
         assert applied.json()["applied"] is True
+        assert applied.json()["version"] == before["version"] + 1
+        assert (
+            applied.json()["deltas"]["projected_profit"]
+            == preview.json()["deltas"]["projected_profit"]
+        )
+        committed = persisted_state()
+        assert client.post(url + "/actions", json=action, headers=headers).json() == applied.json()
+        problem(
+            client.post(
+                url + "/actions", json={**action, "parameters": {"units": 1}}, headers=headers
+            ),
+            409,
+        )
         problem(client.post(url + "/actions", json=action), 409)
+        problem(client.post(url + "/advance", json={"expected_version": before["version"]}), 409)
+        assert persisted_state() == committed
         changed = client.get(url).json()
         pickup = client.get(url + "/pickup", params=params).json()
         assert pickup["weeks"]
@@ -302,18 +346,78 @@ def test_session_clock_pickup_alert_action_timeline_and_restart(m4_settings: Set
         assert client.get(url + "/alerts").json() == alerts
         assert client.get(url + "/timeline").json() == timeline
         clock = changed
-        for _ in range(20):
+        assert client.post(url + "/actions", json=action, headers=headers).json() == applied.json()
+        for index in range(20):
             if clock["status"] == "finished":
                 break
-            response = client.post(url + "/advance", json={"weeks": 8})
+            body = {"weeks": 8, "expected_version": clock["version"]}
+            advance_headers = {"Idempotency-Key": f"advance-{index}"}
+            response = client.post(url + "/advance", json=body, headers=advance_headers)
             assert response.status_code == 200, response.text
             advanced = response.json()
+            weeks_revealed = (
+                date.fromisoformat(advanced["current_week"])
+                - date.fromisoformat(clock["current_week"])
+            ).days // 7
+            assert advanced["version"] == clock["version"] + weeks_revealed
+            assert (
+                client.post(url + "/advance", json=body, headers=advance_headers).json() == advanced
+            )
+            problem(client.post(url + "/advance", json=body), 409)
             assert clock["current_week"] <= advanced["current_week"] <= advanced["end_week"]
             clock = advanced
         assert clock["status"] == "finished"
         assert clock["current_week"] == clock["end_week"]
-        problem(client.post(url + "/advance", json={}), 409)
+        problem(client.post(url + "/advance", json={"expected_version": clock["version"]}), 409)
         assert client.get(url).json() == clock
+
+
+def test_advance_without_expected_version(m4_client: TestClient) -> None:
+    _, session = create_session(m4_client)
+    url = f"{API}/sim/sessions/{session['session_id']}"
+    headers = {"Idempotency-Key": "legacy-advance"}
+    response = m4_client.post(url + "/advance", json={}, headers=headers)
+    assert response.status_code == 200, response.text
+    advanced = response.json()
+    assert advanced["version"] == session["version"] + 1
+    assert m4_client.post(url + "/advance", json={}, headers=headers).json() == advanced
+    assert m4_client.get(url).json() == advanced
+
+
+def test_action_without_expected_version(m4_client: TestClient) -> None:
+    _, session = create_session(m4_client)
+    alert = current_alert(m4_client, session)
+    url = f"{API}/sim/sessions/{session['session_id']}"
+    version = m4_client.get(url).json()["version"]
+    body = {"alert_id": alert["alert_id"], "action": "hold"}
+    headers = {"Idempotency-Key": "legacy-action"}
+    response = m4_client.post(url + "/actions", json=body, headers=headers)
+    assert response.status_code == 200, response.text
+    result = response.json()
+    assert result["applied"] is True
+    assert result["version"] == version + 1
+    assert m4_client.post(url + "/actions", json=body, headers=headers).json() == result
+    assert m4_client.get(url).json()["version"] == result["version"]
+
+
+def test_action_and_advance_race_commit_once(m4_client: TestClient) -> None:
+    _, session = create_session(m4_client)
+    alert = current_alert(m4_client, session)
+    url = f"{API}/sim/sessions/{session['session_id']}"
+    version = m4_client.get(url).json()["version"]
+    barrier = Barrier(2)
+
+    def submit(path: str, body: dict[str, object]) -> int:
+        barrier.wait(timeout=5)
+        return m4_client.post(url + path, json={**body, "expected_version": version}).status_code
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        advance = executor.submit(submit, "/advance", {"weeks": 1})
+        action = executor.submit(
+            submit, "/actions", {"action": "hold", "alert_id": alert["alert_id"]}
+        )
+        assert sorted([advance.result(timeout=20), action.result(timeout=20)]) == [200, 409]
+    assert m4_client.get(url).json()["version"] == version + 1
 
 
 def test_session_errors(m4_client: TestClient) -> None:
@@ -338,7 +442,12 @@ def test_session_errors(m4_client: TestClient) -> None:
             422,
         )
     for weeks in (0, 9, 1.5, True):
-        problem(m4_client.post(url + "/advance", json={"weeks": weeks}), 422)
+        problem(
+            m4_client.post(
+                url + "/advance", json={"weeks": weeks, "expected_version": session["version"]}
+            ),
+            422,
+        )
     problem(m4_client.get(url + "/pickup"), 422)
     problem(
         m4_client.get(
@@ -356,16 +465,28 @@ def test_session_errors(m4_client: TestClient) -> None:
         ),
         422,
     )
-    problem(m4_client.post(url + "/actions", json={"alert_id": "missing", "action": "hold"}), 404)
     problem(
-        m4_client.post(url + "/actions", json={"alert_id": "missing", "action": "unknown"}), 422
+        m4_client.post(
+            url + "/actions", json={"alert_id": "missing", "action": "hold", "expected_version": 0}
+        ),
+        404,
+    )
+    problem(
+        m4_client.post(
+            url + "/actions",
+            json={"alert_id": "missing", "action": "unknown", "expected_version": 0},
+        ),
+        422,
     )
     for suffix in ("", "/alerts", "/timeline"):
         problem(m4_client.get(f"{API}/sim/sessions/missing{suffix}"), 404)
-    problem(m4_client.post(f"{API}/sim/sessions/missing/advance", json={}), 404)
+    problem(
+        m4_client.post(f"{API}/sim/sessions/missing/advance", json={"expected_version": 0}), 404
+    )
     problem(
         m4_client.post(
-            f"{API}/sim/sessions/missing/actions", json={"alert_id": "missing", "action": "hold"}
+            f"{API}/sim/sessions/missing/actions",
+            json={"alert_id": "missing", "action": "hold", "expected_version": 0},
         ),
         404,
     )
@@ -523,3 +644,6 @@ def test_bootstrap_with_backtest_populates_api_database(
         assert parsed.request.decision_lead_weeks == 12
         assert parsed.results
         assert parsed.summary
+        if not compute:
+            assert all(row.realized_roi is None for row in parsed.results)
+            assert all(row.mean_roi is None for row in parsed.summary)

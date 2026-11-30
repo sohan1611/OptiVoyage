@@ -132,6 +132,9 @@ _MONEY_KEY = re.compile(
 _NOT_MONEY_KEY = re.compile(
     r"share|roi|probability|ratio|utilization|sell_through|multiplier|elasticity|_ms|count"
 )
+# Fractions in [0, 1] that buyers read as percentages.
+_FRACTION_KEY = re.compile(r"share|roi|probability|utilization|sell_through|prob_loss|coverage")
+_NOT_FRACTION_KEY = re.compile(r"multiplier|elasticity|_ms|count|units")
 
 
 def inr_text(value: float) -> str:
@@ -146,7 +149,9 @@ def inr_text(value: float) -> str:
 
 
 def with_inr_text(value: object) -> object:
-    """Add a `<field>_text` lakh/crore string next to every INR field, recursively.
+    """Add a `<field>_text` display string next to every INR or fraction field, recursively.
+
+    INR fields get lakh/crore text and fractions such as ROI or shares get percentages.
 
     Language models convert units unreliably, so tool data carries the display text and the
     system prompt tells the model to quote it rather than recompute amounts.
@@ -166,11 +171,22 @@ def with_inr_text(value: object) -> object:
             and not _NOT_MONEY_KEY.search(key)
         ):
             result[f"{key}_text"] = inr_text(float(item))
+        elif (
+            isinstance(key, str)
+            and isinstance(item, int | float)
+            and not isinstance(item, bool)
+            and _FRACTION_KEY.search(key)
+            and not _NOT_FRACTION_KEY.search(key)
+        ):
+            result[f"{key}_text"] = f"{float(item) * 100:.1f}%"
     return result
 
 
 def _encode(payload: dict[str, object]) -> str:
-    return json.dumps(with_inr_text(payload), separators=(",", ":"), allow_nan=False)
+    # Keep "₹" literal so replies never show escape sequences copied from tool data.
+    return json.dumps(
+        with_inr_text(payload), separators=(",", ":"), allow_nan=False, ensure_ascii=False
+    )
 
 
 def _compact(
@@ -181,7 +197,7 @@ def _compact(
     rows: dict[str, list[dict[str, object]]] = {name: [] for name in sections}
     payload = {**source, **fields, **{f"{k}_count": v.count for k, v in sections.items()}, **rows}
     content = _encode(payload)
-    if len(content) > MAX_TOOL_BYTES:
+    if len(content.encode()) > MAX_TOOL_BYTES:
         return _encode({**source, "error": "Lookup details exceeded the response size limit."})
     pending = {name: iter(section.rows) for name, section in sections.items()}
     while pending:
@@ -192,7 +208,7 @@ def _compact(
                 continue
             rows[name].append(row)
             candidate = _encode(payload)
-            if len(candidate) > MAX_TOOL_BYTES:
+            if len(candidate.encode()) > MAX_TOOL_BYTES:
                 rows[name].pop()
                 del pending[name]
             else:

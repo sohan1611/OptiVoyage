@@ -570,6 +570,19 @@ def test_bootstrap_registers_reuses_and_api_loads_without_training(
             assert client.get(f"{API}/meta").status_code == 200
             assert application.state.planning_context.model_info()["version"] == trained[0]
             assert application.state.planning_context.store.allow_hidden is False
+            response = client.get(f"{API}/models/metrics")
+            assert response.status_code == 200, response.text
+            metrics = response.json()
+            assert metrics["unconstraining_recovery"] is None
+            assert metrics["remaining_demand_unavailable_reason"] is None
+            remaining = metrics["remaining_demand"]
+            assert remaining["method"] == "rolling_origin_pickup"
+            assert remaining["rows"] == sum(segment["rows"] for segment in metrics["by_lead"])
+            assert len(remaining["calibration"]) == 7
+            for segment in [*metrics["by_lead"], *metrics["by_dest_type"]]:
+                assert isinstance(segment["baseline_wape_seasonal_naive"], float)
+                assert isinstance(segment["bias"], float)
+                assert segment["low_support"] == (segment["rows"] < 200)
 
 
 def test_startup_without_registered_model_does_not_train(

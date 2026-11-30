@@ -36,8 +36,9 @@ def prepared(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, PlanningCo
         "early_stopping_rounds": 5,
     }
     registry.train_and_save(store, model_options=options)
-    with pytest.raises(ValueError, match="lacks unconstraining evaluation"):
-        PlanningContext.build(store, forecaster="lightgbm").model_metrics()
+    observed = PlanningContext.build(store, forecaster="lightgbm").model_metrics()
+    assert observed["remaining_demand"] is not None
+    assert observed["unconstraining_recovery"] is None
     evaluate_bundle(store)
     context = PlanningContext.build(store, forecaster="lightgbm")
     report = BacktestReport(

@@ -175,7 +175,7 @@ def opportunities(
     responses=problem_responses(503),
 )
 def model_metrics(context: Context, request: Request) -> ModelMetrics:
-    """Serve evaluated bundle metrics without opening hidden data or recomputing backtests."""
+    """Serve registered bundle metrics without opening hidden data or recomputing backtests."""
     cache = cast(IntelligenceCache, request.app.state.intelligence_cache)
     try:
         return cache.get(

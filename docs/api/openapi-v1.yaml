@@ -1732,6 +1732,14 @@ components:
         wape: { type: number }
         coverage_p10_p90: { type: number }
         rows: { type: integer }
+        baseline_wape_seasonal_naive:
+          type: [number, "null"]
+          description: Seasonal-naive WAPE on the same rows when available.
+        bias: { type: [number, "null"] }
+        low_support:
+          type: boolean
+          default: false
+          description: True when the segment has fewer than 200 rows.
     CalibrationPoint:
       x-milestone: M2
       type: object
@@ -1739,6 +1747,21 @@ components:
       properties:
         nominal: { type: number }
         empirical: { type: number }
+    RemainingDemandMetrics:
+      x-milestone: M2
+      type: object
+      description: Calibration against completed net bookings minus decision-week net on-books, clipped at zero.
+      required: [wape, bias, coverage_p10_p90, rows, calibration, by_lead, method]
+      properties:
+        wape: { type: number }
+        bias: { type: number }
+        coverage_p10_p90: { type: number }
+        rows: { type: integer }
+        calibration: { type: array, items: { $ref: "#/components/schemas/CalibrationPoint" } }
+        by_lead: { type: array, items: { $ref: "#/components/schemas/SegmentMetric" } }
+        method:
+          type: string
+          description: Planner pickup using fits available at each decision, direct net arrivals, or both.
     ModelMetrics:
       x-milestone: M2
       type: object
@@ -1754,9 +1777,16 @@ components:
         by_lead: { type: array, items: { $ref: "#/components/schemas/SegmentMetric" } }
         by_dest_type: { type: array, items: { $ref: "#/components/schemas/SegmentMetric" } }
         calibration: { type: array, items: { $ref: "#/components/schemas/CalibrationPoint" } }
-        unconstraining_recovery: { type: number }
-        unconstraining_wape: { type: number }
-        raw_bookings_wape: { type: number }
+        unconstraining_recovery: { type: [number, "null"], description: Available after explicit hidden-data evaluation. }
+        unconstraining_wape: { type: [number, "null"], description: Available after explicit hidden-data evaluation. }
+        raw_bookings_wape: { type: [number, "null"], description: Available after explicit hidden-data evaluation. }
+        remaining_demand:
+          anyOf:
+            - { $ref: "#/components/schemas/RemainingDemandMetrics" }
+            - { type: "null" }
+        remaining_demand_unavailable_reason:
+          type: [string, "null"]
+          description: Why the planner estimator could not be replayed with point-in-time data, when known.
     # ------------------------------------------------------------ M3 schemas (x-milestone: M3)
     JobKind:
       x-milestone: M3

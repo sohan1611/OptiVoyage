@@ -1,5 +1,6 @@
 """Rolling-origin forecasts evaluated on observable, completed unconstrained demand."""
 
+import logging
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from time import perf_counter
@@ -10,14 +11,18 @@ from numpy.typing import NDArray
 
 from optivoyage.data.store import DatasetStore
 from optivoyage.demand.baseline import QUANTILE_COLUMNS, QUANTILES, SeasonalNaiveForecaster
+from optivoyage.demand.booking_remaining import booking_remaining_forecast
 from optivoyage.demand.diagnostics import interval_diagnostics
 from optivoyage.demand.lgbm import ForecasterOptions, LightGBMQuantileForecaster
+from optivoyage.demand.remaining import iter_pickup_profiles, pickup_quantiles
 from optivoyage.demand.unconstrain import unconstrain
-from optivoyage.domain.time import week_start
+from optivoyage.domain.time import week_start, weeks_between
 from optivoyage.features.modeling import FeatureTable, build_modeling_table
 from optivoyage.twin.simulator import EVENT_WEEKS
 
 KEYS = ["product_id", "stay_week"]
+MIN_SEGMENT_ROWS = 200
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True, slots=True)
@@ -31,12 +36,15 @@ class ForecastFold:
 
 @dataclass(frozen=True, slots=True)
 class SegmentMetric:
-    """Contract segment metrics in dimensionless ratios, with a test-row count."""
+    """Dimensionless errors and coverage, with low support below 200 test rows."""
 
     segment: str
     wape: float
     coverage_p10_p90: float
     rows: int
+    baseline_wape_seasonal_naive: float | None = None
+    bias: float | None = None
+    low_support: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -62,6 +70,19 @@ class ForecastMetrics:
 
 
 @dataclass(frozen=True, slots=True)
+class RemainingDemandMetrics:
+    """Calibration against nonnegative net units arriving after the decision week."""
+
+    wape: float
+    bias: float
+    coverage_p10_p90: float
+    rows: int
+    calibration: tuple[CalibrationPoint, ...]
+    by_lead: tuple[SegmentMetric, ...]
+    method: str
+
+
+@dataclass(frozen=True, slots=True)
 class BacktestReport:
     """ModelMetrics-compatible report plus baseline detail, audit folds and reusable PIT rows.
 
@@ -81,6 +102,8 @@ class BacktestReport:
     unconstraining_recovery: float | None = None
     unconstraining_wape: float | None = None
     raw_bookings_wape: float | None = None
+    remaining_demand: RemainingDemandMetrics | None = None
+    remaining_demand_unavailable_reason: str | None = None
 
     @property
     def wape(self) -> float:
@@ -103,6 +126,10 @@ class BacktestReport:
             "unconstraining_wape": self.unconstraining_wape,
             "raw_bookings_wape": self.raw_bookings_wape,
             "ground_truth_wape": self.ground_truth_wape,
+            "remaining_demand": (
+                asdict(self.remaining_demand) if self.remaining_demand is not None else None
+            ),
+            "remaining_demand_unavailable_reason": self.remaining_demand_unavailable_reason,
             "baselines": {name: asdict(value) for name, value in self.baselines.items()},
             "folds": self.folds,
             "seconds": self.seconds,
@@ -161,24 +188,49 @@ def _basic(frame: pd.DataFrame) -> tuple[float, float, float, float]:
     )
 
 
-def score_predictions(frame: pd.DataFrame) -> ForecastMetrics:
-    """Score aligned N test rows in units, pooling numerators before forming error ratios."""
-    wape, pinball, coverage, bias = _basic(frame)
-    segments: list[tuple[SegmentMetric, ...]] = []
-    for column in ("decision_lead", "attr_dest_type"):
-        values = []
-        for key, group in frame.groupby(column, observed=True, sort=True):
-            error, _, covered, _ = _basic(group)
-            label = f"lead {key}" if column == "decision_lead" else str(key)
-            values.append(SegmentMetric(label, error, covered, len(group)))
-        segments.append(tuple(values))
+def _segments(frame: pd.DataFrame, column: str) -> tuple[SegmentMetric, ...]:
+    values = []
+    for key, group in frame.groupby(column, observed=True, sort=True):
+        error, _, covered, bias = _basic(group)
+        label = f"lead {key}" if column == "decision_lead" else str(key)
+        baseline = None
+        if "seasonal_naive_q50" in group:
+            target = group["target_unconstrained"]
+            total = float(target.sum())
+            baseline = (
+                float((group["seasonal_naive_q50"] - target).abs().sum()) / total if total else 0.0
+            )
+        values.append(
+            SegmentMetric(
+                label, error, covered, len(group), baseline, bias, len(group) < MIN_SEGMENT_ROWS
+            )
+        )
+    return tuple(values)
+
+
+def _calibration(frame: pd.DataFrame) -> tuple[CalibrationPoint, ...]:
     target = frame["target_unconstrained"].to_numpy(float)
-    calibration = tuple(
+    return tuple(
         CalibrationPoint(float(tau), float((target <= frame[column]).mean()))
         for column, tau in zip(QUANTILE_COLUMNS, QUANTILES, strict=True)
     )
+
+
+def score_predictions(frame: pd.DataFrame) -> ForecastMetrics:
+    """Pool errors over N aligned unit forecasts, flagging segments below 200 rows.
+
+    When present, seasonal_naive_q50 supplies the baseline median on the same rows.
+    """
+    wape, pinball, coverage, bias = _basic(frame)
     return ForecastMetrics(
-        wape, pinball, coverage, bias, segments[0], segments[1], calibration, len(frame)
+        wape,
+        pinball,
+        coverage,
+        bias,
+        _segments(frame, "decision_lead"),
+        _segments(frame, "attr_dest_type"),
+        _calibration(frame),
+        len(frame),
     )
 
 
@@ -274,6 +326,125 @@ def _moving_average(train: pd.DataFrame, test: pd.DataFrame, history: pd.DataFra
     return result
 
 
+def _pickup_predictions(
+    store: DatasetStore,
+    rows: pd.DataFrame,
+    features: FeatureTable,
+    models: dict[pd.Timestamp, LightGBMQuantileForecaster],
+) -> NDArray[np.float64]:
+    # Use the newest tree fit available at the decision. The planner's seasonal
+    # forecaster supplies the total before the first tree fit is available.
+    origins = pd.DatetimeIndex(list(models))
+    fit_indices = origins.searchsorted(rows["decision_week"], side="right") - 1
+    max_lead = max(
+        store.config.dynamics.max_lead_weeks,
+        len(weeks_between(store.config.as_of, store.config.horizon_end)),
+        int(rows["decision_lead"].max()),
+    )
+    totals = np.empty(len(rows))
+    for fit_index, indices in rows.groupby(fit_indices).indices.items():
+        batch = rows.iloc[indices]
+        if fit_index < 0:
+            cutoff = pd.Timestamp(batch["decision_week"].min())
+            prefix = features.frame.loc[
+                features.frame["is_train"] & (features.frame["stay_week"] <= cutoff)
+            ]
+            forecast = SeasonalNaiveForecaster().fit(FeatureTable(prefix, (), ())).predict(batch)
+        else:
+            forecast = models[pd.Timestamp(origins[fit_index])].predict(batch)
+        totals[indices] = forecast["q50"].to_numpy(float)
+    rows = rows.assign(q50=totals)
+    decisions = rows.groupby("decision_week").indices
+    weeks = tuple(pd.Timestamp(week) for week in decisions)
+    result = np.empty((len(rows), len(QUANTILES)))
+    leads = rows["decision_lead"].to_numpy(np.int64)
+    for week, profiles in iter_pickup_profiles(store, weeks, max_lead=max_lead):
+        indices = decisions[week]
+        result[indices] = pickup_quantiles(rows.iloc[indices], profiles, leads[indices])
+    return result
+
+
+def _remaining_predictions(
+    store: DatasetStore,
+    features: FeatureTable,
+    test: pd.DataFrame,
+    models: dict[pd.Timestamp, LightGBMQuantileForecaster],
+) -> tuple[pd.DataFrame, str]:
+    """Replay planner quantiles and completed net pickup on the original scored rows."""
+    keys = [*KEYS, "decision_lead"]
+    rows = test.drop_duplicates(keys).copy()
+    if rows.empty:
+        raise ValueError("No completed decision rows to score")
+    if not np.isfinite(rows[["final_net_bookings", "pace_on_hand"]].to_numpy(float)).all():
+        raise ValueError("Completed net bookings or decision-week on-books are missing")
+    rows["on_books"] = rows["pace_on_hand"].clip(lower=0)
+    rows[QUANTILE_COLUMNS] = np.nan
+    searches = store.table("searches")
+    first_search = searches["search_week"].min()
+    pickup = rows["decision_week"].ge(first_search)
+    methods = []
+    if pickup.any():
+        rows.loc[pickup, QUANTILE_COLUMNS] = _pickup_predictions(
+            store, rows.loc[pickup], features, models
+        )
+        methods.append("rolling_origin_pickup")
+    if (~pickup).any():
+        leads = tuple(sorted(set(rows["decision_lead"]) | {4, 8, 12}))
+        for decision, batch in rows.loc[~pickup].groupby("decision_week", sort=False):
+            forecast = booking_remaining_forecast(
+                store,
+                decision=pd.Timestamp(decision),
+                leads=leads,
+                seed=store.config.seed,
+                inclusive=False,
+            )
+            aligned = forecast.set_index(KEYS).reindex(pd.MultiIndex.from_frame(batch[KEYS]))
+            rows.loc[batch.index, QUANTILE_COLUMNS] = aligned[QUANTILE_COLUMNS].to_numpy(float)
+        methods.append("direct_net_arrivals")
+    predicted = rows[QUANTILE_COLUMNS].to_numpy(float)
+    if (
+        not np.isfinite(predicted).all()
+        or (predicted < 0).any()
+        or (np.diff(predicted, axis=1) < 0).any()
+    ):
+        raise ValueError("Planner did not return valid quantiles for every decision row")
+    rows["target_unconstrained"] = (rows["final_net_bookings"] - rows["on_books"]).clip(lower=0)
+    scored = test[keys].merge(
+        rows[[*keys, "target_unconstrained", *QUANTILE_COLUMNS]],
+        on=keys,
+        how="left",
+        validate="many_to_one",
+    )
+    return scored, "+".join(methods)
+
+
+def _remaining_metrics(
+    store: DatasetStore,
+    features: FeatureTable,
+    test: pd.DataFrame,
+    models: dict[pd.Timestamp, LightGBMQuantileForecaster],
+) -> tuple[RemainingDemandMetrics | None, str | None]:
+    try:
+        predictions, method = _remaining_predictions(store, features, test, models)
+    except (FileNotFoundError, KeyError, ValueError) as exc:
+        reason = f"Point-in-time remaining demand unavailable: {exc}"
+        logger.warning("%s", reason)
+        return None, reason
+    wape, _, coverage, bias = _basic(predictions)
+    return (
+        RemainingDemandMetrics(
+            wape,
+            bias,
+            coverage,
+            len(predictions),
+            _calibration(predictions),
+            _segments(predictions, "decision_lead"),
+            method,
+        ),
+        None,
+    )
+
+
 def run_backtest(
     store: DatasetStore,
     table: FeatureTable | None = None,
@@ -292,8 +463,9 @@ def run_backtest(
         name: [] for name in ("lightgbm", "seasonal_naive", "moving_average")
     }
     audit: list[dict[str, object]] = []
-    model: LightGBMQuantileForecaster | None = None
-    for fold in rolling_folds(features, week_start(store.config.as_of)):
+    models: dict[pd.Timestamp, LightGBMQuantileForecaster] = {}
+    folds = rolling_folds(features, week_start(store.config.as_of))
+    for fold in folds:
         history = _origin_targets(store, fold.origin)
         lookup = history.set_index(KEYS)["unconstrained_demand"]
         train = fold.train.copy()
@@ -304,6 +476,7 @@ def run_backtest(
             train, features.feature_columns, features.categorical_columns, features.target_columns
         )
         model = LightGBMQuantileForecaster(**options).fit(fit_table)
+        models[fold.origin] = model
         # Retain the established seasonal-naive point forecast, but estimate its
         # residual distribution against the same unconstrained target as the trees.
         naive_rows = train.copy()
@@ -350,17 +523,25 @@ def run_backtest(
         )
     combined = {name: pd.concat(rows, ignore_index=True) for name, rows in predictions.items()}
     primary = combined["lightgbm"]
-    assert model is not None
+    seasonal_median = combined["seasonal_naive"]["q50"]
+    remaining, unavailable = _remaining_metrics(
+        store, features, pd.concat([fold.test for fold in folds], ignore_index=True), models
+    )
     return BacktestReport(
         {
             "name": "lightgbm_quantile_cqr",
-            "version": model.version,
+            "version": models[folds[-1].origin].version,
             "trained_at": datetime.now(UTC).isoformat(),
         },
-        score_predictions(primary),
-        {name: score_predictions(combined[name]) for name in ("seasonal_naive", "moving_average")},
+        score_predictions(primary.assign(seasonal_naive_q50=seasonal_median)),
+        {
+            name: score_predictions(combined[name].assign(seasonal_naive_q50=seasonal_median))
+            for name in ("seasonal_naive", "moving_average")
+        },
         tuple(audit),
         perf_counter() - started,
         pit_values(primary),
         primary,
+        remaining_demand=remaining,
+        remaining_demand_unavailable_reason=unavailable,
     )

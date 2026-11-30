@@ -682,11 +682,7 @@ class PlanningContext:
         return self._read_cache[cache_key]
 
     def model_metrics(self) -> dict[str, object]:
-        """Read persisted training-time evaluation without accessing hidden dataset tables.
-
-        Missing evaluation is an actionable error, never fabricated accuracy. Model
-        bundles must contain numeric unconstraining metrics from explicit evaluation.
-        """
+        """Read persisted forecast metrics and any recorded recovery scores."""
         version = self.model_info()["version"]
         cache_key = f"metrics:{version}"
         if cache_key in self._read_cache:
@@ -697,11 +693,6 @@ class PlanningContext:
                 "Train and evaluate a registered model before requesting model metrics"
             )
         report = cast(dict[str, object], json.loads(path.read_text(encoding="utf-8")))
-        required = ("unconstraining_recovery", "unconstraining_wape", "raw_bookings_wape")
-        if any(not isinstance(report.get(key), (int, float)) for key in required):
-            raise ValueError(
-                "Model bundle lacks unconstraining evaluation; evaluate and save it before serving metrics"
-            )
         report["model"] = self.model_info()
         self._read_cache[cache_key] = report
         return report

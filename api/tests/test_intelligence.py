@@ -105,6 +105,22 @@ def test_m2_responses_use_observed_only_store(
         assert client.get("/api/v1/models/metrics").json() == response.json()
         assert len(application.state.intelligence_cache._responses) == 2
 
+        for field in ("remaining_demand", "remaining_demand_unavailable_reason"):
+            del persisted[field]
+        for group in ("by_lead", "by_dest_type"):
+            for segment in persisted[group]:
+                for field in ("baseline_wape_seasonal_naive", "bias", "low_support"):
+                    del segment[field]
+        legacy = ModelMetrics.model_validate(persisted)
+        assert legacy.wape == metrics.wape
+        assert legacy.unconstraining_recovery == metrics.unconstraining_recovery
+        assert legacy.remaining_demand is None
+        assert legacy.remaining_demand_unavailable_reason is None
+        for segment in (*legacy.by_lead, *legacy.by_dest_type):
+            assert segment.baseline_wape_seasonal_naive is None
+            assert segment.bias is None
+            assert segment.low_support is False
+
 
 def test_opportunities_match_engine(client: TestClient) -> None:
     response = client.get(

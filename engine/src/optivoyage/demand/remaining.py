@@ -1,8 +1,8 @@
 """Point-in-time pickup and calibrated net bookings still to come."""
 
 import logging
-from collections.abc import Mapping
-from dataclasses import dataclass
+from collections.abc import Iterator, Mapping
+from dataclasses import dataclass, replace
 from typing import Any, Self
 
 import numpy as np
@@ -304,35 +304,15 @@ def _pickup_loss(
     return float(np.mean(((prediction - target) / scale) ** 2))
 
 
-def fit_pickup_profiles(store: DatasetStore, *, max_lead: int) -> dict[str, PickupProfile]:
-    """Fit observed-only net pickup and PIT empirical ratios through max_lead weeks.
-
-    Historical decisions use shares from stays completed before that date and a
-    seasonal/trailing unconstrained proxy from completed booking/search exposure.
-    Each reference stay is completed before the decision. Targets are
-    accepted arrivals minus cancellations after that decision, clipped at zero.
-    Ratio calibration pools by lead bucket and product, falling back
-    to destination/kind and then kind for sparse histories. No hidden tables or future labels are read.
-    """
-    if max_lead < 1:
-        raise ValueError("max_lead must be at least one week")
-    history, events = _history(store)
+def _product_keys(store: DatasetStore) -> list[tuple[str, str, str]]:
     dimensions = store.table("products")[["product_id", *SEGMENT]].drop_duplicates()
-    keys = [
+    return [
         (str(r.product_id), str(r.destination_id), str(r.kind))
         for r in dimensions.itertuples(index=False)
     ]
-    if history.empty:
-        raise ValueError("Remaining-demand calibration requires completed observed bookings")
-    retention = _cohort_retention(history, events, max_lead)
-    retention_by_product = (
-        history[["product_id"]]
-        .join(
-            pd.DataFrame(retention, columns=[f"retention_{lead}" for lead in range(max_lead + 1)])
-        )
-        .groupby("product_id")
-        .first()
-    )
+
+
+def _calibration_rows(history: pd.DataFrame, events: pd.DataFrame, max_lead: int) -> pd.DataFrame:
     lagged = history[["product_id", "stay_week", "reference_total"]].copy()
     lagged["stay_week"] += pd.Timedelta(weeks=52)
     history = history.merge(
@@ -341,7 +321,6 @@ def fit_pickup_profiles(store: DatasetStore, *, max_lead: int) -> dict[str, Pick
         how="left",
         validate="one_to_one",
     )
-    fractions: dict[tuple[str, str, str], list[tuple[float, ...]]] = {k: [] for k in keys}
     calibration = []
     for lead in range(max_lead + 1):
         rows = history.copy()
@@ -366,6 +345,7 @@ def fit_pickup_profiles(store: DatasetStore, *, max_lead: int) -> dict[str, Pick
         valid = np.isfinite(total) & np.isfinite(pit_share) & (pooled_count >= 8)
         rows["forecast_total"], rows["pit_share"], rows["valid"] = total, pit_share, valid
         rows["bucket"] = _bucket(lead)
+        rows["lead"] = lead
         calibration.append(
             rows[
                 [
@@ -379,38 +359,32 @@ def fit_pickup_profiles(store: DatasetStore, *, max_lead: int) -> dict[str, Pick
                     "pit_share",
                     "valid",
                     "bucket",
+                    "share",
+                    "lead",
                 ]
             ]
         )
-        summaries = []
-        for groups in (["product_id"], SEGMENT, ["kind"]):
-            grouped = rows.groupby(groups)["share"]
-            stats = grouped.agg(["mean", "count"])
-            bounds = grouped.quantile([0.25, 0.75]).unstack()
-            stats["low"], stats["high"] = bounds[0.25], bounds[0.75]
-            summaries.append(stats.to_dict("index"))
-        for key in keys:
-            selected = summaries[0].get(key[0], {})
-            if selected.get("count", 0) < 8:
-                selected = summaries[1].get((key[1], key[2]), {})
-            if selected.get("count", 0) < 8:
-                selected = summaries[2].get(key[2], {})
-            if not selected.get("count", 0):
-                if lead == 0:
-                    logger.warning(
-                        "No completed net pickup history for %s; using zero observed share", key
-                    )
-                fractions[key].append((0.0, 0.0, 0.0))
-            else:
-                fractions[key].append(
-                    (float(selected["low"]), float(selected["mean"]), float(selected["high"]))
-                )
-    observations = pd.concat(calibration, ignore_index=True)
+    return pd.concat(calibration, ignore_index=True)
+
+
+def _fit_profiles(
+    keys: list[tuple[str, str, str]],
+    observations: pd.DataFrame,
+    cutoff: pd.Timestamp,
+    max_lead: int,
+    retention_by_product: pd.DataFrame | None = None,
+) -> dict[str, PickupProfile]:
+    summaries = []
+    for groups in (["product_id"], SEGMENT, ["kind"]):
+        grouped = observations.groupby([*groups, "lead"])["share"]
+        stats = grouped.agg(["mean", "count"])
+        bounds = grouped.quantile([0.25, 0.75]).unstack()
+        stats["low"], stats["high"] = bounds[0.25], bounds[0.75]
+        summaries.append(stats.to_dict("index"))
     # Learn the monotone blend on an early prefix, then calibrate only decisions
     # after that prefix is complete. Calibration labels never fit their own blend.
-    cutoff = history["stay_week"].quantile(0.4)
     strengths: dict[str, float] = {}
-    for kind in sorted(history["kind"].unique()):
+    for kind in sorted(observations["kind"].unique()):
         training = observations.loc[
             observations["kind"].eq(kind)
             & observations["stay_week"].lt(cutoff)
@@ -465,9 +439,24 @@ def fit_pickup_profiles(store: DatasetStore, *, max_lead: int) -> dict[str, Pick
     profiles: dict[str, PickupProfile] = {}
     warned: set[str] = set()
     for key in keys:
+        fractions: list[tuple[float, ...]] = []
         values: list[tuple[float, ...]] = []
         samples: list[int] = []
         for lead in range(max_lead + 1):
+            share = summaries[0].get((key[0], lead), {})
+            if share.get("count", 0) < 8:
+                share = summaries[1].get((key[1], key[2], lead), {})
+            if share.get("count", 0) < 8:
+                share = summaries[2].get((key[2], lead), {})
+            if lead == 0 and not share.get("count", 0):
+                logger.warning(
+                    "No completed net pickup history for %s; using zero observed share", key
+                )
+            fractions.append(
+                (float(share["low"]), float(share["mean"]), float(share["high"]))
+                if share.get("count", 0)
+                else (0.0, 0.0, 0.0)
+            )
             bucket = _bucket(lead)
             selected = curves[0].get((key[0], bucket), {})
             if selected.get("count", 0) < 32:
@@ -486,18 +475,86 @@ def fit_pickup_profiles(store: DatasetStore, *, max_lead: int) -> dict[str, Pick
             else:
                 values.append(tuple(float(selected[p]) for p in QUANTILES))
             samples.append(int(selected.get("count", 0)))
+        retention: tuple[float, ...] = ()
+        if retention_by_product is not None:
+            retention = (
+                tuple(float(v) for v in retention_by_product.loc[key[0]])
+                if key[0] in retention_by_product.index
+                else (1.0,) * (max_lead + 1)
+            )
         # Kinds without completed history keep the neutral unit blend strength.
         profiles[key[0]] = PickupProfile(
-            tuple(fractions[key]),
+            tuple(fractions),
             tuple(values),
             tuple(samples),
             strengths.get(key[2], 1.0),
-            tuple(float(v) for v in retention_by_product.loc[key[0]])
-            if key[0] in retention_by_product.index
-            else (1.0,) * (max_lead + 1),
+            retention,
         )
 
     return profiles
+
+
+def fit_pickup_profiles(store: DatasetStore, *, max_lead: int) -> dict[str, PickupProfile]:
+    """Fit observed-only pickup and PIT empirical ratios through max_lead weeks.
+
+    Historical decisions use shares and demand proxies from earlier completed stays.
+    Targets are accepted arrivals minus cancellations after each decision, clipped
+    at zero. Ratio calibration pools by lead bucket, product and broader segments.
+    """
+    if max_lead < 1:
+        raise ValueError("max_lead must be at least one week")
+    history, events = _history(store)
+    if history.empty:
+        raise ValueError("Remaining-demand calibration requires completed observed bookings")
+    retention = _cohort_retention(history, events, max_lead)
+    retention_by_product = (
+        history[["product_id"]]
+        .join(
+            pd.DataFrame(retention, columns=[f"retention_{lead}" for lead in range(max_lead + 1)])
+        )
+        .groupby("product_id")
+        .first()
+    )
+    return _fit_profiles(
+        _product_keys(store),
+        _calibration_rows(history, events, max_lead),
+        history["stay_week"].quantile(0.4),
+        max_lead,
+        retention_by_product,
+    )
+
+
+def iter_pickup_profiles(
+    store: DatasetStore, origins: tuple[pd.Timestamp, ...], *, max_lead: int
+) -> Iterator[tuple[pd.Timestamp, dict[str, PickupProfile]]]:
+    """Fit planner quantile profiles on completed observed prefixes at weekly origins.
+
+    Share and reference features depend only on each calibration row's decision and
+    stay. Compute them once, then fit all pooled statistics on the strictly earlier
+    stays at each origin. Event weeks cannot exceed the associated stay week.
+    Inventory capacity retention is separate from the net-arrival quantiles.
+    """
+    if not origins or max_lead < 1:
+        raise ValueError("Pickup calibration requires an origin and at least one lead week")
+    snapshot = replace(store, config=store.config.model_copy(update={"as_of": max(origins).date()}))
+    history, events = _history(snapshot)
+    if history.empty:
+        raise ValueError("Remaining-demand calibration requires completed observed bookings")
+    keys = _product_keys(store)
+    calibration = _calibration_rows(history, events, max_lead)
+    for origin in origins:
+        prefix = history.loc[history["stay_week"] < origin, "stay_week"]
+        if prefix.empty:
+            raise ValueError(f"No completed observed bookings before {origin.date()}")
+        yield (
+            origin,
+            _fit_profiles(
+                keys,
+                calibration.loc[calibration["stay_week"] < origin],
+                prefix.quantile(0.4),
+                max_lead,
+            ),
+        )
 
 
 def _classical_pickup(
@@ -614,18 +671,26 @@ def estimate_remaining(
     An optional store at the last visible Monday enables the historical blend
     for stays 12 to 15 weeks after the next Monday's decision.
     """
-    result = np.zeros((len(items), 7), dtype=np.float64)
     leads = ((items["travel_week"] - week_start(as_of)).dt.days // 7).to_numpy(np.int64)
-    for key, indices in items.groupby("product_id", sort=False).indices.items():
-        rows = items.iloc[indices]
-        result[indices] = profiles[str(key)].quantiles(
-            leads[indices], rows["q50"].to_numpy(float), rows["on_books"].to_numpy(float)
-        )
+    result = pickup_quantiles(items, profiles, leads)
     if long_lead_store is not None:
         if week_start(long_lead_store.config.as_of) != week_start(as_of):
             raise ValueError("Long-lead pickup history must end at the last visible week")
         _apply_long_lead_pickup(
             items, result, long_lead_store, week_start(as_of) + pd.Timedelta(weeks=1)
+        )
+    return result
+
+
+def pickup_quantiles(
+    items: pd.DataFrame, profiles: Mapping[str, PickupProfile], leads: NDArray[np.int64]
+) -> NDArray[np.float64]:
+    """Return N x 7 planner pickup quantiles in units, with one weekly lead per item."""
+    result = np.zeros((len(items), 7), dtype=np.float64)
+    total, booked = (items[column].to_numpy(float) for column in ("q50", "on_books"))
+    for key, indices in items.groupby("product_id", sort=False).indices.items():
+        result[indices] = profiles[str(key)].quantiles(
+            leads[indices], total[indices], booked[indices]
         )
     return result
 

@@ -16,7 +16,9 @@ from typer.testing import CliRunner
 from optivoyage.cli import app
 from optivoyage.config import load_preset
 from optivoyage.data.store import DatasetStore, ensure_dataset, write_dataset
+from optivoyage.demand import backtest
 from optivoyage.demand.backtest import (
+    MIN_SEGMENT_ROWS,
     BacktestReport,
     _origin_targets,
     pit_values,
@@ -27,6 +29,7 @@ from optivoyage.demand.baseline import QUANTILE_COLUMNS, SeasonalNaiveForecaster
 from optivoyage.demand.evaluation import evaluate_forecast
 from optivoyage.demand.lgbm import ForecasterOptions, LightGBMQuantileForecaster
 from optivoyage.demand.registry import load_latest, save_model
+from optivoyage.domain.time import week_start
 from optivoyage.features.modeling import FeatureTable, build_modeling_table
 from optivoyage.pipeline import planning
 from optivoyage.twin.simulator import EVENT_WEEKS, TwinOutput
@@ -65,6 +68,10 @@ def test_forecast_backtest_report(
     assert report.pit_values["pit"].between(0, 1).all()
     assert len(report.metrics.calibration) == 7
     assert len(report.metrics.by_lead) == 3
+    assert report.remaining_demand is not None
+    assert report.remaining_demand.rows == report.metrics.rows
+    assert len(report.remaining_demand.calibration) == 7
+    assert report.remaining_demand_unavailable_reason is None
     assert set(report.baselines) == {"seasonal_naive", "moving_average"}
     assert all(value.rows == report.metrics.rows for value in report.baselines.values())
     hidden = replace(backtest_store, allow_hidden=True)
@@ -127,6 +134,146 @@ def test_forecast_scoring_and_pit_hand_values() -> None:
     assert metrics.coverage_p10_p90 == 1
     np.testing.assert_allclose(pit_values(frame)["pit"], [0.4, 0.5])
     assert metrics.calibration[3].empirical == 1
+
+
+def test_segment_baseline_and_bias_pool_matching_rows() -> None:
+    rows = pd.DataFrame(
+        {
+            "decision_lead": [4, 4, 8],
+            "attr_dest_type": ["beach"] * 3,
+            "target_unconstrained": [20.0, 40.0, 50.0],
+            "seasonal_naive_q50": [10.0, 45.0, 30.0],
+        }
+    )
+    rows[QUANTILE_COLUMNS] = np.repeat([[30.0], [25.0], [50.0]], 7, axis=1)
+    metrics = score_predictions(rows)
+    lead_four, lead_eight = metrics.by_lead
+    assert lead_four.baseline_wape_seasonal_naive == pytest.approx(15 / 60)
+    assert lead_eight.baseline_wape_seasonal_naive == pytest.approx(20 / 50)
+    assert lead_four.bias == pytest.approx(-5 / 60)
+    assert metrics.by_dest_type[0].baseline_wape_seasonal_naive == pytest.approx(35 / 110)
+
+
+def test_segment_support_threshold_applies_to_leads_and_destination_types() -> None:
+    rows = pd.DataFrame(
+        {
+            "decision_lead": [4] * (MIN_SEGMENT_ROWS - 1) + [8] * MIN_SEGMENT_ROWS,
+            "attr_dest_type": ["beach"] * (MIN_SEGMENT_ROWS - 1) + ["city"] * MIN_SEGMENT_ROWS,
+            "target_unconstrained": 20.0,
+        }
+    )
+    rows[QUANTILE_COLUMNS] = np.full((len(rows), 7), 20.0)
+    metrics = score_predictions(rows)
+    for segments in (metrics.by_lead, metrics.by_dest_type):
+        assert [segment.low_support for segment in segments] == [True, False]
+
+
+def test_remaining_replay_uses_only_decision_visible_bookings(
+    backtest_store: DatasetStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cutoff = week_start(backtest_store.config.as_of) - pd.Timedelta(weeks=44)
+    replay = backtest._remaining_predictions
+    rolling = backtest.rolling_folds
+    captured: list[pd.DataFrame] = []
+
+    def capture(
+        store: DatasetStore,
+        features: FeatureTable,
+        test: pd.DataFrame,
+        models: dict[pd.Timestamp, LightGBMQuantileForecaster],
+    ) -> tuple[pd.DataFrame, str]:
+        scored, method = replay(store, features, test, models)
+        visible = test["decision_week"] <= cutoff
+        earlier = scored.loc[visible].copy()
+        realized = (test["final_net_bookings"] - test["pace_on_hand"].clip(lower=0)).clip(lower=0)
+        np.testing.assert_array_equal(earlier["target_unconstrained"], realized.loc[visible])
+        assert test.loc[visible, "decision_week"].lt(cutoff).any()
+        assert test.loc[visible, "decision_week"].eq(cutoff).any()
+        captured.append(earlier)
+        return scored, method
+
+    monkeypatch.setattr(backtest, "rolling_folds", lambda table, as_of: rolling(table, as_of)[:2])
+    monkeypatch.setattr(backtest, "_remaining_predictions", capture)
+    options: ForecasterOptions = {"backend": "fourier", "n_jobs": 1, "num_boost_round": 2}
+    assert run_backtest(backtest_store, model_options=options).remaining_demand is not None
+    original = DatasetStore.table
+
+    def changed(self: DatasetStore, name: str) -> pd.DataFrame:
+        rows = original(self, name)
+        if name == "bookings":
+            rows.loc[rows["booking_week"] > cutoff, "units"] *= 2
+        return rows
+
+    monkeypatch.setattr(DatasetStore, "table", changed)
+    assert run_backtest(backtest_store, model_options=options).remaining_demand is not None
+    original_rows, changed_rows = captured
+    values = original_rows[QUANTILE_COLUMNS].to_numpy(float)
+    assert (values >= 0).all()
+    assert (np.diff(values, axis=1) >= 0).all()
+    assert (original_rows["target_unconstrained"] >= 0).all()
+    assert (original_rows["target_unconstrained"] != changed_rows["target_unconstrained"]).any()
+    assert_frame_equal(original_rows[QUANTILE_COLUMNS], changed_rows[QUANTILE_COLUMNS])
+
+
+def test_remaining_metrics_report_missing_completed_net_labels(
+    backtest_store: DatasetStore,
+) -> None:
+    rows = pd.DataFrame(
+        {
+            "product_id": ["a"],
+            "stay_week": [pd.Timestamp("2026-02-02")],
+            "decision_lead": [4],
+            "pace_on_hand": [20],
+        }
+    )
+    metrics, reason = backtest._remaining_metrics(
+        backtest_store, FeatureTable(rows, (), ()), rows, {}
+    )
+    assert metrics is None
+    assert reason is not None
+    assert "final_net_bookings" in reason
+
+
+def test_remaining_replay_aligns_reservation_only_predictions(
+    backtest_store: DatasetStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    decision = pd.Timestamp("2026-02-02")
+    stay = decision + pd.Timedelta(weeks=4)
+    rows = pd.DataFrame(
+        {
+            "product_id": ["b", "a", "b"],
+            "stay_week": [stay] * 3,
+            "decision_week": [decision] * 3,
+            "decision_lead": [4] * 3,
+            "pace_on_hand": [30, 20, 30],
+            "final_net_bookings": [25, 35, 25],
+        }
+    )
+    searches = backtest_store.table("searches").iloc[:0]
+    monkeypatch.setattr(DatasetStore, "table", lambda self, name: searches)
+
+    def forecast(
+        store: DatasetStore,
+        *,
+        decision: pd.Timestamp,
+        leads: tuple[int, ...],
+        seed: int,
+        inclusive: bool,
+    ) -> pd.DataFrame:
+        assert decision == pd.Timestamp("2026-02-02")
+        assert leads == (4, 8, 12)
+        assert inclusive is False
+        output = pd.DataFrame({"product_id": ["a", "b"], "stay_week": [stay] * 2})
+        output[QUANTILE_COLUMNS] = np.repeat([[15.0], [0.0]], 7, axis=1)
+        return output
+
+    monkeypatch.setattr(backtest, "booking_remaining_forecast", forecast)
+    scored, method = backtest._remaining_predictions(
+        backtest_store, FeatureTable(rows, (), ()), rows, {}
+    )
+    assert method == "direct_net_arrivals"
+    assert scored["q50"].tolist() == [0.0, 15.0, 0.0]
+    assert scored["target_unconstrained"].tolist() == [0.0, 15.0, 0.0]
 
 
 def test_forecast_planning_load_and_failure(

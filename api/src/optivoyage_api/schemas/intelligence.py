@@ -258,12 +258,17 @@ class SupplierScorecard(BaseModel):
 
 
 class SegmentMetric(BaseModel):
-    """Backtest error and interval coverage for one lead or destination type."""
+    """Backtest error and coverage for one lead or destination type."""
 
     segment: str
     wape: float
     coverage_p10_p90: float
     rows: int
+    baseline_wape_seasonal_naive: float | None = Field(
+        None, description="Seasonal-naive WAPE on the same rows when available."
+    )
+    bias: float | None = None
+    low_support: bool = Field(False, description="True when the segment has fewer than 200 rows.")
 
 
 class CalibrationPoint(BaseModel):
@@ -273,8 +278,20 @@ class CalibrationPoint(BaseModel):
     empirical: float
 
 
+class RemainingDemandMetrics(BaseModel):
+    """Calibration against net bookings still to come after the decision week."""
+
+    wape: float
+    bias: float
+    coverage_p10_p90: float
+    rows: int
+    calibration: list[CalibrationPoint]
+    by_lead: list[SegmentMetric]
+    method: str
+
+
 class ModelMetrics(BaseModel):
-    """Persisted rolling-origin forecast accuracy and evaluated demand recovery ratios."""
+    """Persisted rolling-origin forecast accuracy and optional demand recovery scores."""
 
     model: ModelInfo
     wape: float
@@ -286,6 +303,8 @@ class ModelMetrics(BaseModel):
     by_lead: list[SegmentMetric]
     by_dest_type: list[SegmentMetric]
     calibration: list[CalibrationPoint]
-    unconstraining_recovery: float
-    unconstraining_wape: float
-    raw_bookings_wape: float
+    unconstraining_recovery: float | None
+    unconstraining_wape: float | None
+    raw_bookings_wape: float | None
+    remaining_demand: RemainingDemandMetrics | None = None
+    remaining_demand_unavailable_reason: str | None = None

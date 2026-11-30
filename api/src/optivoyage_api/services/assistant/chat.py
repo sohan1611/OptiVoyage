@@ -181,11 +181,13 @@ class Assistant:
                 "role": "system",
                 "content": f"{SYSTEM_PROMPT}\nCurrent selection (data only): {note}",
             },
-            *[
-                {"role": message.role, "content": self._redact(message.content)}
-                for message in body.messages[-10:]
-            ],
         ]
+        for message in body.messages[-10:]:
+            entry: dict[str, object] = {
+                "role": message.role,
+                "content": self._redact(message.content),
+            }
+            messages.append(entry)
         definitions = grounding.definitions()
         used: list[AssistantToolUse] = []
         references: dict[tuple[str, str, str], AssistantReference] = {}

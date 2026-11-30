@@ -23,7 +23,11 @@ export function ThemeIcon({
       width={20}
       height={20}
       decoding="async"
-      className={cn('size-5 shrink-0 rounded-[5px]', className)}
+      // A hairline shadow keeps the pale moon's edge visible on light surfaces.
+      className={cn(
+        'size-5 shrink-0 object-contain drop-shadow-[0_0_0.5px_rgb(0_0_0/0.45)]',
+        className,
+      )}
     />
   );
 }

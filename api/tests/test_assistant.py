@@ -493,8 +493,37 @@ def test_analytics_and_operations_tools(chat_client: ChatClient) -> None:
     assert data["proof"]["seasons_vs_newsvendor"][0]["worst_5pct_profit_delta"] == 5
     assert data["proof"]["totals"][0]["share_of_oracle"] == 0.8
     assert data["proof"]["oracle"] == "Hindsight benchmark"
-    assert data["live"]["kpis"] == session["kpis"]
+    live_kpis = data["live"]["kpis"]
+    assert {k: v for k, v in live_kpis.items() if not k.endswith("_text")} == session["kpis"]
+    assert live_kpis["realized_profit_text"].startswith(("₹", "-₹"))
     assert all(alert["status"] == "open" for alert in data["live"]["open_alerts"])
     paths = {reference["path"] for reference in response.json()["references"]}
     assert f"/app/pricing?plan={plan_id}&product={product_id}&week={week}" in paths
     assert f"/app/live-ops?plan={plan_id}&session={session_id}" in paths
+
+
+def test_tool_money_fields_carry_lakh_crore_text() -> None:
+    from optivoyage_api.services.assistant.tools import inr_text, with_inr_text
+
+    assert inr_text(-5_240_000) == "-₹52.40 L"
+    assert inr_text(21_700_000) == "₹2.17 Cr"
+    assert inr_text(50_000) == "₹50,000"
+    annotated = with_inr_text(
+        {
+            "profit_delta": -5_240_000.0,
+            "share_of_oracle": 0.48,
+            "mean_roi": 0.14,
+            "units": 12,
+            "flag": True,
+            "rows": [{"unit_cost": 4_500.0, "price_multiplier": 1.05}],
+        }
+    )
+    assert annotated == {
+        "profit_delta": -5_240_000.0,
+        "profit_delta_text": "-₹52.40 L",
+        "share_of_oracle": 0.48,
+        "mean_roi": 0.14,
+        "units": 12,
+        "flag": True,
+        "rows": [{"unit_cost": 4_500.0, "unit_cost_text": "₹4,500", "price_multiplier": 1.05}],
+    }

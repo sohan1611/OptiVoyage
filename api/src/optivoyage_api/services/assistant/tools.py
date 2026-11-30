@@ -2,6 +2,7 @@
 
 import json
 import logging
+import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Annotated, Literal, cast
@@ -124,8 +125,52 @@ def _section(values: list[dict[str, object]], limit: int, *, total: int | None =
     return _Section(len(values) if total is None else total, values[:limit])
 
 
+_MONEY_KEY = re.compile(
+    r"profit|spend|cost|revenue|budget|price|exposure|impact|cvar|var_95|salvage|unit_margin"
+    r"|market_rate"
+)
+_NOT_MONEY_KEY = re.compile(
+    r"share|roi|probability|ratio|utilization|sell_through|multiplier|elasticity|_ms|count"
+)
+
+
+def inr_text(value: float) -> str:
+    """Format INR the way the web app does: crore above 1e7, lakh above 1e5, else rupees."""
+    sign = "-" if value < 0 else ""
+    amount = abs(value)
+    if amount >= 1e7:
+        return f"{sign}₹{amount / 1e7:.2f} Cr"
+    if amount >= 1e5:
+        return f"{sign}₹{amount / 1e5:.2f} L"
+    return f"{sign}₹{round(amount):,}"
+
+
+def with_inr_text(value: object) -> object:
+    """Add a `<field>_text` lakh/crore string next to every INR field, recursively.
+
+    Language models convert units unreliably, so tool data carries the display text and the
+    system prompt tells the model to quote it rather than recompute amounts.
+    """
+    if isinstance(value, list):
+        return [with_inr_text(item) for item in value]
+    if not isinstance(value, dict):
+        return value
+    result: dict[str, object] = {}
+    for key, item in value.items():
+        result[key] = with_inr_text(item)
+        if (
+            isinstance(key, str)
+            and isinstance(item, int | float)
+            and not isinstance(item, bool)
+            and _MONEY_KEY.search(key)
+            and not _NOT_MONEY_KEY.search(key)
+        ):
+            result[f"{key}_text"] = inr_text(float(item))
+    return result
+
+
 def _encode(payload: dict[str, object]) -> str:
-    return json.dumps(payload, separators=(",", ":"), allow_nan=False)
+    return json.dumps(with_inr_text(payload), separators=(",", ":"), allow_nan=False)
 
 
 def _compact(

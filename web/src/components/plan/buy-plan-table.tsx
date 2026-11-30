@@ -94,12 +94,19 @@ export function BuyPlanTable({
   plan,
   meta,
   exportAllowed = true,
+  linkedLineId,
+  onCloseLinkedLine,
 }: {
   plan: PlanResponse;
   meta?: MetaResponse;
   exportAllowed?: boolean;
+  linkedLineId?: string;
+  onCloseLinkedLine?: () => void;
 }) {
   const [selected, setSelected] = useState<PlanLine | null>(null);
+  const linkedLine = linkedLineId
+    ? plan.lines.find((line) => line.line_id === linkedLineId)
+    : undefined;
   const scroll = useRef<HTMLDivElement>(null);
   const table = useTable({
     features,
@@ -132,7 +139,7 @@ export function BuyPlanTable({
       : 0;
   return (
     <>
-      <Card className="min-w-0 overflow-hidden">
+      <Card id="buy-plan" className="min-w-0 overflow-hidden">
         <CardHeader className="flex-row flex-wrap items-center justify-between gap-3">
           <div>
             <CardTitle>Buy plan</CardTitle>
@@ -243,7 +250,13 @@ export function BuyPlanTable({
         </div>
         {/* eslint-enable jsx-a11y/no-noninteractive-tabindex */}
       </Card>
-      <LineDetails line={selected} onClose={() => setSelected(null)} />
+      <LineDetails
+        line={linkedLine ?? selected}
+        onClose={() => {
+          setSelected(null);
+          if (linkedLine) onCloseLinkedLine?.();
+        }}
+      />
     </>
   );
 }

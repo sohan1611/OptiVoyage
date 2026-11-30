@@ -17,7 +17,8 @@ import { ErrorCard } from '@/components/ui/error-card';
 import { QueryState } from '@/components/ui/query-state';
 import { formatINR, formatNumber } from '@/lib/format';
 import { LiveKpis } from './kpis';
-import { AlertActions, type ActionChoice } from './alert-actions';
+import type { ActionChoice } from './alert-actions';
+import { AlertInbox } from './alert-inbox';
 import { usePlayback } from './playback';
 
 export function LiveSession({
@@ -295,115 +296,27 @@ export function LiveSession({
             )}
           </Card>
           <div className="grid min-w-0 gap-5 xl:grid-cols-2">
-            <Card className="min-w-0 p-5">
-              <h2 className="mb-4 font-display text-xl font-bold">
-                Operational alerts
-              </h2>
-              {alerts.data ? (
-                alerts.data.length ? (
-                  <ul className="space-y-4">
-                    {alerts.data.map((alert) => (
-                      <li
-                        key={alert.alert_id}
-                        data-alert-id={alert.alert_id}
-                        className="rounded-lg border p-4"
-                      >
-                        <div className="flex flex-wrap items-center gap-2">
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() =>
-                              downloadSnapshot(
-                                `optivoyage-session-${current.session_id}.json`,
-                                {
-                                  session: current,
-                                  alerts: alerts.data,
-                                  timeline: timeline.data,
-                                },
-                                meta.data,
-                              )
-                            }
-                          >
-                            Download JSON
-                          </Button>
-                          <Badge
-                            variant={
-                              alert.severity === 'critical'
-                                ? 'destructive'
-                                : alert.severity === 'warning'
-                                  ? 'warning'
-                                  : 'info'
-                            }
-                          >
-                            {alert.severity}
-                          </Badge>
-                          <Badge variant="outline">{alert.status}</Badge>
-                          <span className="text-xs text-subtle">
-                            {alert.week}
-                          </span>
-                        </div>
-                        <h3 className="mt-3 text-sm font-semibold">
-                          {alert.product_name} · {alert.travel_week}
-                        </h3>
-                        <p className="mt-2 text-sm">{alert.message}</p>
-                        <p className="mt-2 text-sm text-subtle">
-                          Recommended:{' '}
-                          {alert.recommended_action.replaceAll('_', ' ')} ·
-                          Expected profit impact{' '}
-                          {formatINR(alert.expected_impact)}
-                        </p>
-                        {alert.status === 'open' &&
-                        alert.week === current.current_week ? (
-                          <AlertActions
-                            alert={alert}
-                            busy={busy}
-                            preview={
-                              currentPreview?.alert_id === alert.alert_id
-                                ? currentPreview
-                                : undefined
-                            }
-                            onPreview={requestPreview}
-                            onCancelPreview={preview.reset}
-                            respond={respond}
-                          />
-                        ) : alert.status === 'open' ? (
-                          <p className="mt-3 text-xs text-subtle">
-                            Historical alert — actions are available only in the
-                            week raised.
-                          </p>
-                        ) : null}
-                        <Button
-                          className="mt-2"
-                          size="sm"
-                          variant="ghost"
-                          onClick={() => {
-                            const item = plan.lines.find(
-                              (candidate) =>
-                                candidate.product_id === alert.product_id &&
-                                candidate.travel_week === alert.travel_week,
-                            );
-                            if (item) setSelected(item.line_id);
-                          }}
-                        >
-                          View pickup
-                        </Button>
-                      </li>
-                    ))}
-                  </ul>
-                ) : (
-                  <EmptyState
-                    title="No alerts yet"
-                    description="Advance through the season to reveal pickup changes and inventory recommendations."
-                  />
-                )
-              ) : (
-                <QueryState
-                  label="alerts"
-                  error={alerts.error}
-                  retry={() => void alerts.refetch()}
-                />
-              )}
-            </Card>
+            <AlertInbox
+              key={current.session_id}
+              sessionId={current.session_id}
+              week={current.current_week}
+              alerts={alerts.data}
+              error={alerts.error}
+              retry={() => void alerts.refetch()}
+              busy={busy}
+              preview={currentPreview}
+              onPreview={requestPreview}
+              onCancelPreview={preview.reset}
+              respond={respond}
+              onPickup={(alert) => {
+                const item = plan.lines.find(
+                  (candidate) =>
+                    candidate.product_id === alert.product_id &&
+                    candidate.travel_week === alert.travel_week,
+                );
+                if (item) setSelected(item.line_id);
+              }}
+            />
             <Card className="min-w-0 p-5">
               <h2 className="mb-4 font-display text-xl font-bold">
                 Event timeline

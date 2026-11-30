@@ -1,6 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from './client';
-import type { OpportunitiesParams, PlanInput, ProductsParams } from './types';
+import type {
+  OpportunitiesParams,
+  PlanInput,
+  ProductsParams,
+  MetaResponse,
+} from './types';
+import { rememberPlan } from '@/lib/plan-library';
 
 export const queryKeys = {
   demandHeatmap: ['demand-heatmap'] as const,
@@ -36,13 +42,18 @@ export function useCreatePlan() {
   const cache = useQueryClient();
   return useMutation({
     mutationFn: (input: PlanInput) => api.fastPlan(input),
-    onSuccess: (plan) => cache.setQueryData(queryKeys.plan(plan.plan_id), plan),
+    onMutate: () => cache.getQueryData<MetaResponse>(queryKeys.meta)?.dataset,
+    onSuccess: (plan, _input, dataset) => {
+      rememberPlan(plan.plan_id, dataset);
+      cache.setQueryData(queryKeys.plan(plan.plan_id), plan);
+    },
   });
 }
-export function usePlan(planId: string | undefined) {
+export function usePlan(planId: string | undefined, refreshOnMount = false) {
   return useQuery({
     queryKey: queryKeys.plan(planId ?? ''),
     enabled: Boolean(planId),
+    refetchOnMount: refreshOnMount ? 'always' : undefined,
     queryFn: ({ signal }) => api.plan(planId!, signal),
   });
 }

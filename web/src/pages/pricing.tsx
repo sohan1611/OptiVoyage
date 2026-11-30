@@ -1,6 +1,6 @@
 import { SkeletonGrid } from '@/components/ui/skeleton-grid';
 import { EmptyState } from '@/components/ui/empty-state';
-import { useState } from 'react';
+import { useNavigate, useSearch } from '@tanstack/react-router';
 import { eachWeekOfInterval, format, parseISO } from 'date-fns';
 import {
   useAnalysisPlans,
@@ -19,13 +19,11 @@ export default function Pricing() {
   const source = useAnalysisPlans();
   const catalog = useProducts({ limit: 500 });
   const metadata = useMeta();
-  const [selection, setSelection] = useState<{
-    planId?: string;
-    product?: string;
-    week?: string;
-  }>({});
+  const { product: selectedProduct, week: selectedWeek } = useSearch({
+    from: '/app/pricing',
+  });
+  const navigate = useNavigate({ from: '/app/pricing' });
   const plan = source.plan;
-  const currentSelection = selection.planId === plan?.plan_id ? selection : {};
   const largest = plan?.lines.reduce<(typeof plan.lines)[number] | undefined>(
     (best, line) => (!best || line.spend > best.spend ? line : best),
     undefined,
@@ -43,7 +41,7 @@ export default function Pricing() {
   }
   const products = [...productsById.values()];
   const product =
-    products.find((item) => item.product_id === currentSelection.product) ??
+    products.find((item) => item.product_id === selectedProduct) ??
     products.find((item) => item.product_id === largest?.product_id) ??
     products[0];
   const dataset = metadata.data?.dataset;
@@ -61,10 +59,18 @@ export default function Pricing() {
     .sort((a, b) => b.spend - a.spend)[0];
   const defaultWeek =
     productLine?.travel_week ?? largest?.travel_week ?? weeks[0] ?? '';
+  const selectedProductWeek = plan?.lines.some(
+    (line) =>
+      line.product_id === product?.product_id &&
+      line.travel_week === selectedWeek,
+  );
   const week =
-    currentSelection.week && weeks.includes(currentSelection.week)
-      ? currentSelection.week
+    selectedWeek && (weeks.includes(selectedWeek) || selectedProductWeek)
+      ? selectedWeek
       : defaultWeek;
+  const availableWeeks = [
+    ...new Set([...weeks, ...(week ? [week] : [])]),
+  ].sort();
   const ready = Boolean(
     plan && catalog.data && metadata.data && product && week,
   );
@@ -113,7 +119,7 @@ export default function Pricing() {
               <PlanPicker
                 plans={source.plans}
                 value={plan.plan_id}
-                onChange={source.select}
+                onChange={(plan) => void navigate({ search: { plan } })}
               />
             </div>
             <label className="grid min-w-0 gap-2 text-sm font-medium">
@@ -122,9 +128,8 @@ export default function Pricing() {
                 className="h-10 min-w-0 rounded-md border bg-card px-3 focus-visible:outline-2 focus-visible:outline-ring"
                 value={product?.product_id ?? ''}
                 onChange={(event) =>
-                  setSelection({
-                    planId: plan.plan_id,
-                    product: event.target.value,
+                  void navigate({
+                    search: { plan: plan.plan_id, product: event.target.value },
                   })
                 }
               >
@@ -141,14 +146,16 @@ export default function Pricing() {
                 className="h-10 rounded-md border bg-card px-3 focus-visible:outline-2 focus-visible:outline-ring"
                 value={week}
                 onChange={(event) =>
-                  setSelection({
-                    planId: plan.plan_id,
-                    product: product?.product_id,
-                    week: event.target.value,
+                  void navigate({
+                    search: {
+                      plan: plan.plan_id,
+                      product: product?.product_id,
+                      week: event.target.value,
+                    },
                   })
                 }
               >
-                {weeks.map((week) => (
+                {availableWeeks.map((week) => (
                   <option key={week} value={week}>
                     {format(parseISO(week), 'dd MMM yyyy')}
                   </option>

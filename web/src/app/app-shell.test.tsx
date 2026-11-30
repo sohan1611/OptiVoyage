@@ -40,6 +40,51 @@ describe('console shell', () => {
       '-1',
     );
   });
+  it('opens summary buy-line details and pricing for the selected plan and travel week', async () => {
+    const plan = mockPlan({ budget: 25_000_000 });
+    plans.set(plan.plan_id, plan);
+    const line = [...plan.lines].sort(
+      (a, b) => b.expected_profit - a.expected_profit,
+    )[0]!;
+    const { router } = await openRoute(
+      '/app/command-center?plan=' + plan.plan_id,
+    );
+    const summary = within(
+      await screen.findByRole('region', { name: 'What to do next' }),
+    );
+    await userEvent.click(
+      await summary.findByRole('link', {
+        name: `${line.product_name} · ${line.travel_week}`,
+      }),
+    );
+    expect(
+      await screen.findByRole('dialog', { name: line.product_name }),
+    ).toHaveTextContent(line.offer_id);
+    expect(router.state.location.search).toMatchObject({
+      plan: plan.plan_id,
+      line: line.line_id,
+    });
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument(),
+    );
+    await userEvent.click(
+      summary.getByRole('link', {
+        name: `Pricing & Timing for ${line.product_name}, ${line.travel_week}`,
+      }),
+    );
+    expect(
+      await screen.findByRole('combobox', { name: 'Product' }),
+    ).toHaveValue(line.product_id);
+    expect(screen.getByRole('combobox', { name: 'Travel week' })).toHaveValue(
+      line.travel_week,
+    );
+    expect(router.state.location.search).toMatchObject({
+      plan: plan.plan_id,
+      product: line.product_id,
+      week: line.travel_week,
+    });
+  });
   it('renders every nav link', async () => {
     await openRoute();
     expect(

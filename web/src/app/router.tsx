@@ -36,9 +36,15 @@ const appIndex = createRoute({
   beforeLoad: ({ search }) =>
     redirect({ to: '/app/command-center', search, replace: true, throw: true }),
 });
+function searchText(value: unknown) {
+  return typeof value === 'string' && value.trim() ? value.trim() : undefined;
+}
 const commandCenterRoute = createRoute({
   getParentRoute: () => appRoute,
   path: 'command-center',
+  validateSearch: (search: Record<string, unknown>): { line?: string } => ({
+    line: searchText(search.line),
+  }),
   component: lazyRouteComponent(() => import('@/pages/command-center')),
 });
 const opportunitiesRoute = createRoute({
@@ -50,6 +56,17 @@ const optimizerRoute = createRoute({
   getParentRoute: () => appRoute,
   path: 'optimizer',
   component: lazyRouteComponent(() => import('@/pages/optimizer')),
+});
+const compareRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: 'compare',
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): { a?: string; b?: string } => ({
+    a: searchText(search.a),
+    b: searchText(search.b),
+  }),
+  component: lazyRouteComponent(() => import('@/pages/compare')),
 });
 const demandRoute = createRoute({
   getParentRoute: () => appRoute,
@@ -69,6 +86,12 @@ const riskRoute = createRoute({
 const pricingRoute = createRoute({
   getParentRoute: () => appRoute,
   path: 'pricing',
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): { product?: string; week?: string } => ({
+    product: searchText(search.product),
+    week: searchText(search.week),
+  }),
   component: lazyRouteComponent(() => import('@/pages/pricing')),
 });
 const liveOpsRoute = createRoute({
@@ -104,6 +127,7 @@ const routeTree = rootRoute.addChildren([
     commandCenterRoute,
     opportunitiesRoute,
     optimizerRoute,
+    compareRoute,
     demandRoute,
     modelLabRoute,
     riskRoute,

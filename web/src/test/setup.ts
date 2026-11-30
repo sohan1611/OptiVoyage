@@ -4,6 +4,7 @@ import {
   savePlanningPreferences,
 } from '@/lib/planning-preferences';
 import { resetPlans } from '@/mocks/handlers';
+import { planLibraryKey, usePlanLibrary } from '@/lib/plan-library';
 import { usePlanningStore } from '@/api/planning-store';
 import '@testing-library/jest-dom/vitest';
 import { afterAll, afterEach, beforeAll, beforeEach, vi } from 'vitest';
@@ -44,6 +45,8 @@ Element.prototype.scrollIntoView = vi.fn();
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
 beforeEach(() => {
   window.sessionStorage.clear();
+  window.localStorage.removeItem(planLibraryKey);
+  usePlanLibrary.setState({ entries: [] });
   savePlanningPreferences(builtInPreferences);
   usePlanningStore.setState({ budget: null });
 });

@@ -2,6 +2,7 @@ import { useCallback, useEffect } from 'react';
 import { useNavigate, useSearch } from '@tanstack/react-router';
 import { create } from 'zustand';
 import { usePlan } from './hooks';
+import { rememberPlan } from '@/lib/plan-library';
 
 type PlanningState = {
   budget: number | null;
@@ -19,6 +20,10 @@ export function useSelectedPlan() {
   const query = usePlan(id);
   const setBudget = usePlanningStore((state) => state.setBudget);
   const budget = query.data?.request.budget;
+  const opened = query.error ? undefined : query.data?.plan_id;
+  useEffect(() => {
+    if (opened) rememberPlan(opened);
+  }, [opened]);
   useEffect(() => {
     if (budget !== undefined) setBudget(budget);
   }, [budget, setBudget]);

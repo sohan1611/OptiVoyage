@@ -1,0 +1,235 @@
+import { Link } from '@tanstack/react-router';
+import { format, isValid, parseISO } from 'date-fns';
+import type { PlanLine, PlanResponse } from '@/api/types';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Skeleton } from '@/components/ui/skeleton';
+import { formatINR, formatNumber, formatPct } from '@/lib/format';
+
+const linkStyle = 'text-info underline underline-offset-4';
+
+function largestSupplier(lines: PlanLine[]) {
+  const suppliers = new Map<string, { line: PlanLine; spend: number }>();
+  for (const line of lines) {
+    if (!Number.isFinite(line.spend)) return undefined;
+    const previous = suppliers.get(line.supplier_id);
+    suppliers.set(line.supplier_id, {
+      line:
+        previous && previous.line.spend >= line.spend ? previous.line : line,
+      spend: (previous?.spend ?? 0) + line.spend,
+    });
+  }
+  return [...suppliers.values()].sort((a, b) => b.spend - a.spend)[0];
+}
+
+function decision(plan: PlanResponse) {
+  const dated = plan.lines.filter(
+    (line) => line.buy_by && isValid(parseISO(line.buy_by)),
+  );
+  const deadline = dated.map((line) => line.buy_by).sort()[0];
+  const due = deadline ? dated.filter((line) => line.buy_by === deadline) : [];
+  const top = plan.lines
+    .filter((line) => Number.isFinite(line.expected_profit))
+    .sort((a, b) => b.expected_profit - a.expected_profit)
+    .slice(0, 5);
+  const { spend, cvar_95: cvar, expected_unsold_cost: unsold } = plan.metrics;
+  const budget = plan.request.budget;
+  const knownSpend = Number.isFinite(spend);
+  const unused =
+    knownSpend && Number.isFinite(budget) ? budget - spend : undefined;
+  const destinations = plan.allocation.by_destination;
+  const completeDestinationSpend = destinations.every((item) =>
+    Number.isFinite(item.spend),
+  );
+  const destination =
+    knownSpend && spend > 0 && completeDestinationSpend
+      ? [...destinations].sort((a, b) => b.spend - a.spend)[0]
+      : undefined;
+  const supplier =
+    knownSpend && spend > 0 ? largestSupplier(plan.lines) : undefined;
+  return {
+    deadline,
+    due,
+    top,
+    spend,
+    unused,
+    cvar,
+    unsold,
+    destination,
+    supplier,
+    dueSpend: due.every((line) => Number.isFinite(line.spend))
+      ? due.reduce((sum, line) => sum + line.spend, 0)
+      : undefined,
+  };
+}
+
+export function DecisionSummary({
+  plan,
+  loading,
+}: {
+  plan: PlanResponse | undefined;
+  loading: boolean;
+}) {
+  const data = plan ? decision(plan) : undefined;
+  const search = { plan: plan?.plan_id };
+  const singleDueLine = data?.due.length === 1 ? data.due[0] : undefined;
+  return (
+    <Card
+      role="region"
+      aria-labelledby="decision-summary-title"
+      className="mb-6"
+    >
+      <CardHeader>
+        <CardTitle id="decision-summary-title">What to do next</CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-4 text-sm">
+        {data ? (
+          <>
+            {data.deadline ? (
+              <p className="font-semibold">
+                <Link
+                  to="/app/command-center"
+                  search={{ ...search, line: singleDueLine?.line_id }}
+                  hash={singleDueLine ? undefined : 'buy-plan'}
+                  className={linkStyle}
+                >
+                  {formatNumber(data.due.length)}{' '}
+                  {data.due.length === 1 ? 'line' : 'lines'} must be bought by{' '}
+                  {format(parseISO(data.deadline), 'dd MMM yyyy')}
+                </Link>
+                {data.dueSpend !== undefined &&
+                  ` — ${formatINR(data.dueSpend)}`}
+              </p>
+            ) : (
+              <p className="text-subtle">
+                {plan?.lines.length
+                  ? 'Purchase deadlines unavailable.'
+                  : 'No purchases recommended for this plan.'}
+              </p>
+            )}
+            <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <div>
+                <dt className="font-medium">
+                  {plan?.lines.length ? (
+                    <Link
+                      to="/app/command-center"
+                      search={search}
+                      hash="buy-plan"
+                      className={linkStyle}
+                    >
+                      Budget
+                    </Link>
+                  ) : (
+                    'Budget'
+                  )}
+                </dt>
+                <dd>
+                  {Number.isFinite(data.spend)
+                    ? `${formatINR(data.spend)} used`
+                    : 'Used amount unavailable'}
+                </dd>
+                <dd>
+                  {data.unused !== undefined
+                    ? `${formatINR(data.unused)} unused`
+                    : 'Unused amount unavailable'}
+                </dd>
+              </div>
+              <div>
+                <dt className="font-medium">
+                  <Link to="/app/risk" search={search} className={linkStyle}>
+                    Capital at risk
+                  </Link>
+                </dt>
+                <dd>
+                  {data.cvar != null && Number.isFinite(data.cvar)
+                    ? `${formatINR(data.cvar)} (CVaR₉₅)`
+                    : Number.isFinite(data.unsold)
+                      ? `${formatINR(data.unsold)} (expected unsold cost)`
+                      : 'Unavailable'}
+                </dd>
+              </div>
+              <div>
+                <dt className="font-medium">Largest destination share</dt>
+                <dd>
+                  {data.destination ? (
+                    <Link
+                      to="/app/command-center"
+                      search={search}
+                      hash="plan-allocation"
+                      className={linkStyle}
+                    >
+                      {data.destination.label} ·{' '}
+                      {formatPct(data.destination.spend / data.spend)}
+                    </Link>
+                  ) : (
+                    'Unavailable'
+                  )}
+                </dd>
+              </div>
+              <div>
+                <dt className="font-medium">Largest supplier share</dt>
+                <dd>
+                  {data.supplier ? (
+                    <Link
+                      to="/app/command-center"
+                      search={{ ...search, line: data.supplier.line.line_id }}
+                      className={linkStyle}
+                    >
+                      {data.supplier.line.supplier_name} ·{' '}
+                      {formatPct(data.supplier.spend / data.spend)}
+                    </Link>
+                  ) : (
+                    'Unavailable'
+                  )}
+                </dd>
+              </div>
+            </dl>
+            {data.top.length > 0 && (
+              <div className="border-t pt-3">
+                <h3 className="font-semibold">Top lines by expected profit</h3>
+                <ol className="mt-2 grid gap-2">
+                  {data.top.map((line) => (
+                    <li
+                      key={line.line_id}
+                      className="flex flex-wrap items-baseline gap-x-3 gap-y-1"
+                    >
+                      <Link
+                        to="/app/command-center"
+                        search={{ ...search, line: line.line_id }}
+                        className={linkStyle}
+                      >
+                        {line.product_name} · {line.travel_week}
+                      </Link>
+                      <span className="font-medium tabular-nums">
+                        {formatINR(line.expected_profit)}
+                      </span>
+                      <Link
+                        to="/app/pricing"
+                        search={{
+                          ...search,
+                          product: line.product_id,
+                          week: line.travel_week,
+                        }}
+                        aria-label={`Pricing & Timing for ${line.product_name}, ${line.travel_week}`}
+                        className={linkStyle}
+                      >
+                        Pricing &amp; Timing
+                      </Link>
+                    </li>
+                  ))}
+                </ol>
+              </div>
+            )}
+          </>
+        ) : loading ? (
+          <div role="status" aria-label="Loading decision summary">
+            <Skeleton className="h-20" />
+          </div>
+        ) : (
+          <p className="text-subtle">
+            Choose a plan to see the next purchase decision.
+          </p>
+        )}
+      </CardContent>
+    </Card>
+  );
+}

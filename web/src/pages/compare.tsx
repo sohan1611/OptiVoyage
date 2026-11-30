@@ -1,0 +1,147 @@
+import { useEffect } from 'react';
+import { Link, useNavigate, useSearch } from '@tanstack/react-router';
+import { ApiError } from '@/api/client';
+import { usePlan } from '@/api/hooks';
+import { PageHeader } from '@/components/layout/page-header';
+import { comparePlans, comparisonCsv } from '@/components/plan/comparison';
+import { ComparisonResults } from '@/components/plan/comparison-results';
+import { PlanLibrary } from '@/components/plan/plan-library';
+import { Button } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
+import { QueryState } from '@/components/ui/query-state';
+import { downloadCsv } from '@/lib/csv';
+import { forgetPlan, rememberPlan, usePlanLibrary } from '@/lib/plan-library';
+
+export default function Compare() {
+  const { a, b } = useSearch({ from: '/app/compare' });
+  const navigate = useNavigate({ from: '/app/compare' });
+  const entries = usePlanLibrary((state) => state.entries);
+  const first = usePlan(a, true);
+  const second = usePlan(b, true);
+  const aOpened = first.error ? undefined : first.data?.plan_id;
+  const bOpened = second.error ? undefined : second.data?.plan_id;
+  useEffect(() => {
+    if (aOpened) rememberPlan(aOpened);
+  }, [aOpened]);
+  useEffect(() => {
+    if (bOpened) rememberPlan(bOpened);
+  }, [bOpened]);
+
+  const selections = [
+    { key: 'a', label: 'Plan A', id: a, query: first },
+    { key: 'b', label: 'Plan B', id: b, query: second },
+  ] as const;
+  const comparison =
+    a !== b &&
+    first.data &&
+    second.data &&
+    !first.isFetching &&
+    !second.isFetching &&
+    !first.error &&
+    !second.error
+      ? comparePlans(
+          first.data,
+          second.data,
+          entries.find((entry) => entry.id === a)?.dataset,
+          entries.find((entry) => entry.id === b)?.dataset,
+        )
+      : undefined;
+  const remove = (id: string) => {
+    forgetPlan(id);
+    if (id === a || id === b)
+      void navigate({
+        search: (search) => ({
+          ...search,
+          a: search.a === id ? undefined : search.a,
+          b: search.b === id ? undefined : search.b,
+        }),
+        replace: true,
+      });
+  };
+
+  return (
+    <div className="min-w-0 space-y-5">
+      <PageHeader
+        eyebrow="Plan / Compare scenarios"
+        title="Compare plans"
+        description="Compare request settings, expected results and buy lines side by side."
+        actions={
+          comparison && (
+            <Button
+              variant="outline"
+              onClick={() =>
+                downloadCsv(
+                  'optivoyage-comparison.csv',
+                  comparisonCsv(comparison),
+                )
+              }
+            >
+              Download comparison (CSV)
+            </Button>
+          )
+        }
+      />
+      <Card className="grid gap-4 p-5 sm:grid-cols-2">
+        {selections.map(({ key, label, id, query }) => (
+          <div className="min-w-0 space-y-2" key={key}>
+            <label className="grid min-w-0 gap-2 text-sm font-medium">
+              {label}
+              <select
+                className="h-10 min-w-0 rounded-md border bg-card px-3 focus-visible:outline-2 focus-visible:outline-ring"
+                value={id ?? ''}
+                onChange={(event) => {
+                  const value = event.target.value || undefined;
+                  void navigate({
+                    search: (search) => ({ ...search, [key]: value }),
+                  });
+                }}
+              >
+                <option value="">Choose a plan</option>
+                {id && !entries.some((entry) => entry.id === id) && (
+                  <option value={id}>{id}</option>
+                )}
+                {entries.map((entry) => (
+                  <option key={entry.id} value={entry.id}>
+                    {entry.label ? `${entry.label} · ${entry.id}` : entry.id}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {id &&
+              (query.error instanceof ApiError && query.error.status === 404 ? (
+                <p role="status" className="text-sm text-warning">
+                  {label} is no longer on the demo server.
+                </p>
+              ) : query.error || !query.data ? (
+                <QueryState
+                  label={label}
+                  error={query.error}
+                  retry={() => void query.refetch()}
+                  height={72}
+                />
+              ) : (
+                <Link
+                  to="/app/command-center"
+                  search={{ plan: id }}
+                  className="inline-block text-sm text-info underline underline-offset-4"
+                >
+                  Open {label}
+                </Link>
+              ))}
+          </div>
+        ))}
+        {!a || !b ? (
+          <p className="text-sm text-subtle sm:col-span-2">
+            Choose two saved plans or open a comparison link.
+          </p>
+        ) : a === b ? (
+          <p role="status" className="text-sm text-subtle sm:col-span-2">
+            Choose a different plan for each side.
+          </p>
+        ) : null}
+      </Card>
+      {comparison && <ComparisonResults comparison={comparison} />}
+      <PlanLibrary entries={entries} remove={remove} compareWith={b} />
+    </div>
+  );
+}

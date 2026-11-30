@@ -6,6 +6,8 @@ import {
   useQueryClient,
 } from '@tanstack/react-query';
 import { api, ApiError } from './client';
+import { queryKeys } from './hooks';
+import { rememberPlan } from '@/lib/plan-library';
 import { isJobFinished, subscribeJob } from './job-events';
 import { newIdempotencyKey } from './idempotency';
 import { toPlanRequest } from './requests';
@@ -13,6 +15,7 @@ import type {
   FrontierInput,
   JobAccepted,
   JobEvent,
+  MetaResponse,
   PlanInput,
   PlanRequest,
   PlanResponse,
@@ -26,6 +29,7 @@ export const optimizerKeys = {
 
 /** Debounces all planning constraints together and retains the last estimate during refresh. */
 export function useFastPlan(input: PlanInput, enabled = true) {
+  const cache = useQueryClient();
   const requestKey = JSON.stringify(toPlanRequest({ ...input, mode: 'fast' }));
   const [settledKey, setSettledKey] = useState<string | null>(null);
   useEffect(() => {
@@ -37,8 +41,15 @@ export function useFastPlan(input: PlanInput, enabled = true) {
     queryKey: optimizerKeys.fast(settledKey),
     enabled: enabled && settledKey !== null,
     retry: false,
-    queryFn: ({ signal }) =>
-      api.fastPlan(JSON.parse(settledKey!) as PlanRequest, signal),
+    queryFn: async ({ signal }) => {
+      const dataset = cache.getQueryData<MetaResponse>(queryKeys.meta)?.dataset;
+      const plan = await api.fastPlan(
+        JSON.parse(settledKey!) as PlanRequest,
+        signal,
+      );
+      rememberPlan(plan.plan_id, dataset);
+      return plan;
+    },
     placeholderData: keepPreviousData,
   });
   return {

@@ -17,6 +17,7 @@ import { JobProgress } from '@/components/optimizer/job-progress';
 import { isUnavailable, useCapability } from '@/api/capabilities';
 import { CapabilityNotice } from '@/components/ui/capability-notice';
 
+import { ProofDownloads, ProofMethodology } from '@/components/proof/downloads';
 import { ProofResults } from '@/components/proof/results';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -74,16 +75,19 @@ export default function Proof() {
         title="Proof"
         description="Simulated market — results until TBO data is connected"
         actions={
-          <Button
-            disabled={
-              create.isPending ||
-              tracker.isRunning ||
-              isUnavailable(freshBacktest)
-            }
-            onClick={run}
-          >
-            Run backtest
-          </Button>
+          <>
+            <Button
+              disabled={
+                create.isPending ||
+                tracker.isRunning ||
+                isUnavailable(freshBacktest)
+              }
+              onClick={run}
+            >
+              Run backtest
+            </Button>
+            {data && <ProofDownloads report={data} />}
+          </>
         }
       />
       <CapabilityNotice capability={freshBacktest} feature="Fresh backtests" />
@@ -217,6 +221,7 @@ export default function Proof() {
             hindsight ceiling.
           </p>
         </div>
+        {data && <ProofMethodology report={data} />}
       </Card>
     </div>
   );

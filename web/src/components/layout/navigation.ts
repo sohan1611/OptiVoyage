@@ -2,6 +2,7 @@ import {
   LayoutDashboard,
   Compass,
   SlidersHorizontal,
+  GitCompareArrows,
   ChartNoAxesCombined,
   FlaskConical,
   ShieldCheck,
@@ -22,6 +23,7 @@ export const navigation = [
       },
       { slug: 'opportunities', title: 'Opportunities', icon: Compass },
       { slug: 'optimizer', title: 'Optimizer Studio', icon: SlidersHorizontal },
+      { slug: 'compare', title: 'Compare plans', icon: GitCompareArrows },
     ],
   },
   {

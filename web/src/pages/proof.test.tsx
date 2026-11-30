@@ -15,6 +15,8 @@ import { problem } from '@/mocks/handlers';
 import { freeMeta } from '@/mocks/fixtures';
 import { server } from '@/mocks/node';
 import { formatINR } from '@/lib/format';
+import * as csv from '@/lib/csv';
+import * as downloads from '@/lib/download';
 import {
   compareNewsvendor,
   summarizeBacktest,
@@ -252,6 +254,74 @@ describe('Proof', () => {
       screen.getByRole('heading', { name: 'How we test' }),
     ).toBeInTheDocument();
   });
+  it('downloads the raw report and raw seasonal INR results with matching methodology parameters', async () => {
+    const report = mockBacktest({
+      ...defaultBacktestRequest,
+      budget: 25_000_000,
+      seed: 23,
+      decision_lead_weeks: 8,
+    });
+    const snapshot = vi
+      .spyOn(downloads, 'downloadSnapshot')
+      .mockImplementation(() => undefined);
+    const exportCsv = vi
+      .spyOn(csv, 'downloadCsv')
+      .mockImplementation(() => undefined);
+    server.use(
+      http.get('*/api/v1/backtests/latest', () => HttpResponse.json(report)),
+    );
+    openProof();
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Download report (JSON)' }),
+    );
+    expect(snapshot).toHaveBeenCalledWith(
+      'optivoyage-backtest-report.json',
+      report,
+    );
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Download results (CSV)' }),
+    );
+    const [filename, contents] = exportCsv.mock.calls[0]!;
+    expect(filename).toBe('optivoyage-backtest-results.csv');
+    expect(contents.charCodeAt(0)).toBe(0xfeff);
+    const rows = contents.slice(1).split('\r\n');
+    expect(rows.slice(0, 8)).toEqual([
+      '"Simulation","Simulated data · dataset details unavailable"',
+      '"Budget (INR)",25000000',
+      '"Seed",23',
+      '"Decision lead (weeks)",8',
+      [
+        '"Seasons"',
+        ...report.request.seasons.map((season) => `"${season}"`),
+      ].join(','),
+      [
+        '"Strategies"',
+        ...report.request.strategies.map((strategy) => `"${strategy}"`),
+      ].join(','),
+      '"Risk aversion",0.5',
+      `"Generated at","${report.generated_at}"`,
+    ]);
+    const first = report.results[0]!;
+    expect(rows[10]).toContain(
+      `"${first.strategy}","${first.season}",${first.spend},${first.realized_profit},`,
+    );
+    expect(rows.slice(10)).toHaveLength(report.results.length);
+    expect(contents).not.toContain('₹');
+
+    const disclosure = screen.getByText('Methodology');
+    await userEvent.click(disclosure);
+    const methodology = within(disclosure.closest('details')!);
+    expect(methodology.getByText('8 weeks')).toBeVisible();
+    expect(methodology.getByText(report.generated_at)).toBeVisible();
+    expect(
+      methodology.getByText(/divides a strategy’s total realized profit/),
+    ).toBeVisible();
+    expect(
+      methodology.getByText(/hindsight and cannot be deployed/),
+    ).toBeVisible();
+    expect(methodology.getByText(/negative of CVaR₉₅ loss/)).toBeVisible();
+  });
+
   it('shows mean worst-5% profit across seasons with CVaR', async () => {
     const report = mockBacktest(defaultBacktestRequest);
     const [firstSeason, secondSeason] = report.request.seasons;

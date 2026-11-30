@@ -1,6 +1,11 @@
 import { PrintPlan } from '@/components/plan/print-plan';
 import { DestinationMap } from '@/components/command-center/destination-map';
-import { useRouter } from '@tanstack/react-router';
+import {
+  Link,
+  useNavigate,
+  useRouter,
+  useSearch,
+} from '@tanstack/react-router';
 import { useEffect, useRef } from 'react';
 import { format, parseISO } from 'date-fns';
 import { useCreatePlan, useMeta } from '@/api/hooks';
@@ -14,6 +19,7 @@ import { usePlanningStore, useSelectedPlan } from '@/api/planning-store';
 import { AllocationChart } from '@/components/command-center/allocation-chart';
 import { BudgetControl } from '@/components/command-center/budget-control';
 import { BuyPlanTable } from '@/components/plan/buy-plan-table';
+import { DecisionSummary } from '@/components/command-center/decision-summary';
 import { PlanKpis } from '@/components/command-center/plan-kpis';
 import { PageHeader } from '@/components/layout/page-header';
 import { emptyPlanText } from '@/lib/solver';
@@ -27,6 +33,8 @@ export default function CommandCenter() {
   const budget = usePlanningStore((state) => state.budget);
   const setBudget = usePlanningStore((state) => state.setBudget);
   const { id, query, select } = useSelectedPlan();
+  const { line } = useSearch({ from: '/app/command-center' });
+  const navigate = useNavigate({ from: '/app/command-center' });
   const router = useRouter();
   const { mutate, isPending, error: planError, variables } = useCreatePlan();
   const defaults = newPlanDefaults(
@@ -71,6 +79,17 @@ export default function CommandCenter() {
       <PageHeader
         eyebrow="Plan / your decision desk"
         title="Command Center"
+        actions={
+          plan && (
+            <Link
+              to="/app/compare"
+              search={{ a: plan.plan_id }}
+              className="text-sm text-info underline underline-offset-4"
+            >
+              Compare
+            </Link>
+          )
+        }
         description="Put your budget to work. Review the inventory, expected returns and buying rationale before you commit."
       />
       <div className="mb-6 flex flex-wrap gap-2" aria-label="Active dataset">
@@ -117,6 +136,7 @@ export default function CommandCenter() {
       )}
       {(!error || plan) && (
         <>
+          <DecisionSummary plan={plan} loading={loading} />
           {(plan || loading) && <PlanKpis plan={plan} loading={loading} />}
           <DestinationMap />
           {loading ? (
@@ -134,7 +154,9 @@ export default function CommandCenter() {
                 {plan.lines.length ? (
                   <>
                     <div className="mb-6 grid min-w-0 gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-                      <AllocationChart allocation={plan.allocation} />
+                      <div id="plan-allocation">
+                        <AllocationChart allocation={plan.allocation} />
+                      </div>
                       <Card className="min-w-0">
                         <CardHeader>
                           <Badge variant="success">Plan ready</Badge>
@@ -180,6 +202,13 @@ export default function CommandCenter() {
                       key={plan.plan_id}
                       plan={plan}
                       meta={metadata.data}
+                      linkedLineId={line}
+                      onCloseLinkedLine={() =>
+                        void navigate({
+                          search: { plan: plan.plan_id },
+                          replace: true,
+                        })
+                      }
                     />
                   </>
                 ) : (

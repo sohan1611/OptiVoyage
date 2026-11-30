@@ -1,3 +1,5 @@
+import { Link } from '@tanstack/react-router';
+import { usePlanLibrary } from '@/lib/plan-library';
 import { solverLabel } from '@/lib/solver';
 import { temporaryStorage } from '@/lib/provenance';
 import { formatINR } from '@/lib/format';
@@ -12,6 +14,8 @@ export function PlanPicker({
   value: string;
   onChange: (id: string) => void;
 }) {
+  const saved = usePlanLibrary((state) => state.entries);
+  const labels = new Map(saved.map((entry) => [entry.id, entry.label]));
   return (
     <div className="space-y-2">
       <label className="grid min-w-0 gap-2 text-sm font-medium">
@@ -32,7 +36,11 @@ export function PlanPicker({
             )}
           {plans.map((plan, index) => (
             <option key={plan.plan_id} value={plan.plan_id}>
-              {index === 0 ? 'Latest · ' : ''}
+              {labels.get(plan.plan_id)
+                ? `${labels.get(plan.plan_id)} · `
+                : index === 0
+                  ? 'Latest · '
+                  : ''}
               {plan.request.mode === 'exact' ? 'Exact' : 'Fast'} ·{' '}
               {formatINR(plan.metrics.budget)} · {solverLabel(plan.solver)} ·{' '}
               {plan.plan_id}
@@ -40,6 +48,13 @@ export function PlanPicker({
           ))}
         </select>
       </label>
+      <Link
+        to="/app/compare"
+        search={{ a: value || undefined }}
+        className="inline-block text-sm text-info underline underline-offset-4"
+      >
+        Compare
+      </Link>
       {plans.length > 0 && (
         <p className="text-xs text-subtle">{temporaryStorage}</p>
       )}

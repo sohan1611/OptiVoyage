@@ -12,8 +12,12 @@ export function SheetContent({
   className,
   children,
   side = 'right',
+  closeLabel = 'Close navigation',
   ...props
-}: ComponentProps<typeof Primitive.Content> & { side?: 'left' | 'right' }) {
+}: ComponentProps<typeof Primitive.Content> & {
+  side?: 'left' | 'right';
+  closeLabel?: string;
+}) {
   return (
     <Primitive.Portal>
       <DialogOverlay />
@@ -27,7 +31,7 @@ export function SheetContent({
       >
         {children}
         <Primitive.Close
-          aria-label="Close navigation"
+          aria-label={closeLabel}
           className="absolute top-5 right-4 rounded-md p-1 text-subtle hover:text-foreground"
         >
           <X className="size-5" />

@@ -5,6 +5,7 @@ export const routes = [
   ['/app/command-center', 'Command Center'],
   ['/app/opportunities', 'Opportunities'],
   ['/app/optimizer', 'Optimizer Studio'],
+  ['/app/compare', 'Compare plans'],
   ['/app/demand', 'Demand Explorer'],
   ['/app/model-lab', 'Model Lab'],
   ['/app/risk', 'Risk Lab'],

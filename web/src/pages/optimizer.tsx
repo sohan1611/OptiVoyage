@@ -12,6 +12,7 @@ import { useJobSession } from '@/api/job-session';
 import { planFieldErrors } from '@/api/plan-validation';
 import { newPlanDefaults } from '@/lib/planning-preferences';
 import { temporaryStorage } from '@/lib/provenance';
+import { rememberPlan } from '@/lib/plan-library';
 import { ApiError } from '@/api/client';
 import { queryKeys, useDestinations, useMeta, usePlan } from '@/api/hooks';
 import {
@@ -23,7 +24,12 @@ import {
 } from '@/api/optimizer-hooks';
 import { usePlanningStore, useSelectedPlan } from '@/api/planning-store';
 import { toFrontierRequest, toPlanRequest } from '@/api/requests';
-import type { PlanRequest, PlanResponse, Problem } from '@/api/types';
+import type {
+  MetaResponse,
+  PlanRequest,
+  PlanResponse,
+  Problem,
+} from '@/api/types';
 import { PageHeader } from '@/components/layout/page-header';
 import { AllocationCharts, FrontierChart } from '@/components/optimizer/charts';
 import { OptimizerControls } from '@/components/optimizer/controls';
@@ -80,6 +86,19 @@ function OptimizerWorkspace({ filters }: { filters: Partial<PlanRequest> }) {
       ? (exactJob.data.result_id ?? undefined)
       : undefined,
   );
+  const [exactOrigin, setExactOrigin] = useState<{
+    jobId: string;
+    dataset: MetaResponse['dataset'] | undefined;
+  }>();
+  const exactId = exactResult.error ? undefined : exactResult.data?.plan_id;
+  const exactJobId = exactSubmission.accepted?.job_id;
+  useEffect(() => {
+    if (exactId)
+      rememberPlan(
+        exactId,
+        exactOrigin?.jobId === exactJobId ? exactOrigin?.dataset : undefined,
+      );
+  }, [exactId, exactJobId, exactOrigin]);
   const exactMatches = Boolean(exactSubmission.requestKey === fast.requestKey);
   const exactPlan = exactMatches ? exactResult.data : undefined;
   const holdingPrevious = Boolean(fast.isUpdating || fast.error);
@@ -117,7 +136,13 @@ function OptimizerWorkspace({ filters }: { filters: Partial<PlanRequest> }) {
       exact.mutate(
         { request, baseline: fast.data },
         {
-          onSuccess: (job) => exactSubmission.remember(job, fast.requestKey),
+          onSuccess: (job) => {
+            setExactOrigin({
+              jobId: job.job_id,
+              dataset: metadata.data?.dataset,
+            });
+            exactSubmission.remember(job, fast.requestKey);
+          },
         },
       );
   };

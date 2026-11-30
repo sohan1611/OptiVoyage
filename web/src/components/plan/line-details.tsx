@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import { format, parseISO } from 'date-fns';
 import { GlossaryLabel } from '@/components/ui/glossary';
 import type { PlanLine } from '@/api/types';
@@ -18,6 +19,7 @@ export function LineDetails({
   line: PlanLine | null;
   onClose: () => void;
 }) {
+  const opener = useRef<HTMLElement>(null);
   const fields: [string, string][] = line
     ? [
         ['Destination', line.destination_name],
@@ -53,7 +55,19 @@ export function LineDetails({
         if (!open) onClose();
       }}
     >
-      <SheetContent className="w-[min(30rem,calc(100vw-2rem))]">
+      <SheetContent
+        className="w-[min(30rem,calc(100vw-2rem))]"
+        closeLabel="Close line details"
+        onOpenAutoFocus={() => {
+          const focused = document.activeElement;
+          opener.current = focused instanceof HTMLElement ? focused : null;
+        }}
+        onCloseAutoFocus={(event) => {
+          if (!opener.current?.isConnected) return;
+          event.preventDefault();
+          opener.current.focus();
+        }}
+      >
         <SheetHeader>
           <SheetTitle className="text-xl font-semibold">
             {line?.product_name}

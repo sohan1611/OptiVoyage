@@ -295,6 +295,69 @@ describe('Command Center', () => {
     await ready();
     expect(usePlanningStore.getState().budget).toBe(10_000_000);
   });
+  it('ranks the earliest buy deadline, aggregates concentration and prefers reported tail risk', async () => {
+    const plan = mockPlan({ budget: 25_000_000 });
+    const supplier = plan.lines[0]!;
+    plan.lines = plan.lines.slice(0, 7).map((line, index) => ({
+      ...line,
+      supplier_id: index < 2 ? supplier.supplier_id : line.supplier_id + index,
+      supplier_name:
+        index < 2 ? supplier.supplier_name : line.supplier_name + index,
+      buy_by: index < 2 ? '2026-12-07' : '2026-12-14',
+      spend: 10_000,
+      expected_profit: index * 100,
+    }));
+    plan.metrics.spend = 70_000;
+    plan.metrics.cvar_95 = 900;
+    plan.allocation.by_destination = [
+      {
+        key: 'a',
+        label: 'Largest city',
+        spend: 40_000,
+        units: 5,
+        expected_profit: 300,
+      },
+      {
+        key: 'b',
+        label: 'Other city',
+        spend: 30_000,
+        units: 4,
+        expected_profit: 200,
+      },
+    ];
+    plans.set(plan.plan_id, plan);
+    openDesk('?plan=' + plan.plan_id);
+    const summary = within(
+      await screen.findByRole('region', { name: 'What to do next' }),
+    );
+    const deadline = await summary.findByText(
+      /2 lines must be bought by 07 Dec 2026/,
+    );
+    expect(deadline.parentElement).toHaveTextContent(formatINR(20_000));
+    expect(summary.getByText(`${formatINR(70_000)} used`)).toBeVisible();
+    expect(summary.getByText(`${formatINR(24_930_000)} unused`)).toBeVisible();
+    expect(summary.getByText(`${formatINR(900)} (CVaR₉₅)`)).toBeVisible();
+    expect(
+      summary.getByRole('link', { name: /Largest city · 57.1%/ }),
+    ).toBeVisible();
+    expect(
+      summary.getByRole('link', { name: supplier.supplier_name + ' · 28.6%' }),
+    ).toBeVisible();
+    expect(
+      summary
+        .getAllByRole('listitem')
+        .map((item) => within(item).getAllByRole('link')[0]!.textContent),
+    ).toEqual(
+      plan.lines
+        .slice(2)
+        .reverse()
+        .map((line) => `${line.product_name} · ${line.travel_week}`),
+    );
+    expect(
+      summary.getByRole('link', { name: 'Capital at risk' }),
+    ).toHaveAttribute('href', '/app/risk?plan=' + plan.plan_id);
+  });
+
   it('shows skeletons while a plan is being created', async () => {
     let complete: ((plan: PlanResponse) => void) | undefined;
     const pending = new Promise<PlanResponse>((resolve) => {
@@ -306,6 +369,9 @@ describe('Command Center', () => {
       ),
     );
     openDesk();
+    expect(
+      await screen.findByRole('status', { name: 'Loading decision summary' }),
+    ).toBeInTheDocument();
     expect(
       await screen.findByRole('status', { name: 'Loading buy plan' }),
     ).toBeInTheDocument();
@@ -363,6 +429,13 @@ describe('Command Center', () => {
       }),
     ).toBeInTheDocument();
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
+    const summary = within(
+      screen.getByRole('region', { name: 'What to do next' }),
+    );
+    expect(
+      summary.getByText('No purchases recommended for this plan.'),
+    ).toBeVisible();
+    expect(summary.getByText(/\(expected unsold cost\)/)).toBeVisible();
     // ROI is undefined when nothing is bought.
     expect(
       screen.getByRole('region', { name: 'Expected ROI' }),

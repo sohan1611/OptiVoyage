@@ -1,3 +1,4 @@
+import { useAssistantInventory } from '@/components/assistant/inventory-context';
 import { SkeletonGrid } from '@/components/ui/skeleton-grid';
 import { EmptyState } from '@/components/ui/empty-state';
 import { useNavigate, useSearch } from '@tanstack/react-router';
@@ -83,6 +84,11 @@ export default function Pricing() {
     ready ? week : '',
   );
   const sourceError = source.error ?? catalog.error ?? metadata.error;
+  useAssistantInventory(
+    ready && !sourceError ? product?.product_id : undefined,
+    ready && !sourceError ? week : undefined,
+    ready && !sourceError ? product?.name : undefined,
+  );
   const retry = () => {
     source.retry();
     void catalog.refetch();

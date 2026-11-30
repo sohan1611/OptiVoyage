@@ -11,6 +11,7 @@ import type {
   FrontierInput,
   RiskRequest,
   BacktestInput,
+  AssistantRequest,
   SimSessionRequest,
   SimActionInput,
   JobAccepted,
@@ -22,10 +23,16 @@ export class ApiError extends Error {
   readonly title: string;
   readonly detail: string | undefined;
   readonly issues: readonly unknown[];
-  constructor(status: number, problem?: Partial<Problem>) {
+  readonly retryAfter: string | null;
+  constructor(
+    status: number,
+    problem?: Partial<Problem>,
+    retryAfter: string | null = null,
+  ) {
     super(problem?.detail ?? problem?.title ?? `Request failed (${status})`);
     this.name = 'ApiError';
     this.status = status;
+    this.retryAfter = retryAfter;
     this.title = problem?.title ?? 'Request failed';
     this.detail = problem?.detail;
     this.issues = Array.isArray(problem?.errors) ? problem.errors : [];
@@ -64,7 +71,11 @@ function unwrap<T>(result: {
   response: Response;
 }): T {
   if (!result.response.ok)
-    throw new ApiError(result.response.status, result.error);
+    throw new ApiError(
+      result.response.status,
+      result.error,
+      result.response.headers.get('retry-after'),
+    );
   if (result.data === undefined)
     throw new ApiError(result.response.status, { title: 'Empty API response' });
   return result.data;
@@ -89,6 +100,8 @@ async function createPlan(body: PlanInput, signal?: AbortSignal, key?: string) {
 }
 
 export const api = {
+  assistantChat: async (body: AssistantRequest, signal?: AbortSignal) =>
+    unwrap(await client.POST('/assistant/chat', { body, signal })),
   health: async (signal?: AbortSignal) =>
     unwrap(await client.GET('/health', { signal })),
   createBacktest: async (body: BacktestInput, key?: string) => {

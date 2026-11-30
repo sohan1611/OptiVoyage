@@ -1,3 +1,4 @@
+import { useAssistantInventory } from '@/components/assistant/inventory-context';
 import { downloadSnapshot } from '@/lib/download';
 import { useMeta } from '@/api/hooks';
 import { useCallback, useState } from 'react';
@@ -38,6 +39,11 @@ export function LiveSession({
   const [selected, setSelected] = useState('');
   const line =
     plan.lines.find((item) => item.line_id === selected) ?? plan.lines[0];
+  useAssistantInventory(
+    current ? line?.product_id : undefined,
+    current ? line?.travel_week : undefined,
+    current ? line?.product_name : undefined,
+  );
   const pickup = usePickup(
     current,
     line?.product_id ?? '',

@@ -1,3 +1,4 @@
+import { assistantHandler } from './assistant-handler';
 import { createOperationsHandlers } from './operations-handlers';
 import { resetOperationsMocks } from './operations-fixtures';
 import {
@@ -146,6 +147,7 @@ export function createHandlers(browserLatency = false) {
   };
   return [
     ...createOperationsHandlers(pause),
+    assistantHandler('ready', pause),
     http.get('*/api/v1/risk/stress-tests', async () => {
       await pause();
       return HttpResponse.json(stressTests);

@@ -1,3 +1,4 @@
+import { Assistant } from '@/components/assistant/assistant';
 import { DatasetBadge } from './dataset-badge';
 import { useMeta } from '@/api/hooks';
 import { useSelectedPlan } from '@/api/planning-store';
@@ -49,6 +50,7 @@ export function Topbar() {
             </span>
           </span>
         )}
+        <Assistant pageTitle={page?.title ?? 'Console'} />
         <ThemeToggle />
       </div>
     </header>

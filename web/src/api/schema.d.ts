@@ -37,6 +37,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/assistant/chat": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Answer a buyer's question from read-only inventory data
+         * @description Uses the most recent ten conversation messages and returns links to data consulted.
+         */
+        post: operations["chatWithAssistant"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/catalog/destinations": {
         parameters: {
             query?: never;
@@ -482,6 +502,54 @@ export interface components {
             instance?: string;
             errors?: Record<string, never>[];
         };
+        AssistantMessage: {
+            /** @enum {string} */
+            role: "user" | "assistant";
+            content: string;
+        };
+        AssistantContext: {
+            /** @default null */
+            plan_id: string | null;
+            /** @default null */
+            page: string | null;
+            /** @default null */
+            session_id: string | null;
+            /** @default null */
+            product_id: string | null;
+            /**
+             * Format: date
+             * @description ISO Monday
+             * @default null
+             */
+            travel_week: string | null;
+        };
+        AssistantRequest: {
+            /** @description Chronological conversation. The final message must have role user. */
+            messages: components["schemas"]["AssistantMessage"][];
+            context?: components["schemas"]["AssistantContext"];
+        };
+        AssistantToolUse: {
+            name: string;
+            summary: string;
+        };
+        AssistantReference: {
+            /** @enum {string} */
+            kind: "plan" | "product" | "session" | "backtest" | "opportunities" | "page";
+            id: string;
+            label: string;
+            /** @description Relative workspace route */
+            path: string;
+        };
+        AssistantResponse: {
+            reply: string;
+            tools_used: components["schemas"]["AssistantToolUse"][];
+            references: components["schemas"]["AssistantReference"][];
+            /** @enum {integer} */
+            endpoint_slot: 1 | 2;
+            /** Format: date */
+            as_of: string;
+            simulated: boolean;
+        };
         HealthResponse: {
             status: string;
             version: string;
@@ -533,7 +601,7 @@ export interface components {
             engine_version: string;
             /** @example 50000000 */
             default_budget: number;
-            /** @description Free-profile limits keyed by custom_frontier, fresh_backtest, stress_tests, oversized_risk, unbaked_explanations, unbaked_explanation_weeks, and concurrent_compute. */
+            /** @description Includes assistant configuration availability and profile limits keyed by custom_frontier, fresh_backtest, stress_tests, oversized_risk, unbaked_explanations, unbaked_explanation_weeks, and concurrent_compute. */
             capabilities: {
                 [key: string]: components["schemas"]["Capability"];
             };
@@ -1522,6 +1590,59 @@ export interface operations {
                 };
             };
             /** @description No dataset has been bootstrapped yet */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    chatWithAssistant: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssistantRequest"];
+            };
+        };
+        responses: {
+            /** @description Assistant reply with lookup summaries, links and dataset provenance */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssistantResponse"];
+                };
+            };
+            /** @description Invalid message or context, with the invalid field named */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Client message limit or server endpoint allowance exceeded */
+            429: {
+                headers: {
+                    /** @description Seconds until the limiting UTC window resets */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Assistant endpoint slots are unconfigured or temporarily unavailable */
             503: {
                 headers: {
                     [name: string]: unknown;

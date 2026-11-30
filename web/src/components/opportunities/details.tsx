@@ -1,3 +1,4 @@
+import { useAssistantInventory } from '@/components/assistant/inventory-context';
 import { useRef } from 'react';
 import { differenceInCalendarDays, format, parseISO } from 'date-fns';
 import { GlossaryLabel } from '@/components/ui/glossary';
@@ -42,6 +43,11 @@ export function OpportunityDetails({
   onToggleOffer: (offerId: string) => void;
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
+  useAssistantInventory(
+    item?.product_id,
+    item?.travel_week,
+    item?.product_name,
+  );
   const fields: [string, string][] = item
     ? [
         ['Destination', item.destination_name],

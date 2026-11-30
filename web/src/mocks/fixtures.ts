@@ -121,6 +121,7 @@ export const destinations: Destination[] = places.map(
   }),
 );
 const capabilityKeys: CapabilityKey[] = [
+  'assistant',
   'custom_frontier',
   'fresh_backtest',
   'stress_tests',
@@ -176,8 +177,14 @@ export const freeMeta: MetaResponse = {
       key,
       {
         available: false,
-        reason: `Restricted on free hosting (${key.replaceAll('_', ' ')}).`,
-        alternative: 'Use the precomputed results.',
+        reason:
+          key === 'assistant'
+            ? 'The Assistant is not configured on this demo server.'
+            : `Restricted on free hosting (${key.replaceAll('_', ' ')}).`,
+        alternative:
+          key === 'assistant'
+            ? 'Review the figures on the planning and analysis pages.'
+            : 'Use the precomputed results.',
       },
     ]),
   ),

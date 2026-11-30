@@ -1,3 +1,4 @@
+import { useAssistantInventory } from '@/components/assistant/inventory-context';
 import { useRef } from 'react';
 import { format, parseISO } from 'date-fns';
 import { GlossaryLabel } from '@/components/ui/glossary';
@@ -27,6 +28,11 @@ export function LineDetails({
   offerEdits?: OfferEdits;
 }) {
   const opener = useRef<HTMLElement>(null);
+  useAssistantInventory(
+    line?.product_id,
+    line?.travel_week,
+    line?.product_name,
+  );
   const fields: [string, string][] = line
     ? [
         ['Destination', line.destination_name],

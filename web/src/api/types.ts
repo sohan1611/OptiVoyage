@@ -1,4 +1,8 @@
 import type { components, operations } from './schema';
+export type AssistantContext = components['schemas']['AssistantContext'];
+export type AssistantMessage = components['schemas']['AssistantMessage'];
+export type AssistantRequest = components['schemas']['AssistantRequest'];
+export type AssistantResponse = components['schemas']['AssistantResponse'];
 export type PlanResponse = components['schemas']['PlanResponse'];
 export type ConstraintDiagnostic =
   components['schemas']['ConstraintDiagnostic'];
@@ -55,6 +59,7 @@ export type BuildInfo = components['schemas']['BuildInfo'];
 export type ActionDeltas = components['schemas']['ActionDeltas'];
 /** Capability keys published by `/meta` for profiles that restrict computation. */
 export type CapabilityKey =
+  | 'assistant'
   | 'custom_frontier'
   | 'fresh_backtest'
   | 'stress_tests'

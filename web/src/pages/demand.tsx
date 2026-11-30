@@ -1,3 +1,4 @@
+import { useAssistantInventory } from '@/components/assistant/inventory-context';
 import { EmptyState } from '@/components/ui/empty-state';
 import '@/components/charts/demand-runtime';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -89,6 +90,11 @@ export default function DemandExplorer() {
     [forecast.data, metadata.data, colors],
   );
   const item = forecast.data;
+  useAssistantInventory(
+    item?.product.product_id,
+    item?.driver_week,
+    item?.product.name,
+  );
   const selector = (mobile = false) => (
     <DemandSelector
       destinations={heatmap.data?.destinations ?? []}

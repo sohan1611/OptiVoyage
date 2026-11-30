@@ -52,6 +52,23 @@ test('builds and exports a plan, explores demand and operates the inventory', as
     expect(csv.trim().split(/\r?\n/).length).toBeGreaterThan(1);
   });
 
+  await test.step('Ask the Assistant about the current plan', async () => {
+    const trigger = page.getByRole('button', { name: 'Ask OptiVoyage' });
+    await trigger.click();
+    const panel = page.getByRole('dialog', { name: 'Assistant' });
+    await expect(panel.getByRole('textbox', { name: 'Message' })).toBeFocused();
+    await panel
+      .getByRole('button', { name: 'Which purchases must happen first?' })
+      .click();
+    await expect(panel.getByText('Earliest purchase deadline')).toBeVisible();
+    await expect(
+      panel.getByRole('link', { name: 'Open purchase plan' }),
+    ).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(panel).toBeHidden();
+    await expect(trigger).toBeFocused();
+  });
+
   await test.step('Render the demand heatmap and open an inventory item', async () => {
     await navigate(page, 'Demand Explorer');
     const heatmap = page.getByRole('img', {

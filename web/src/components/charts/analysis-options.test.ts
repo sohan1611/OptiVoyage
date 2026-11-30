@@ -120,7 +120,27 @@ describe('risk and pricing chart options', () => {
           xAxis: curve.market_rate,
         }),
         expect.objectContaining({ name: 'Unit cost', xAxis: curve.unit_cost }),
+        expect.objectContaining({
+          name: 'Price floor',
+          xAxis: curve.price_floor,
+        }),
+        expect.objectContaining({ name: 'Price cap', xAxis: curve.price_cap }),
       ]),
+    );
+    expect(series[0]?.markArea?.data).toEqual([
+      [
+        { name: 'Fitted price support', xAxis: curve.support_band?.min },
+        { xAxis: curve.support_band?.max },
+      ],
+    ]);
+    expect(option.series).toContainEqual(
+      expect.objectContaining({
+        name: 'Extrapolated price',
+        symbol: 'triangle',
+        data: curve.points
+          .filter((point) => point.in_support === false)
+          .map((point) => [point.price, point.expected_profit]),
+      }),
     );
     expect(series[1]?.yAxisIndex).toBe(1);
     expect(series[1]?.data).toEqual(

@@ -16,6 +16,7 @@ import type {
   SimActionInput,
   JobAccepted,
   SubmittedJob,
+  SupplierParams,
 } from './types';
 
 export class ApiError extends Error {
@@ -159,6 +160,13 @@ export const api = {
         signal,
       }),
     ),
+  simLedger: async (id: string, signal?: AbortSignal) =>
+    unwrap(
+      await client.GET('/sim/sessions/{session_id}/ledger', {
+        params: { path: { session_id: id } },
+        signal,
+      }),
+    ),
   simAlerts: async (id: string, signal?: AbortSignal) =>
     unwrap(
       await client.GET('/sim/sessions/{session_id}/alerts', {
@@ -239,6 +247,17 @@ export const api = {
   ) =>
     unwrap(
       await client.GET('/opportunities', { params: { query: params }, signal }),
+    ),
+  suppliers: async (params: SupplierParams, signal?: AbortSignal) =>
+    unwrap(
+      await client.GET('/suppliers', { params: { query: params }, signal }),
+    ),
+  supplier: async (id: string, planId?: string, signal?: AbortSignal) =>
+    unwrap(
+      await client.GET('/suppliers/{supplier_id}', {
+        params: { path: { supplier_id: id }, query: { plan_id: planId } },
+        signal,
+      }),
     ),
   modelMetrics: async (signal?: AbortSignal) =>
     unwrap(await client.GET('/models/metrics', { signal })),

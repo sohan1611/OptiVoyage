@@ -1,4 +1,43 @@
+export const demandProvenanceTerms = [
+  [
+    'Observed net bookings',
+    /observed net bookings/i,
+    'Accepted bookings minus cancellations recorded by the observation cutoff.',
+  ],
+  [
+    'Reconstructed demand',
+    /reconstructed demand/i,
+    'Training estimate of total demand for completed stays, including demand missed when inventory sold out.',
+  ],
+  [
+    'Censoring correction',
+    /censoring correct/i,
+    'Marks completed weeks where the model adjusted demand upward to account for sales lost to a sell-out.',
+  ],
+  [
+    'On-books inventory',
+    /on-books inventory/i,
+    'Net units already booked by the observation cutoff, with a minimum of zero for remaining-demand calculations.',
+  ],
+  [
+    'Remaining demand',
+    /remaining demand/i,
+    'Additional net bookings forecast after the cutoff. P10–P90 shows the modeled range and P50 is the median.',
+  ],
+  [
+    'Booking pickup',
+    /booking pickup/i,
+    'Cumulative net bookings as travel approaches. The historical average compares the same product at the same lead time.',
+  ],
+  [
+    'Cancellation rate',
+    /cancellation rate/i,
+    'Cancelled units divided by accepted units across completed stays for the same product.',
+  ],
+] as const;
+
 export const glossary = [
+  ...demandProvenanceTerms,
   [
     'CVaR',
     /\bCVaR/i,

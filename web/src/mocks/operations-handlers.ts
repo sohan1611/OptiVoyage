@@ -19,6 +19,7 @@ import {
   advanceSimulation,
   applyAction,
   mockPickup,
+  mockLedger,
 } from './operations-fixtures';
 
 const monday = z.iso
@@ -189,6 +190,13 @@ export function createOperationsHandlers(pause: () => Promise<void>) {
           : failure(404, 'Choose an item from this plan.');
       },
     ),
+    http.get('*/api/v1/sim/sessions/:session_id/ledger', async ({ params }) => {
+      await pause();
+      const state = sessions.get(String(params.session_id));
+      return state
+        ? HttpResponse.json(mockLedger(state))
+        : failure(404, 'Start a new simulation session.');
+    }),
     http.get('*/api/v1/sim/sessions/:session_id/alerts', async ({ params }) => {
       await pause();
       const state = sessions.get(String(params.session_id));

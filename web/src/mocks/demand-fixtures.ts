@@ -23,6 +23,7 @@ function eventsFor(id: string): ItemForecast['events'] {
     {
       name: 'Christmas',
       kind: 'holiday',
+      source: 'Simulated calendar',
       start_date: '2026-12-25',
       end_date: '2026-12-25',
       intensity: 0.9,
@@ -30,6 +31,7 @@ function eventsFor(id: string): ItemForecast['events'] {
     {
       name: 'New Year',
       kind: 'holiday',
+      source: 'Simulated calendar',
       start_date: '2026-12-31',
       end_date: '2027-01-01',
       intensity: 0.98,
@@ -39,6 +41,7 @@ function eventsFor(id: string): ItemForecast['events'] {
           {
             name: 'Sunburn Festival',
             kind: 'festival',
+            source: 'Simulated destination events',
             start_date: '2026-12-28',
             end_date: '2026-12-30',
             intensity: 1,
@@ -50,6 +53,7 @@ function eventsFor(id: string): ItemForecast['events'] {
           {
             name: 'Dubai Shopping Festival',
             kind: 'festival',
+            source: 'Simulated destination events',
             start_date: '2026-12-07',
             end_date: '2027-01-10',
             intensity: 0.8,
@@ -106,53 +110,144 @@ export function mockItemForecast(
       e.start_date <= selectedDate.toISOString().slice(0, 10) &&
       e.end_date >= selected.stay_week,
   );
+  const history = Array.from({ length: 100 }, (_, i) => {
+    // Stop before the decision date; the gap is deliberately not observed.
+    const offset = i - 102;
+    const unconstrained = demand(product, offset);
+    const peak =
+      weekAt(offset).slice(5) >= '12-16' && weekAt(offset).slice(5) <= '12-31';
+    const sold_out = peak || i % 9 === 0;
+    return {
+      stay_week: weekAt(offset),
+      unconstrained,
+      bookings: sold_out ? Math.round(unconstrained * 0.74) : unconstrained,
+      sold_out,
+    };
+  });
+  const as_of = meta.dataset.as_of;
+  const decisionMonday = Date.parse('2026-11-16');
+  const onBooks = (week: string, q50: number) =>
+    Math.round(
+      q50 *
+        Math.max(
+          0,
+          0.48 - ((Date.parse(week) - decisionMonday) / 604_800_000) * 0.04,
+        ),
+    );
+  const cutoffLead = Math.round(
+    (Date.parse(selected.stay_week) - decisionMonday) / 604_800_000,
+  );
+  const driverAvailable = selected !== forecast.at(-1);
   return {
     product,
-    history: Array.from({ length: 100 }, (_, i) => {
-      // Stop before the decision date; the gap is deliberately not observed.
-      const offset = i - 102;
-      const unconstrained = demand(product, offset);
-      const peak =
-        weekAt(offset).slice(5) >= '12-16' &&
-        weekAt(offset).slice(5) <= '12-31';
-      const sold_out = peak || i % 9 === 0;
-      return {
-        stay_week: weekAt(offset),
-        unconstrained,
-        bookings: sold_out ? Math.round(unconstrained * 0.74) : unconstrained,
-        sold_out,
-      };
-    }),
+    history,
     forecast,
     events,
-    driver_week: selected.stay_week,
-    drivers: [
-      {
-        feature: 'seasonality',
-        label: 'Seasonal demand',
-        contribution: Math.round(selected.q50 * 0.22),
-      },
-      {
-        feature: 'calendar',
-        label: event?.name ?? 'Calendar effects',
-        contribution: Math.round(selected.q50 * (event ? 0.28 : -0.04)),
-      },
-      {
-        feature: 'recent_demand',
-        label: 'Recent booking trend',
-        contribution: Math.round(selected.q50 * 0.12),
-      },
-      {
-        feature: 'price',
-        label: 'Relative selling price',
-        contribution: -Math.round(selected.q50 * 0.09),
-      },
-      {
-        feature: 'lead',
-        label: 'Booking lead time',
-        contribution: Math.round(selected.q50 * -0.03),
-      },
+    as_of,
+    series: [
+      ...history.map((week) => ({
+        stay_week: week.stay_week,
+        observed_net_bookings: week.bookings,
+        reconstructed_demand: week.unconstrained,
+        censoring_corrected: week.sold_out,
+        reconstruction_reason: week.sold_out
+          ? 'Completed stay sold out before travel.'
+          : null,
+        on_books: week.bookings,
+        remaining_demand: {
+          q05: 0,
+          q10: 0,
+          q25: 0,
+          q50: 0,
+          q75: 0,
+          q90: 0,
+          q95: 0,
+        },
+      })),
+      ...forecast.map(({ stay_week, q05, q10, q25, q50, q75, q90, q95 }) => {
+        const booked = onBooks(stay_week, q50);
+        return {
+          stay_week,
+          observed_net_bookings: booked,
+          reconstructed_demand: null,
+          censoring_corrected: null,
+          reconstruction_reason:
+            'Training targets are available for completed stay weeks only.',
+          on_books: booked,
+          remaining_demand: {
+            q05: q05 - booked,
+            q10: q10 - booked,
+            q25: q25 - booked,
+            q50: q50 - booked,
+            q75: q75 - booked,
+            q90: q90 - booked,
+            q95: q95 - booked,
+          },
+        };
+      }),
     ],
+    pickup_curve: {
+      cancellation_rate: 0.092,
+      cancellation_rate_reason: null,
+      points: Array.from(
+        { length: Math.max(12 - cutoffLead, 0) + 1 },
+        (_, index) => {
+          const lead = Math.max(12, cutoffLead) - index;
+          const comparable = lead <= 10;
+          const observed = onBooks(selected.stay_week, selected.q50);
+          return {
+            weeks_before_travel: lead,
+            observed_net_bookings: Math.max(
+              0,
+              observed - (lead - cutoffLead) * 18,
+            ),
+            historical_average: comparable
+              ? Math.round(selected.q50 * (12 - lead) * 0.04)
+              : null,
+            historical_sample_count: comparable ? 24 + index : 0,
+            historical_reason: comparable
+              ? null
+              : 'No completed same-product stays cover this lead.',
+          };
+        },
+      ),
+    },
+    driver_availability: {
+      available: driverAvailable,
+      reason: driverAvailable
+        ? null
+        : 'No local explanation is available for this forecast week.',
+    },
+    driver_week: selected.stay_week,
+    drivers: driverAvailable
+      ? [
+          {
+            feature: 'seasonality',
+            label: 'Seasonal demand',
+            contribution: Math.round(selected.q50 * 0.22),
+          },
+          {
+            feature: 'calendar',
+            label: event?.name ?? 'Calendar effects',
+            contribution: Math.round(selected.q50 * (event ? 0.28 : -0.04)),
+          },
+          {
+            feature: 'recent_demand',
+            label: 'Recent booking trend',
+            contribution: Math.round(selected.q50 * 0.12),
+          },
+          {
+            feature: 'price',
+            label: 'Relative selling price',
+            contribution: -Math.round(selected.q50 * 0.09),
+          },
+          {
+            feature: 'lead',
+            label: 'Booking lead time',
+            contribution: Math.round(selected.q50 * -0.03),
+          },
+        ]
+      : [],
     model,
   };
 }

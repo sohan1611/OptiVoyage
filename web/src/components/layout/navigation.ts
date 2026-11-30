@@ -10,6 +10,7 @@ import {
   Radio,
   Fingerprint,
   Settings,
+  Building2,
   type LucideIcon,
 } from 'lucide-react';
 export const navigation = [
@@ -28,6 +29,7 @@ export const navigation = [
     items: [
       { slug: 'opportunities', title: 'Opportunities', icon: Compass },
       { slug: 'demand', title: 'Demand Explorer', icon: ChartNoAxesCombined },
+      { slug: 'suppliers', title: 'Suppliers', icon: Building2 },
     ],
   },
   {

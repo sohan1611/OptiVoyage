@@ -139,6 +139,27 @@ test('builds and exports a plan, explores demand and operates the inventory', as
     ).toBeVisible();
   });
 
+  await test.step('Compare supplier scorecards in the selected plan', async () => {
+    const plan = new URL(page.url()).searchParams.get('plan');
+    await navigate(page, 'Suppliers');
+    await page
+      .getByRole('combobox', { name: 'Destination' })
+      .selectOption({ label: 'Goa' });
+    await page
+      .getByRole('combobox', { name: 'Inventory kind' })
+      .selectOption({ label: 'Hotel rooms' });
+    const scorecards = page.getByRole('table', { name: 'Supplier scorecards' });
+    await scorecards.getByRole('link', { name: 'Goa Hospitality' }).click();
+    const details = page.getByRole('dialog', { name: 'Goa Hospitality' });
+    await expect(details).toContainText('Share of plan spend');
+    await expect(
+      details.getByRole('region', { name: 'Not modelled' }),
+    ).toBeVisible();
+    expect(new URL(page.url()).searchParams.get('plan')).toBe(plan);
+    await page.keyboard.press('Escape');
+    await expect(details).toBeHidden();
+  });
+
   await test.step('Review proof and advance a live session', async () => {
     await navigate(page, 'Proof');
     await page
@@ -182,5 +203,15 @@ test('builds and exports a plan, explores demand and operates the inventory', as
     await expect(
       events.getByText('Weekly bookings settled.', { exact: true }),
     ).toBeVisible();
+    await page.getByRole('tab', { name: 'Ledger' }).click();
+    const movements = page.getByRole('table', { name: 'Inventory movements' });
+    await expect(
+      movements.getByRole('row', { name: /Session totals/ }),
+    ).toBeVisible();
+    const ledgerDownload = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Download ledger CSV' }).click();
+    const ledger = await ledgerDownload;
+    expect(ledger.suggestedFilename()).toMatch(/^optivoyage-ledger-.+\.csv$/);
+    expect(await ledger.failure()).toBeNull();
   });
 });

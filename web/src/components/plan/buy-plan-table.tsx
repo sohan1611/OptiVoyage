@@ -1,3 +1,4 @@
+import { SupplierLink } from '@/components/suppliers/supplier-link';
 import { emptyPlanText } from '@/lib/solver';
 import { SolverBadge } from './solver-badge';
 import { useRef, useState } from 'react';
@@ -29,6 +30,16 @@ const features = tableFeatures({
 });
 const columns: ColumnDef<typeof features, PlanLine>[] = [
   { accessorKey: 'destination_name', header: 'Destination' },
+  {
+    accessorKey: 'supplier_name',
+    header: 'Supplier',
+    cell: ({ row }) => (
+      <SupplierLink
+        id={row.original.supplier_id}
+        name={row.original.supplier_name}
+      />
+    ),
+  },
   {
     accessorKey: 'product_name',
     header: 'Product',

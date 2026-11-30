@@ -103,6 +103,46 @@ describe('Pricing & Timing', () => {
       expect(screen.getByText('Availability at purchase')).toBeInTheDocument();
     },
   );
+  it('reports expiry, stale quotes and waiting costs without recommending purchase of an expired offer', async () => {
+    server.use(
+      http.get('*/api/v1/timing/:product_id', ({ params, request }) =>
+        HttpResponse.json({
+          ...mockTiming(
+            String(params.product_id),
+            new URL(request.url).searchParams.get('travel_week')!,
+          ),
+          recommendation: 'wait',
+          offer_expires: '2026-11-09',
+          weeks_until_expiry: -1,
+          expected_cost_of_waiting: 135214,
+          quote_age_weeks: 3,
+          stale_quote: true,
+          offer_expiry_reason: 'This offer expired before the decision week.',
+        }),
+      ),
+    );
+    openPricing();
+    expect(
+      await screen.findByLabelText('Purchase recommendation'),
+    ).toHaveTextContent('Offer expired');
+    expect(
+      screen.getByText('Purchase recommendation for this offer: Wait.'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('09 Nov 2026')).toBeInTheDocument();
+    expect(
+      screen.getByText('This offer expired before the decision week.'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Stale quote')).toBeInTheDocument();
+    expect(screen.getByTitle('₹1,35,214')).toHaveTextContent('₹1.35 L');
+    expect(screen.queryByText(/Recommended purchase:/)).not.toBeInTheDocument();
+    expect(
+      screen.queryByText('Buy now', { exact: true }),
+    ).not.toBeInTheDocument();
+    expect(
+      await screen.findByText('Recommended price within guardrails'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Break-even price')).toBeInTheDocument();
+  });
   it('retries independent pricing and timing failures', async () => {
     server.use(
       http.get(

@@ -23,6 +23,12 @@ export type PlanInput = Pick<PlanRequest, 'budget'> &
 export type DemandHeatmap = components['schemas']['DemandHeatmap'];
 export type ItemForecast = components['schemas']['ItemForecast'];
 export type OpportunityPage = components['schemas']['OpportunityPage'];
+export type SupplierScorecard = components['schemas']['SupplierScorecard'];
+export type SupplierParams = NonNullable<
+  operations['listSuppliers']['parameters']['query']
+>;
+export type InventoryLedger = components['schemas']['InventoryLedger'];
+export type ProductKind = components['schemas']['ProductKind'];
 export type ModelMetrics = components['schemas']['ModelMetrics'];
 export type OpportunitiesParams = NonNullable<
   operations['listOpportunities']['parameters']['query']

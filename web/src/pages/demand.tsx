@@ -21,6 +21,7 @@ import {
 } from '@/components/charts/demand-options';
 import { demandColors } from '@/components/charts/theme';
 import { DemandSelector } from '@/components/demand/selector';
+import { DemandProvenancePanels } from '@/components/demand/provenance-panels';
 import { DriversPanel } from '@/components/demand/drivers-panel';
 import { useCapability } from '@/api/capabilities';
 import { CapabilityNotice } from '@/components/ui/capability-notice';
@@ -316,6 +317,7 @@ export default function DemandExplorer() {
                   the last 52 history weeks.
                 </p>
               </div>
+              <DemandProvenancePanels item={item} colors={colors} />
               <CapabilityNotice
                 capability={explanations}
                 feature="Explanations for items outside the precomputed set"

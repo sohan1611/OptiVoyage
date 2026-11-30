@@ -1,4 +1,4 @@
-﻿import {
+import {
   fireEvent,
   render,
   screen,
@@ -59,6 +59,38 @@ beforeEach(() => {
   window.history.replaceState({}, '', '/app/demand');
 });
 describe('Demand Explorer', () => {
+  it('shows provenance and cancellation data and explains when the selected week has no drivers', async () => {
+    openExplorer();
+    await screen.findByRole('img', { name: 'Demand provenance by stay week' });
+    expect(
+      screen.getByText('20 Nov 2026', { selector: 'time' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/Historical cancellation rate · 9.2%/),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('img', {
+        name: 'Booking pickup and comparable historical average',
+      }),
+    ).toBeInTheDocument();
+    await userEvent.click(screen.getByText('How to read this'));
+    expect(
+      screen.getByText(/Additional net bookings forecast after the cutoff/),
+    ).toBeVisible();
+    await userEvent.click(screen.getByText('Event sources'));
+    expect(screen.getByText('Christmas · Simulated calendar')).toBeVisible();
+    const fixture = mockItemForecast('goa-hotel_room')!;
+    await userEvent.selectOptions(
+      screen.getByLabelText('Inspect forecast week'),
+      fixture.forecast.at(-1)!.stay_week,
+    );
+    await screen.findByText(
+      'No local explanation is available for this forecast week.',
+    );
+    expect(
+      screen.queryByRole('img', { name: 'Demand drivers for selected week' }),
+    ).not.toBeInTheDocument();
+  });
   it('shows an empty state for a product without forecast observations', async () => {
     server.use(
       http.get('*/api/v1/forecasts/items/:product_id', ({ params }) =>

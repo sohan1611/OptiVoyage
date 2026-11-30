@@ -149,7 +149,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** History, unconstrained demand, quantile forecast and drivers for one product */
+        /** Observed and reconstructed demand, remaining demand, pickup and drivers for one product */
         get: operations["getItemForecast"];
         put?: never;
         post?: never;
@@ -482,6 +482,57 @@ export interface paths {
             cookie?: never;
         };
         get: operations["getSimTimeline"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/suppliers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List visible supplier scorecards with optional catalog filters and plan concentration. */
+        get: operations["listSuppliers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/suppliers/{supplier_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Return one catalog supplier's scorecard across all their products and open offers. */
+        get: operations["getSupplier"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/sim/sessions/{session_id}/ledger": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read the session's revealed inventory and cash flow by product and travel week. */
+        get: operations["getSimLedger"];
         put?: never;
         post?: never;
         delete?: never;
@@ -907,6 +958,8 @@ export interface components {
             /** Format: date */
             end_date: string;
             intensity: number;
+            /** @description Calendar provenance recorded by the dataset. */
+            source: string;
         };
         Driver: {
             feature: string;
@@ -931,6 +984,17 @@ export interface components {
             driver_week: string;
             drivers: components["schemas"]["Driver"][];
             model: components["schemas"]["ModelInfo"];
+            /**
+             * Format: date
+             * @description Dataset observation cutoff. Weekly facts through the containing Monday are visible.
+             */
+            as_of: string;
+            /** @description Completed history and forecast horizon, ordered by stay week. */
+            series: components["schemas"]["DemandProvenancePoint"][];
+            /** @description Selected driver_week pickup at revealed leads and same-product historical comparables. */
+            pickup_curve: components["schemas"]["DemandPickupCurve"];
+            /** @description Availability and reason for the existing drivers list. */
+            driver_availability: components["schemas"]["DriverAvailability"];
         };
         /** @description Multiply demand_gap by unit_margin and then by sell_through_probability to recover the score. */
         ScoreComponents: {
@@ -1228,6 +1292,10 @@ export interface components {
             expected_revenue: number;
             /** @description Expected net sales proceeds plus recovery on unsold units minus acquisition spend in INR */
             expected_profit: number;
+            /** @description Whether price falls in the fitted observed band. Null when no observed fit is available. */
+            in_support: boolean | null;
+            /** @description Whether price is within the inclusive optimization bounds. */
+            within_guardrails: boolean;
         };
         MarkdownStep: {
             /** @description Days before the travel week starts */
@@ -1252,6 +1320,16 @@ export interface components {
             elasticity: number;
             points: components["schemas"]["PricingPoint"][];
             markdown_ladder: components["schemas"]["MarkdownStep"][];
+            /** @description (Acquisition cost minus expected salvage) per expected unit sold at the recommended sales mix, in INR. */
+            break_even_price: number | null;
+            break_even_reason: string | null;
+            /** @description Inclusive optimization floor in INR, 0.7 times the market rate. */
+            price_floor: number;
+            /** @description Inclusive optimization cap in INR, 1.4 times the market rate. */
+            price_cap: number;
+            /** @description Observed INR selling price limits from the local and pooled fit samples. */
+            support_band: components["schemas"]["PriceSupportBand"] | null;
+            support_reason: string | null;
         };
         TimingPoint: {
             weeks_from_now: number;
@@ -1276,6 +1354,18 @@ export interface components {
             availability_probability: number;
             rationale: string;
             points: components["schemas"]["TimingPoint"][];
+            /** @description Final ISO Monday on which the quoted offer can be purchased. */
+            offer_expires: string | null;
+            /** @description Signed week difference from the decision Monday. Negative means expired. */
+            weeks_until_expiry: number | null;
+            /** @description Expected rate change at buy_by times availability at buy_by, in INR per unit. */
+            expected_cost_of_waiting: number;
+            /** @description Whole weeks since the market reference quote, measured at the decision Monday. */
+            quote_age_weeks: number | null;
+            /** @description True when quote_age_weeks is greater than one. */
+            stale_quote: boolean | null;
+            offer_expiry_reason: string | null;
+            quote_age_reason: string | null;
         };
         /** @enum {string} */
         StrategyId: "naive_last_year" | "proportional" | "newsvendor_greedy" | "optivoyage" | "oracle";
@@ -1538,6 +1628,187 @@ export interface components {
             /** @description Event amount in INR; null when no monetary amount applies */
             amount: number | null;
             message: string;
+        };
+        /** @description Seven ordered demand quantiles in inventory units. */
+        DemandQuantiles: {
+            q05: number;
+            q10: number;
+            q25: number;
+            q50: number;
+            q75: number;
+            q90: number;
+            q95: number;
+        };
+        /** @description Observed, reconstructed and remaining demand for one stay week in inventory units. */
+        DemandProvenancePoint: {
+            /** Format: date */
+            stay_week: string;
+            /** @description Accepted bookings minus cancellations through as_of. */
+            observed_net_bookings: number;
+            /** @description Gross demand target used for model training. Only available for completed stays. */
+            reconstructed_demand: number | null;
+            /** @description True when the training target exceeds gross accepted bookings. */
+            censoring_corrected: boolean | null;
+            reconstruction_reason: string | null;
+            /** @description Observed net units, floored at zero for the remaining-demand estimator. */
+            on_books: number;
+            /** @description Planner net-arrival quantiles after as_of. All seven are zero for completed weeks. */
+            remaining_demand: components["schemas"]["DemandQuantiles"];
+        };
+        /** @description Cumulative net bookings at one revealed lead for the selected week and comparables. */
+        DemandPickupPoint: {
+            weeks_before_travel: number;
+            observed_net_bookings: number;
+            historical_average: number | null;
+            /** @description Count of completed same-product weeks with history covering this lead. */
+            historical_sample_count: number;
+            historical_reason: string | null;
+        };
+        /** @description Pickup and cancellation history for the selected product. */
+        DemandPickupCurve: {
+            points: components["schemas"]["DemandPickupPoint"][];
+            /** @description Cancelled units divided by accepted units across completed same-product stays. */
+            cancellation_rate: number | null;
+            cancellation_rate_reason: string | null;
+        };
+        /** @description Availability of local explanations and the reason for an empty driver list. */
+        DriverAvailability: {
+            available: boolean;
+            reason: string | null;
+        };
+        /** @description Minimum and maximum observed selling prices in INR per unit. */
+        PriceSupportBand: {
+            min: number;
+            max: number;
+        };
+        /** @description Inclusive range in units or days, as specified by its enclosing field. */
+        IntegerRange: {
+            min: number;
+            max: number;
+        };
+        /** @description Inclusive range of dimensionless fractions. */
+        FractionRange: {
+            min: number;
+            max: number;
+        };
+        /** @description Inclusive range of ISO Mondays. */
+        WeekRange: {
+            /** Format: date */
+            min: string;
+            /** Format: date */
+            max: string;
+        };
+        /** @description Supplier concentration across the full saved plan. */
+        SupplierPlanExposure: {
+            plan_id: string;
+            spend_share: number | null;
+            spend_share_reason: string | null;
+            line_count: number;
+        };
+        /** @description Point-in-time catalog, open allotments and optional saved-plan exposure. */
+        SupplierScorecard: {
+            supplier_id: string;
+            name: string;
+            /** Format: date */
+            as_of: string;
+            destination_ids: string[];
+            kinds: components["schemas"]["ProductKind"][];
+            product_count: number;
+            /** @description Latest visible positive-availability offer per future product/week, with expiry on or after the decision week. */
+            open_offer_count: number;
+            /** @description Median of 1 minus unit cost divided by market rate. */
+            median_discount: number | null;
+            discount_reason: string | null;
+            lot_size_range: components["schemas"]["IntegerRange"] | null;
+            minimum_order_range: components["schemas"]["IntegerRange"] | null;
+            /** @description Median weeks from quote to travel. */
+            typical_offer_lead_weeks: number | null;
+            offer_expiry_range: components["schemas"]["WeekRange"] | null;
+            /** @description Room-nights or seats, keyed by product kind. */
+            available_units: {
+                [key: string]: number;
+            };
+            offer_statistics_reason: string | null;
+            observed_fill_rate: number | null;
+            observed_reliability: number | null;
+            reliability_reason: string | null;
+            /** @description Recorded payment category. Actual payment schedules are not modeled. */
+            payment_terms: string;
+            release_days_range: components["schemas"]["IntegerRange"] | null;
+            refund_share_range: components["schemas"]["FractionRange"] | null;
+            not_modeled: string[];
+            plan_exposure: components["schemas"]["SupplierPlanExposure"] | null;
+            plan_exposure_reason: string | null;
+        };
+        /** @description One product and travel week in native room-night or seat units. */
+        InventoryLedgerRow: {
+            purchased_units: number;
+            topped_up_units: number;
+            /** @description Customer sales net of cancellations. */
+            sold_units: number;
+            released_units: number;
+            resold_units: number;
+            /** @description Unsold units that have yet to settle. */
+            remaining_unsold_units: number;
+            /** @description Unsold units settled at travel without salvage. */
+            expired_units: number;
+            /** @description Unsold units settled at travel with positive salvage. */
+            salvaged_units: number;
+            /** @description Modeled surplus, as reported by the session KPI. */
+            projected_unsold_units: number;
+            /** @description Original and top-up acquisition costs. */
+            cost_inr: number;
+            /** @description Customer receipts net of refunds, plus releases, resales and salvage. */
+            revenue_inr: number;
+            profit_inr: number;
+            product_id: string;
+            /** Format: date */
+            travel_week: string;
+            supplier_id: string;
+            kind: components["schemas"]["ProductKind"];
+            cancelled_units: number | null;
+            cancellation_reason: string | null;
+        };
+        /** @description Session totals on the same accounting basis as the current session KPIs. */
+        InventoryLedgerTotals: {
+            purchased_units: number;
+            topped_up_units: number;
+            /** @description Customer sales net of cancellations. */
+            sold_units: number;
+            released_units: number;
+            resold_units: number;
+            /** @description Unsold units that have yet to settle. */
+            remaining_unsold_units: number;
+            /** @description Unsold units settled at travel without salvage. */
+            expired_units: number;
+            /** @description Unsold units settled at travel with positive salvage. */
+            salvaged_units: number;
+            /** @description Modeled surplus, as reported by the session KPI. */
+            projected_unsold_units: number;
+            /** @description Original and top-up acquisition costs. */
+            cost_inr: number;
+            /** @description Customer receipts net of refunds, plus releases, resales and salvage. */
+            revenue_inr: number;
+            profit_inr: number;
+            cancelled_units: number;
+            /** @description Realized profit in INR for the paired no-action session. */
+            static_plan_profit: number;
+            sell_through_to_date: number;
+        };
+        /** @description Committed inventory and movements through the last revealed session week. */
+        InventoryLedger: {
+            session_id: string;
+            plan_id: string;
+            /** Format: date */
+            current_week: string;
+            /**
+             * Format: date
+             * @description Latest revealed market week. Precedes current_week until the first advance.
+             */
+            revealed_week: string;
+            version: number;
+            rows: components["schemas"]["InventoryLedgerRow"][];
+            totals: components["schemas"]["InventoryLedgerTotals"];
         };
     };
     responses: never;
@@ -1855,6 +2126,24 @@ export interface operations {
             };
             /** @description Unknown product */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Invalid driver week */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Product forecast unavailable for this selection */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2738,6 +3027,130 @@ export interface operations {
                 };
             };
             /** @description Invalid session identifier */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listSuppliers: {
+        parameters: {
+            query?: {
+                destination_id?: string | null;
+                kind?: components["schemas"]["ProductKind"] | null;
+                plan_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description List Suppliers */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SupplierScorecard"][];
+                };
+            };
+            /** @description Unknown plan */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Invalid request parameters */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getSupplier: {
+        parameters: {
+            query?: {
+                plan_id?: string | null;
+            };
+            header?: never;
+            path: {
+                supplier_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Get Supplier */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SupplierScorecard"];
+                };
+            };
+            /** @description Unknown supplier or plan */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Invalid request parameters */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getSimLedger: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Get Ledger */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InventoryLedger"];
+                };
+            };
+            /** @description Unknown simulation session */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Invalid request parameters */
             422: {
                 headers: {
                     [name: string]: unknown;

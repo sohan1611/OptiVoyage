@@ -137,6 +137,19 @@ export function useSimulation(
   });
   return { session, clock, alerts, timeline, action, preview, id };
 }
+/** Reads the ledger at the current session revision, including same-week actions. */
+export function useInventoryLedger(session: SimSession) {
+  return useQuery({
+    queryKey: [
+      ...operationsKeys.session(session.session_id),
+      'ledger',
+      session.version,
+    ],
+    queryFn: ({ signal }) => api.simLedger(session.session_id, signal),
+    retry: false,
+  });
+}
+
 export function usePickup(
   session: SimSession | undefined,
   product: string,

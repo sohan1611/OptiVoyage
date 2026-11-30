@@ -75,6 +75,14 @@ const demandRoute = createRoute({
   path: 'demand',
   component: lazyRouteComponent(() => import('@/pages/demand')),
 });
+const suppliersRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: 'suppliers',
+  validateSearch: (search: Record<string, unknown>): { supplier?: string } => ({
+    supplier: searchText(search.supplier),
+  }),
+  component: lazyRouteComponent(() => import('@/pages/suppliers')),
+});
 const modelLabRoute = createRoute({
   getParentRoute: () => appRoute,
   path: 'model-lab',
@@ -131,6 +139,7 @@ const routeTree = rootRoute.addChildren([
     optimizerRoute,
     compareRoute,
     demandRoute,
+    suppliersRoute,
     modelLabRoute,
     riskRoute,
     pricingRoute,

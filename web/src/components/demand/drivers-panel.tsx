@@ -6,6 +6,7 @@ import { EChart } from '@/components/charts/EChart';
 import type { ChartOption } from '@/components/charts/echarts';
 import { demandColors } from '@/components/charts/theme';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { EmptyState } from '@/components/ui/empty-state';
 import { Badge } from '@/components/ui/badge';
 import { formatNumber } from '@/lib/format';
 
@@ -55,27 +56,39 @@ export function DriversPanel({ item }: { item: ItemForecast }) {
         </p>
       </CardHeader>
       <CardContent>
-        <EChart
-          option={option}
-          height={240}
-          ariaLabel="Demand drivers for selected week"
-          summary={item.drivers
-            .map(
-              (driver) =>
-                driver.label +
-                ': ' +
-                formatNumber(driver.contribution) +
-                ' demand units.',
-            )
-            .join(' ')}
-        />
-        <ul className="sr-only">
-          {item.drivers.map((d) => (
-            <li key={d.feature}>
-              {d.label}: {formatNumber(d.contribution)} demand units
-            </li>
-          ))}
-        </ul>
+        {item.driver_availability.available && item.drivers.length > 0 ? (
+          <>
+            <EChart
+              option={option}
+              height={240}
+              ariaLabel="Demand drivers for selected week"
+              summary={item.drivers
+                .map(
+                  (driver) =>
+                    driver.label +
+                    ': ' +
+                    formatNumber(driver.contribution) +
+                    ' demand units.',
+                )
+                .join(' ')}
+            />
+            <ul className="sr-only">
+              {item.drivers.map((d) => (
+                <li key={d.feature}>
+                  {d.label}: {formatNumber(d.contribution)} demand units
+                </li>
+              ))}
+            </ul>
+          </>
+        ) : (
+          <EmptyState
+            title="Demand drivers unavailable"
+            description={
+              item.driver_availability.reason ??
+              'Choose another forecast week to inspect its demand drivers.'
+            }
+          />
+        )}
         <Badge variant="outline" className="max-w-full flex-wrap break-all">
           {item.model.name} · v{item.model.version}
         </Badge>

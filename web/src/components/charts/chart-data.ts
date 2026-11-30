@@ -218,7 +218,11 @@ export function chartData(option: ChartOption): ChartData {
       const lower = list(baseValues[index])[1];
       if (typeof amount === 'number' && typeof lower === 'number')
         amount = `${formatChartDatum(cell(lower, unit))}–${formatChartDatum(cell(lower + amount, unit))}`;
-      row.values[column] = cell(amount, unit);
+      const datum = cell(amount, unit);
+      const note = text(point.tableNote);
+      row.values[column] = note
+        ? cell(formatChartDatum(datum) + ' · ' + note)
+        : datum;
     }
   }
   return {

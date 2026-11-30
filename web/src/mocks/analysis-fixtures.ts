@@ -194,11 +194,20 @@ export function mockPricing(productId: string, week: string): PricingCurve {
   const demand = line?.demand_p50 ?? 112;
   const market = Math.round(current * 1.06);
   const elasticity = -2.8;
+  const price_floor = Math.round(market * 0.7);
+  const price_cap = Math.round(market * 1.4);
+  const support_band = {
+    min: Math.round(current * 0.86),
+    max: Math.round(current * 1.25),
+  };
+  const salvage = line?.salvage_value ?? cost * 0.65;
   const prices = [
     ...new Set([
       ...Array.from({ length: 25 }, (_, i) =>
         Math.round(cost * (0.8 + i * 0.06)),
       ),
+      price_floor,
+      price_cap,
       cost,
       current,
       market,
@@ -213,17 +222,18 @@ export function mockPricing(productId: string, week: string): PricingCurve {
       conversion: Math.min(1, expectedDemand / (demand * 2)),
       expected_demand: expectedDemand,
       expected_revenue: revenue,
-      expected_profit:
-        revenue +
-        (quantity - sold) * (line?.salvage_value ?? cost * 0.65) -
-        cost * quantity,
+      expected_profit: revenue + (quantity - sold) * salvage - cost * quantity,
+      in_support: price >= support_band.min && price <= support_band.max,
+      within_guardrails: price >= price_floor && price <= price_cap,
     };
   });
-  const optimal = points.reduce(
+  const eligible = points.filter((point) => point.within_guardrails);
+  const optimal = eligible.reduce(
     (best, point) =>
       point.expected_profit > best.expected_profit ? point : best,
-    points[0]!,
+    eligible[0]!,
   );
+  const expectedSales = Math.min(quantity, optimal.expected_demand);
   return {
     product_id: productId,
     travel_week: week,
@@ -231,6 +241,17 @@ export function mockPricing(productId: string, week: string): PricingCurve {
     market_rate: market,
     current_price: current,
     optimal_price: optimal.price,
+    break_even_price:
+      expectedSales > 0
+        ? (quantity * cost - (quantity - expectedSales) * salvage) /
+          expectedSales
+        : null,
+    break_even_reason:
+      expectedSales > 0 ? null : 'No expected sales at the recommended price.',
+    price_floor,
+    price_cap,
+    support_band,
+    support_reason: null,
     elasticity,
     points,
     markdown_ladder: [
@@ -241,17 +262,17 @@ export function mockPricing(productId: string, week: string): PricingCurve {
       },
       {
         days_before: 14,
-        price: Math.round(optimal.price * 0.95),
+        price: Math.max(price_floor, Math.round(optimal.price * 0.95)),
         trigger: 'Apply if sell-through is below 65%.',
       },
       {
         days_before: 7,
-        price: Math.round(optimal.price * 0.88),
+        price: Math.max(price_floor, Math.round(optimal.price * 0.88)),
         trigger: 'Apply if sell-through is below 80%.',
       },
       {
         days_before: 2,
-        price: Math.max(cost, Math.round(optimal.price * 0.8)),
+        price: Math.max(price_floor, cost, Math.round(optimal.price * 0.8)),
         trigger: 'Clear remaining inventory above unit cost.',
       },
     ],
@@ -273,8 +294,9 @@ export function mockTiming(productId: string, week: string): TimingAnalysis {
       ),
     ),
   );
-  const wait = index % 2 === 1 && weeks >= 2;
-  const recommended = wait ? 1 : 0;
+  const untilExpiry = index === 5 ? -1 : 2;
+  const wait = untilExpiry < 0 || (index % 2 === 1 && weeks >= 2);
+  const recommended = wait && untilExpiry >= 0 ? 1 : 0;
   const points = Array.from({ length: weeks + 1 }, (_, i) => ({
     weeks_from_now: i,
     expected_unit_cost: Math.round(
@@ -292,7 +314,9 @@ export function mockTiming(productId: string, week: string): TimingAnalysis {
       point.availability_probability,
   }));
   const chosen = points[recommended]!;
-  const buyBy = new Date(meta.dataset.as_of + 'T00:00:00Z');
+  const buyBy = new Date('2026-11-16T00:00:00Z');
+  const expiry = new Date(buyBy);
+  expiry.setUTCDate(expiry.getUTCDate() + untilExpiry * 7);
   buyBy.setUTCDate(buyBy.getUTCDate() + recommended * 7);
   return {
     product_id: productId,
@@ -301,9 +325,24 @@ export function mockTiming(productId: string, week: string): TimingAnalysis {
     buy_by: buyBy.toISOString().slice(0, 10),
     expected_rate_change: chosen.expected_unit_cost - pricing.unit_cost,
     availability_probability: chosen.availability_probability,
-    rationale: wait
-      ? 'A short supplier promotion is expected next week. Availability remains sufficient; secure inventory before rates recover.'
-      : 'Rates are expected to rise while remaining availability falls. Lock the current unit cost to protect contribution margin.',
+    offer_expires: expiry.toISOString().slice(0, 10),
+    weeks_until_expiry: untilExpiry,
+    expected_cost_of_waiting:
+      (chosen.expected_unit_cost - pricing.unit_cost) *
+      chosen.availability_probability,
+    quote_age_weeks: index % 3,
+    stale_quote: index % 3 > 1,
+    offer_expiry_reason:
+      untilExpiry < 0
+        ? 'The latest offer expired before the decision week.'
+        : null,
+    quote_age_reason: null,
+    rationale:
+      untilExpiry < 0
+        ? 'Wait for a refreshed quote before committing inventory.'
+        : wait
+          ? 'A short supplier promotion is expected next week. Availability remains sufficient; secure inventory before rates recover.'
+          : 'Rates are expected to rise while remaining availability falls. Lock the current unit cost to protect contribution margin.',
     points,
   };
 }

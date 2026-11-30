@@ -1,3 +1,4 @@
+import { SupplierLink } from '@/components/suppliers/supplier-link';
 import { useAssistantInventory } from '@/components/assistant/inventory-context';
 import { Amount } from '@/components/ui/amount';
 import { useRef, type ReactNode } from 'react';
@@ -62,7 +63,10 @@ export function OpportunityDetails({
             ? unknown
             : `${formatNumber(item.demand_p10)}–${formatNumber(item.demand_p90)} units`,
         ],
-        ['Supplier', item.supplier_name ?? unknown],
+        [
+          'Supplier',
+          <SupplierLink id={item.supplier_id} name={item.supplier_name} />,
+        ],
         [
           'Available units',
           item.available_units == null

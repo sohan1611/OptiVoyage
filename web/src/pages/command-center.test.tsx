@@ -1,10 +1,4 @@
-import {
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-  within,
-} from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient } from '@tanstack/react-query';
 import { http, HttpResponse } from 'msw';
@@ -659,8 +653,12 @@ describe('Command Center', () => {
     const width = vi
       .spyOn(HTMLElement.prototype, 'clientWidth', 'get')
       .mockReturnValue(1000);
-    render(<BuyPlanTable plan={large} />);
-    const table = screen.getByRole('table', { name: 'Buy plan' });
+    renderWorkspace(
+      '/app/command-center',
+      () => <BuyPlanTable plan={large} />,
+      new QueryClient(),
+    );
+    const table = await screen.findByRole('table', { name: 'Buy plan' });
     await waitFor(() => expect(dataRows(table).length).toBeGreaterThan(0));
     expect(dataRows(table).length).toBeLessThan(100);
     expect(table).toHaveAttribute('aria-rowcount', '241');

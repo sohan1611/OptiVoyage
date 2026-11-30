@@ -19,6 +19,9 @@ import { formatINRWithExact, formatNumber } from '@/lib/format';
 
 export function PriceResponse({ curve }: { curve: PricingCurve }) {
   const { resolvedTheme } = useTheme();
+  const withinGuardrails =
+    curve.optimal_price >= curve.price_floor &&
+    curve.optimal_price <= curve.price_cap;
   return (
     <div className="min-w-0 space-y-5">
       <Card className="min-w-0 overflow-hidden">
@@ -45,7 +48,59 @@ export function PriceResponse({ curve }: { curve: PricingCurve }) {
             ))}
           </dl>
         </CardHeader>
-        <CardContent>
+        <CardContent className="space-y-4">
+          <div className="rounded-md border p-3 text-sm">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-medium">Pricing guardrails</span>
+              <Badge variant={withinGuardrails ? 'success' : 'warning'}>
+                {withinGuardrails
+                  ? 'Recommended price within guardrails'
+                  : 'Recommended price outside guardrails'}
+              </Badge>
+            </div>
+            <dl className="mt-3 grid gap-3 sm:grid-cols-2">
+              <div>
+                <dt className="text-subtle">Floor</dt>
+                <dd>
+                  <Amount value={curve.price_floor} />
+                </dd>
+              </div>
+              <div>
+                <dt className="text-subtle">Cap</dt>
+                <dd>
+                  <Amount value={curve.price_cap} />
+                </dd>
+              </div>
+              <div>
+                <dt className="text-subtle">Break-even price</dt>
+                <dd>
+                  <Amount value={curve.break_even_price} />
+                </dd>
+                {curve.break_even_reason && (
+                  <dd className="text-subtle">{curve.break_even_reason}</dd>
+                )}
+              </div>
+              <div>
+                <dt className="text-subtle">Fitted price support</dt>
+                <dd>
+                  {curve.support_band ? (
+                    <>
+                      <Amount value={curve.support_band.min} /> –{' '}
+                      <Amount value={curve.support_band.max} />
+                    </>
+                  ) : (
+                    '—'
+                  )}
+                </dd>
+                <dd className="text-subtle">
+                  {curve.support_reason ??
+                    (curve.support_band
+                      ? 'Prices the model was fitted on. Triangles mark extrapolated prices.'
+                      : 'No observed price support was reported.')}
+                </dd>
+              </div>
+            </dl>
+          </div>
           {curve.points.length ? (
             <EChart
               option={buildPriceResponseOption(

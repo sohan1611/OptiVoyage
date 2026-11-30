@@ -1,4 +1,4 @@
-﻿import type { LineSeriesOption } from 'echarts/charts';
+import type { LineSeriesOption } from 'echarts/charts';
 import { describe, expect, it } from 'vitest';
 import {
   buildFanChartOption,
@@ -75,7 +75,7 @@ describe('demand option builders', () => {
     });
     expect(median.markArea?.data).toContainEqual([
       expect.objectContaining({
-        name: 'Christmas',
+        name: 'Christmas · Simulated calendar',
         xAxis: Date.parse('2026-12-25'),
       }),
       expect.objectContaining({ xAxis: Date.parse('2026-12-26') }),

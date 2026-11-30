@@ -1,3 +1,4 @@
+import { SupplierLink } from '@/components/suppliers/supplier-link';
 import { Amount } from '@/components/ui/amount';
 import { useMemo, useRef, useState } from 'react';
 import { format, parseISO } from 'date-fns';
@@ -62,6 +63,16 @@ function columnsFor(
       ),
     },
     { accessorKey: 'destination_name', header: 'Destination' },
+    {
+      accessorKey: 'supplier_name',
+      header: 'Supplier',
+      cell: ({ row }) => (
+        <SupplierLink
+          id={row.original.supplier_id}
+          name={row.original.supplier_name}
+        />
+      ),
+    },
     {
       accessorKey: 'score',
       header: 'Score',

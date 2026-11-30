@@ -26,7 +26,10 @@ export function SystemStatus({
     : 0;
   const rows: [string, string][] = [
     ['Web build', short(webBuildSha)],
-    ['API build', build ? short(build.git_sha) : metaError ? 'Unavailable' : '…'],
+    [
+      'API build',
+      build ? short(build.git_sha) : metaError ? 'Unavailable' : '…',
+    ],
     ['API version', build?.api_version ?? '…'],
     ['Engine version', build?.engine_version ?? meta?.engine_version ?? '…'],
     ['Built at', build?.built_at ?? 'not recorded'],

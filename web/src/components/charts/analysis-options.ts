@@ -162,8 +162,9 @@ export function buildPriceResponseOption(
   curve: PricingCurve,
   colors: Colors,
 ): ChartOption {
+  const byPrice = new Map(curve.points.map((point) => [point.price, point]));
   return {
-    grid: { left: 8, right: 15, top: 65, bottom: 55, containLabel: true },
+    grid: { left: 8, right: 15, top: 65, bottom: 65, containLabel: true },
     legend: { top: 0, type: 'scroll' },
     tooltip: {
       trigger: 'axis',
@@ -174,20 +175,35 @@ export function buildPriceResponseOption(
         const price = Array.isArray(first)
           ? formatINRWithExact(Number(first[0])) + ' / unit'
           : '';
+        const point = Array.isArray(first)
+          ? byPrice.get(Number(first[0]))
+          : undefined;
         return [
           price,
-          ...points.map((point) => {
-            const value = Array.isArray(point.value)
-              ? Number(point.value[1])
-              : Number(point.value);
-            return `${point.seriesName ?? ''}: ${point.seriesName === 'Expected demand' ? formatNumber(value, 1) + ' units' : formatINRWithExact(value)}`;
-          }),
-        ].join('\n');
+          point?.in_support === false
+            ? 'Extrapolated · outside fitted price support'
+            : '',
+          point?.within_guardrails === false
+            ? 'Outside pricing guardrails'
+            : '',
+          ...points
+            .filter((point) => point.seriesName !== 'Extrapolated price')
+            .map((point) => {
+              const value = Array.isArray(point.value)
+                ? Number(point.value[1])
+                : Number(point.value);
+              return `${point.seriesName ?? ''}: ${point.seriesName === 'Expected demand' ? formatNumber(value, 1) + ' units' : formatINRWithExact(value)}`;
+            }),
+        ]
+          .filter(Boolean)
+          .join('\n');
       },
     },
     xAxis: {
       type: 'value',
       min: Math.min(
+        curve.price_floor,
+        curve.support_band?.min ?? curve.price_floor,
         curve.unit_cost,
         curve.market_rate,
         curve.current_price,
@@ -195,6 +211,8 @@ export function buildPriceResponseOption(
         ...curve.points.map((point) => point.price),
       ),
       max: Math.max(
+        curve.price_cap,
+        curve.support_band?.max ?? curve.price_cap,
         curve.unit_cost,
         curve.market_rate,
         curve.current_price,
@@ -225,10 +243,50 @@ export function buildPriceResponseOption(
         name: 'Expected profit',
         smooth: false,
         itemStyle: { color: colors.coral },
-        data: curve.points.map((point) => [point.price, point.expected_profit]),
+        data: curve.points.map((point) => ({
+          value: [point.price, point.expected_profit],
+          tableNote: [
+            point.in_support === false ? 'Extrapolated' : '',
+            !point.within_guardrails ? 'Outside guardrails' : '',
+          ]
+            .filter(Boolean)
+            .join(' · '),
+        })),
+        markArea: curve.support_band
+          ? {
+              silent: true,
+              itemStyle: { color: colors.blue, opacity: 0.14 },
+              label: {
+                fontSize: 10,
+                position: 'insideBottom',
+                color: colors.muted,
+              },
+              data: [
+                [
+                  {
+                    name: 'Fitted price support',
+                    xAxis: curve.support_band.min,
+                  },
+                  { xAxis: curve.support_band.max },
+                ],
+              ],
+            }
+          : undefined,
         markLine: {
           symbol: 'none',
           data: [
+            {
+              name: 'Price floor',
+              xAxis: curve.price_floor,
+              label: { formatter: 'Floor', position: 'insideStartBottom' },
+              lineStyle: { color: colors.red, type: 'dashed' },
+            },
+            {
+              name: 'Price cap',
+              xAxis: curve.price_cap,
+              label: { formatter: 'Cap', position: 'insideEndBottom' },
+              lineStyle: { color: colors.red, type: 'dashed' },
+            },
             {
               name: 'Current price',
               xAxis: curve.current_price,
@@ -238,7 +296,7 @@ export function buildPriceResponseOption(
             {
               name: 'Optimal price',
               xAxis: curve.optimal_price,
-              label: { formatter: 'Optimal', position: 'insideEndTop' },
+              label: { formatter: 'Recommended', position: 'insideEndTop' },
               lineStyle: { color: colors.coral, width: 3 },
             },
             {
@@ -264,6 +322,16 @@ export function buildPriceResponseOption(
         itemStyle: { color: colors.blue },
         data: curve.points.map((point) => [point.price, point.expected_demand]),
       },
+      {
+        type: 'scatter',
+        name: 'Extrapolated price',
+        symbol: 'triangle',
+        symbolSize: 8,
+        itemStyle: { color: colors.red },
+        data: curve.points
+          .filter((point) => point.in_support === false)
+          .map((point) => [point.price, point.expected_profit]),
+      },
     ],
   };
 }
@@ -287,6 +355,8 @@ export function buildTimingOption(
   colors: Colors,
 ): ChartOption {
   const recommended = recommendedTimingWeek(timing);
+  const expired =
+    timing.weeks_until_expiry != null && timing.weeks_until_expiry < 0;
   return {
     grid: { left: 8, right: 12, top: 60, bottom: 45, containLabel: true },
     legend: { top: 0, type: 'scroll' },
@@ -345,24 +415,28 @@ export function buildTimingOption(
           point.weeks_from_now,
           point.expected_unit_cost,
         ]),
-        markArea: {
-          itemStyle: { color: colors.coral, opacity: 0.12 },
-          data: [
-            [
-              {
-                name: 'Recommended week',
-                xAxis: Math.max(0, recommended - 0.25),
-              },
-              { xAxis: recommended + 0.25 },
-            ],
-          ],
-        },
-        markLine: {
-          symbol: 'none',
-          label: { show: false },
-          data: [{ xAxis: recommended }],
-          lineStyle: { color: colors.coral },
-        },
+        markArea: expired
+          ? undefined
+          : {
+              itemStyle: { color: colors.coral, opacity: 0.12 },
+              data: [
+                [
+                  {
+                    name: 'Recommended week',
+                    xAxis: Math.max(0, recommended - 0.25),
+                  },
+                  { xAxis: recommended + 0.25 },
+                ],
+              ],
+            },
+        markLine: expired
+          ? undefined
+          : {
+              symbol: 'none',
+              label: { show: false },
+              data: [{ xAxis: recommended }],
+              lineStyle: { color: colors.coral },
+            },
       },
       {
         type: 'line',

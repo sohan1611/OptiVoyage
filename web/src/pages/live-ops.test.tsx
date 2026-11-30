@@ -30,6 +30,7 @@ import {
 import { problem } from '@/mocks/handlers';
 import { server } from '@/mocks/node';
 import { formatINR, formatNumber, formatPct } from '@/lib/format';
+import * as csv from '@/lib/csv';
 import LiveOps from './live-ops';
 
 vi.mock('@/components/charts/EChart', () => ({
@@ -93,6 +94,112 @@ async function seek(week: number) {
   });
 }
 describe('Live Operations', () => {
+  it('reconciles Ledger totals with the session KPIs and refreshes filtered rows and CSV after a clock advance and action', async () => {
+    const view = openLive();
+    await start();
+    const readLedger = vi.spyOn(api, 'simLedger');
+    const download = vi
+      .spyOn(csv, 'downloadCsv')
+      .mockImplementation(() => undefined);
+    await userEvent.click(screen.getByRole('tab', { name: 'Ledger' }));
+    const table = () =>
+      screen.getByRole('table', { name: 'Inventory movements' });
+    const totalsCells = () =>
+      within(
+        within(table()).getByRole('row', { name: /Session totals/ }),
+      ).getAllByRole('cell');
+    await screen.findByRole('table', { name: 'Inventory movements' });
+    const id = view.router.state.location.search.session!;
+    const initialSold = totalsCells()[2]!.textContent;
+    await seek(6);
+    await waitFor(() =>
+      expect(totalsCells()[2]).not.toHaveTextContent(initialSold),
+    );
+    const advanced = await api.simLedger(id);
+    expect(advanced.version).toBe(5);
+    expect(
+      within(table()).getAllByText(
+        'Earlier cancellation events were not tagged with a travel week.',
+      ).length,
+    ).toBeGreaterThan(0);
+    expect(totalsCells()[2]).toHaveTextContent(
+      formatNumber(advanced.totals.sold_units),
+    );
+    expect(
+      screen.getByRole('region', { name: 'Units sold' }),
+    ).toHaveTextContent(formatNumber(advanced.totals.sold_units));
+    expect(totalsCells()[9]).toHaveTextContent(
+      formatNumber(advanced.totals.projected_unsold_units),
+    );
+    expect(
+      screen.getByRole('region', { name: 'Projected unsold' }),
+    ).toHaveTextContent(formatNumber(advanced.totals.projected_unsold_units));
+    expect(totalsCells()[12]).toHaveTextContent(
+      formatINR(advanced.totals.profit_inr),
+    );
+    const profit = screen.getByRole('region', { name: 'Realized profit' });
+    expect(profit).toHaveTextContent(formatINR(advanced.totals.profit_inr));
+    expect(totalsCells()[13]).toHaveTextContent(
+      formatINR(advanced.totals.static_plan_profit),
+    );
+    expect(profit).toHaveTextContent(
+      formatINR(advanced.totals.static_plan_profit),
+    );
+    expect(totalsCells()[14]).toHaveTextContent(
+      formatPct(advanced.totals.sell_through_to_date),
+    );
+    expect(
+      screen.getByRole('region', { name: 'Sell-through to date' }),
+    ).toHaveTextContent(formatPct(advanced.totals.sell_through_to_date));
+
+    const line = advanced.rows[0]!;
+    const allRows = within(table()).getAllByRole('row').length;
+    await userEvent.selectOptions(
+      screen.getByRole('combobox', { name: 'Supplier' }),
+      line.supplier_id,
+    );
+    await userEvent.selectOptions(
+      screen.getByRole('combobox', { name: 'Inventory kind' }),
+      line.kind,
+    );
+    expect(within(table()).getAllByRole('row').length).toBeLessThan(allRows);
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Download ledger CSV' }),
+    );
+    const [filename, content] = download.mock.lastCall!;
+    const filteredRows = advanced.rows.filter(
+      (row) => row.supplier_id === line.supplier_id && row.kind === line.kind,
+    );
+    expect(filename).toBe('optivoyage-ledger-' + id + '.csv');
+    expect(content).toContain('"Cancellation reason"');
+    expect(content).toContain('"Session totals"');
+    expect(content).toContain(',' + advanced.totals.profit_inr + ',');
+    expect(content).toContain(
+      '"' + line.product_id + '","' + line.travel_week + '"',
+    );
+    expect(content.split('\r\n')).toHaveLength(filteredRows.length + 6);
+
+    const requests = readLedger.mock.calls.length;
+    await userEvent.click(screen.getByRole('tab', { name: 'Operations' }));
+    await userEvent.click(
+      await screen.findByRole('button', { name: /^Preview release for/ }),
+    );
+    await userEvent.click(
+      await screen.findByRole('button', { name: /^Apply release for/ }),
+    );
+    await screen.findByText('Action applied to inventory.');
+    await userEvent.click(screen.getByRole('tab', { name: 'Ledger' }));
+    await screen.findByRole('table', { name: 'Inventory movements' });
+    expect(readLedger.mock.calls.length).toBeGreaterThan(requests);
+    const updated = await api.simLedger(id);
+    expect(updated.version).toBe(advanced.version + 1);
+    expect(updated.totals.released_units).toBeGreaterThan(
+      advanced.totals.released_units,
+    );
+    expect(totalsCells()[4]).toHaveTextContent(
+      formatNumber(updated.totals.released_units),
+    );
+  });
   it('restores the exact session and its original plan from the URL after a reload', async () => {
     const plan = mockPlan({ budget: 25_000_000 });
     plans.set(plan.plan_id, plan);

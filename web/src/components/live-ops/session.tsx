@@ -18,6 +18,8 @@ import { ErrorCard } from '@/components/ui/error-card';
 import { QueryState } from '@/components/ui/query-state';
 import { Amount } from '@/components/ui/amount';
 import { formatNumber } from '@/lib/format';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { InventoryLedgerPanel } from './ledger';
 import { LiveKpis } from './kpis';
 import type { ActionChoice } from './alert-actions';
 import { AlertInbox } from './alert-inbox';
@@ -253,129 +255,141 @@ export function LiveSession({
               {action.data.message}
             </p>
           )}
-          <Card className="min-w-0 p-5">
-            <h2 className="mb-4 font-display text-xl font-bold">
-              Booking pickup
-            </h2>
-            <label className="grid gap-2 text-sm font-medium">
-              Inventory item
-              <select
-                className="h-10 min-w-0 rounded-md border bg-card px-3 focus-visible:outline-2 focus-visible:outline-ring"
-                value={line?.line_id ?? ''}
-                onChange={(event) => setSelected(event.target.value)}
-              >
-                {plan.lines.map((item) => (
-                  <option key={item.line_id} value={item.line_id}>
-                    {item.product_name} · {item.travel_week}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <p className="mt-3 text-xs text-subtle">
-              Cumulative bookings compared with the original P25/P50/P75 pickup
-              forecast and updated forecast at each observed week.
-            </p>
-            {pickup.data ? (
-              pickup.data.weeks.length ? (
-                <EChart
-                  height={350}
-                  ariaLabel="Booking pickup and forecast bands"
-                  summary="Bookings on hand and updated forecast in units against expected P25 to P75 bands. The vertical marker is the current simulation week."
-                  option={buildPickupOption(
-                    pickup.data,
-                    line!.travel_week,
-                    current.current_week,
-                    demandColors(resolvedTheme),
-                  )}
-                />
-              ) : (
-                <EmptyState
-                  title="No pickup observations"
-                  description="Advance the clock or choose another inventory item."
-                />
-              )
-            ) : (
-              <QueryState
-                label="pickup"
-                error={pickup.error}
-                retry={() => void pickup.refetch()}
-              />
-            )}
-          </Card>
-          <div className="grid min-w-0 gap-5 xl:grid-cols-2">
-            <AlertInbox
-              key={current.session_id}
-              sessionId={current.session_id}
-              week={current.current_week}
-              alerts={alerts.data}
-              error={alerts.error}
-              retry={() => void alerts.refetch()}
-              busy={busy}
-              preview={currentPreview}
-              onPreview={requestPreview}
-              onCancelPreview={preview.reset}
-              respond={respond}
-              onPickup={(alert) => {
-                const item = plan.lines.find(
-                  (candidate) =>
-                    candidate.product_id === alert.product_id &&
-                    candidate.travel_week === alert.travel_week,
-                );
-                if (item) setSelected(item.line_id);
-              }}
-            />
-            <Card className="min-w-0 p-5">
-              <h2 className="mb-4 font-display text-xl font-bold">
-                Event timeline
-              </h2>
-              {timeline.data ? (
-                timeline.data.length ? (
-                  <ol
-                    aria-label="Simulation events"
-                    className="max-h-[640px] space-y-3 overflow-y-auto"
+          <Tabs defaultValue="operations" className="min-w-0">
+            <TabsList aria-label="Live Ops views">
+              <TabsTrigger value="operations">Operations</TabsTrigger>
+              <TabsTrigger value="ledger">Ledger</TabsTrigger>
+            </TabsList>
+            <TabsContent value="ledger">
+              <InventoryLedgerPanel session={current} plan={plan} />
+            </TabsContent>
+            <TabsContent value="operations" className="space-y-5">
+              <Card className="min-w-0 p-5">
+                <h2 className="mb-4 font-display text-xl font-bold">
+                  Booking pickup
+                </h2>
+                <label className="grid gap-2 text-sm font-medium">
+                  Inventory item
+                  <select
+                    className="h-10 min-w-0 rounded-md border bg-card px-3 focus-visible:outline-2 focus-visible:outline-ring"
+                    value={line?.line_id ?? ''}
+                    onChange={(event) => setSelected(event.target.value)}
                   >
-                    {[...timeline.data].reverse().map((event, index) => (
-                      <li
-                        key={`${event.week}-${index}`}
-                        className="border-l-2 pl-4"
-                      >
-                        <p className="text-xs text-subtle">
-                          {event.week} · {event.kind}
-                        </p>
-                        <p className="mt-1 text-sm">{event.message}</p>
-                        {(event.units !== null || event.amount !== null) && (
-                          <p className="mt-1 font-mono text-xs text-subtle">
-                            {event.units !== null
-                              ? `${formatNumber(event.units)} units`
-                              : ''}
-                            {event.amount !== null ? (
-                              <>
-                                {' '}
-                                <Amount value={event.amount} />
-                              </>
-                            ) : (
-                              ''
-                            )}
-                          </p>
-                        )}
-                      </li>
+                    {plan.lines.map((item) => (
+                      <option key={item.line_id} value={item.line_id}>
+                        {item.product_name} · {item.travel_week}
+                      </option>
                     ))}
-                  </ol>
+                  </select>
+                </label>
+                <p className="mt-3 text-xs text-subtle">
+                  Cumulative bookings compared with the original P25/P50/P75
+                  pickup forecast and updated forecast at each observed week.
+                </p>
+                {pickup.data ? (
+                  pickup.data.weeks.length ? (
+                    <EChart
+                      height={350}
+                      ariaLabel="Booking pickup and forecast bands"
+                      summary="Bookings on hand and updated forecast in units against expected P25 to P75 bands. The vertical marker is the current simulation week."
+                      option={buildPickupOption(
+                        pickup.data,
+                        line!.travel_week,
+                        current.current_week,
+                        demandColors(resolvedTheme),
+                      )}
+                    />
+                  ) : (
+                    <EmptyState
+                      title="No pickup observations"
+                      description="Advance the clock or choose another inventory item."
+                    />
+                  )
                 ) : (
-                  <EmptyState
-                    title="No events yet"
-                    description="Bookings, alerts and your actions will appear here as the simulation advances."
+                  <QueryState
+                    label="pickup"
+                    error={pickup.error}
+                    retry={() => void pickup.refetch()}
                   />
-                )
-              ) : (
-                <QueryState
-                  label="timeline"
-                  error={timeline.error}
-                  retry={() => void timeline.refetch()}
+                )}
+              </Card>
+              <div className="grid min-w-0 gap-5 xl:grid-cols-2">
+                <AlertInbox
+                  key={current.session_id}
+                  sessionId={current.session_id}
+                  week={current.current_week}
+                  alerts={alerts.data}
+                  error={alerts.error}
+                  retry={() => void alerts.refetch()}
+                  busy={busy}
+                  preview={currentPreview}
+                  onPreview={requestPreview}
+                  onCancelPreview={preview.reset}
+                  respond={respond}
+                  onPickup={(alert) => {
+                    const item = plan.lines.find(
+                      (candidate) =>
+                        candidate.product_id === alert.product_id &&
+                        candidate.travel_week === alert.travel_week,
+                    );
+                    if (item) setSelected(item.line_id);
+                  }}
                 />
-              )}
-            </Card>
-          </div>
+                <Card className="min-w-0 p-5">
+                  <h2 className="mb-4 font-display text-xl font-bold">
+                    Event timeline
+                  </h2>
+                  {timeline.data ? (
+                    timeline.data.length ? (
+                      <ol
+                        aria-label="Simulation events"
+                        className="max-h-[640px] space-y-3 overflow-y-auto"
+                      >
+                        {[...timeline.data].reverse().map((event, index) => (
+                          <li
+                            key={`${event.week}-${index}`}
+                            className="border-l-2 pl-4"
+                          >
+                            <p className="text-xs text-subtle">
+                              {event.week} · {event.kind}
+                            </p>
+                            <p className="mt-1 text-sm">{event.message}</p>
+                            {(event.units !== null ||
+                              event.amount !== null) && (
+                              <p className="mt-1 font-mono text-xs text-subtle">
+                                {event.units !== null
+                                  ? `${formatNumber(event.units)} units`
+                                  : ''}
+                                {event.amount !== null ? (
+                                  <>
+                                    {' '}
+                                    <Amount value={event.amount} />
+                                  </>
+                                ) : (
+                                  ''
+                                )}
+                              </p>
+                            )}
+                          </li>
+                        ))}
+                      </ol>
+                    ) : (
+                      <EmptyState
+                        title="No events yet"
+                        description="Bookings, alerts and your actions will appear here as the simulation advances."
+                      />
+                    )
+                  ) : (
+                    <QueryState
+                      label="timeline"
+                      error={timeline.error}
+                      retry={() => void timeline.refetch()}
+                    />
+                  )}
+                </Card>
+              </div>
+            </TabsContent>
+          </Tabs>
         </>
       )}
     </div>

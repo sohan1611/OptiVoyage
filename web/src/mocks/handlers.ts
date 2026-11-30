@@ -1,3 +1,4 @@
+import { mockSupplier, mockSuppliers } from './supplier-fixtures';
 import { assistantHandler } from './assistant-handler';
 import { createOperationsHandlers } from './operations-handlers';
 import { resetOperationsMocks } from './operations-fixtures';
@@ -217,6 +218,54 @@ export function createHandlers(browserLatency = false) {
         );
       }),
     ),
+    http.get('*/api/v1/suppliers', async ({ request }) => {
+      await pause();
+      const query = new URL(request.url).searchParams;
+      const kind = query.get('kind');
+      if (kind != null && kind !== 'hotel_room' && kind !== 'flight_block')
+        return problem(
+          422,
+          'Invalid inventory kind',
+          'Choose a supported inventory kind.',
+          request.url,
+        );
+      const planId = query.get('plan_id');
+      const plan = planId ? plans.get(planId) : undefined;
+      if (planId && !plan)
+        return problem(
+          404,
+          'Plan not found',
+          'Choose a plan from the current session.',
+          request.url,
+        );
+      return HttpResponse.json(
+        mockSuppliers(
+          { destination_id: query.get('destination_id'), kind },
+          plan,
+        ),
+      );
+    }),
+    http.get('*/api/v1/suppliers/:supplier_id', async ({ request, params }) => {
+      await pause();
+      const planId = new URL(request.url).searchParams.get('plan_id');
+      const plan = planId ? plans.get(planId) : undefined;
+      if (planId && !plan)
+        return problem(
+          404,
+          'Plan not found',
+          'Choose a plan from the current session.',
+          request.url,
+        );
+      const supplier = mockSupplier(String(params.supplier_id), plan);
+      return supplier
+        ? HttpResponse.json(supplier)
+        : problem(
+            404,
+            'Supplier not found',
+            'Choose a supplier from the catalog.',
+            request.url,
+          );
+    }),
     http.get('*/api/v1/forecasts/heatmap', async () => {
       await pause();
       return HttpResponse.json(heatmap);

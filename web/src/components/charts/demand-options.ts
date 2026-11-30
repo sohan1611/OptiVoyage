@@ -102,7 +102,10 @@ export function buildFanChartOption(
           position: 'insideTopLeft',
         },
         data: item.events.map((event) => [
-          { name: event.name, xAxis: timestamp(event.start_date) },
+          {
+            name: event.name + ' · ' + event.source,
+            xAxis: timestamp(event.start_date),
+          },
           { xAxis: timestamp(event.end_date) + 86400000 },
         ]),
       },

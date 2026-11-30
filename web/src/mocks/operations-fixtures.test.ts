@@ -107,7 +107,7 @@ describe('operations mock contract', () => {
     expect(await api.backtest(job.result_id!)).toEqual(mockBacktest(request));
     expect(await api.latestBacktest()).toEqual(mockBacktest(request));
   });
-  it('runs 18 weeks with release, top-up and resale alerts and persistent action profit above the static plan', async () => {
+  it('runs 18 weeks with release, top-up and resale alerts and reconciled movements against the static plan', async () => {
     const plan = await api.fastPlan({ budget: 50_000_000 });
     const session = await api.createSimSession({
       plan_id: plan.plan_id,
@@ -145,9 +145,18 @@ describe('operations mock contract', () => {
         };
         const result = await api.applySimAction(session.session_id, action);
         expect(result.applied).toBe(true);
-        expect(result.kpis.realized_profit).toBeGreaterThan(
-          result.kpis.static_plan_profit,
-        );
+        const ledger = await api.simLedger(session.session_id);
+        expect(ledger.totals.profit_inr).toBe(result.kpis.realized_profit);
+        if (step === 8) {
+          expect(ledger.totals.topped_up_units).toBeGreaterThan(0);
+          expect(result.kpis.realized_profit).toBeLessThan(
+            current.kpis.realized_profit,
+          );
+        } else {
+          expect(result.kpis.realized_profit).toBeGreaterThanOrEqual(
+            current.kpis.realized_profit,
+          );
+        }
         await expect(
           api.applySimAction(session.session_id, action),
         ).rejects.toMatchObject({ status: 409 });
@@ -172,13 +181,29 @@ describe('operations mock contract', () => {
         .filter((event) => event.kind === 'booking')
         .reduce((sum, event) => sum + (event.units ?? 0), 0),
     ).toBe(itemsSold);
+    const ledger = await api.simLedger(session.session_id);
     expect(final.kpis.sell_through_to_date).toBe(
       itemsSold /
-        plan.lines.reduce((sum, line) => sum + Math.floor(line.quantity), 0),
+        (ledger.totals.purchased_units + ledger.totals.topped_up_units),
     );
-    expect(final.kpis.realized_profit - final.kpis.static_plan_profit).toBe(
-      state.alerts.reduce((sum, alert) => sum + alert.expected_impact, 0),
+    expect(ledger.totals.profit_inr).toBeCloseTo(
+      ledger.totals.revenue_inr - ledger.totals.cost_inr,
     );
+    expect(ledger.totals.profit_inr).toBe(final.kpis.realized_profit);
+    expect(ledger.totals.static_plan_profit).toBe(
+      final.kpis.static_plan_profit,
+    );
+    for (const row of ledger.rows) {
+      expect(row.purchased_units + row.topped_up_units).toBe(
+        row.sold_units +
+          row.released_units +
+          row.resold_units +
+          row.remaining_unsold_units +
+          row.salvaged_units +
+          row.expired_units,
+      );
+      expect(row.remaining_unsold_units).toBeGreaterThanOrEqual(0);
+    }
     expect(
       (await api.simTimeline(session.session_id)).filter(
         (event) => event.kind === 'action',

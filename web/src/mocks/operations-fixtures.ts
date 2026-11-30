@@ -10,6 +10,7 @@ import type {
   PlanResponse,
   PlanLine,
   PickupSeries,
+  InventoryLedger,
 } from '@/api/types';
 import { meta } from './fixtures';
 
@@ -128,8 +129,16 @@ type Simulation = {
   seed: number;
   alerts: SimAlert[];
   events: SimEvent[];
-  impact: number;
-  recovered: number;
+  movements: Map<
+    string,
+    {
+      toppedUp: number;
+      released: number;
+      resold: number;
+      addedCost: number;
+      proceeds: number;
+    }
+  >;
   /** Responses keyed by Idempotency-Key so a retried write is not applied twice. */
   receipts: Map<string, unknown>;
 };
@@ -165,39 +174,124 @@ function pickupPoint(
     reforecast_demand: expected * ratio * 1.08,
   };
 }
+const emptyMovements = () => ({
+  toppedUp: 0,
+  released: 0,
+  resold: 0,
+  addedCost: 0,
+  proceeds: 0,
+});
+
+/** Reconciles the simulated allotments and the session KPIs from the same ledger rows. */
+export function mockLedger(state: Simulation): InventoryLedger {
+  const current = state.session;
+  const legacyProduct =
+    state.step > 0
+      ? state.plan.lines.find((line) =>
+          state.plan.lines.some(
+            (other) =>
+              other.product_id === line.product_id &&
+              other.travel_week !== line.travel_week,
+          ),
+        )?.product_id
+      : undefined;
+  let staticProfit = 0;
+  const rows = state.plan.lines.map((line) => {
+    const moved = state.movements.get(line.line_id) ?? emptyMovements();
+    const purchased = Math.floor(line.quantity);
+    const sold = pickupPoint(
+      line,
+      current.start_week,
+      state.step,
+    ).bookings_on_hand;
+    const settled = current.current_week >= line.travel_week;
+    const unsold =
+      purchased + moved.toppedUp - sold - moved.released - moved.resold;
+    const salvaged = settled && line.salvage_value > 0 ? unsold : 0;
+    const expired = settled ? unsold - salvaged : 0;
+    const terminalSales = pickupPoint(
+      line,
+      current.start_week,
+      17,
+    ).bookings_on_hand;
+    const cost = purchased * line.unit_cost + moved.addedCost;
+    const revenue =
+      sold * line.selling_price +
+      salvaged * line.salvage_value +
+      moved.proceeds;
+    staticProfit +=
+      sold * line.selling_price +
+      (settled ? (purchased - sold) * line.salvage_value : 0) -
+      purchased * line.unit_cost;
+    const cancellationUnknown = line.product_id === legacyProduct;
+    return {
+      product_id: line.product_id,
+      travel_week: line.travel_week,
+      supplier_id: line.supplier_id,
+      kind: line.kind,
+      purchased_units: purchased,
+      topped_up_units: moved.toppedUp,
+      sold_units: sold,
+      cancelled_units: cancellationUnknown ? null : 0,
+      cancellation_reason: cancellationUnknown
+        ? 'Earlier cancellation events were not tagged with a travel week.'
+        : null,
+      released_units: moved.released,
+      resold_units: moved.resold,
+      remaining_unsold_units: settled ? 0 : unsold,
+      expired_units: expired,
+      salvaged_units: salvaged,
+      projected_unsold_units: settled
+        ? 0
+        : purchased +
+          moved.toppedUp -
+          terminalSales -
+          moved.released -
+          moved.resold,
+      cost_inr: cost,
+      revenue_inr: revenue,
+      profit_inr: revenue - cost,
+    };
+  });
+  const sum = (key: keyof (typeof rows)[number]) =>
+    rows.reduce((total, row) => total + Number(row[key] ?? 0), 0);
+  const committed = sum('purchased_units') + sum('topped_up_units');
+  return {
+    session_id: current.session_id,
+    plan_id: current.plan_id,
+    current_week: current.current_week,
+    revealed_week: current.current_week,
+    version: current.version,
+    rows,
+    totals: {
+      purchased_units: sum('purchased_units'),
+      topped_up_units: sum('topped_up_units'),
+      sold_units: sum('sold_units'),
+      cancelled_units: legacyProduct ? 2 : 0,
+      released_units: sum('released_units'),
+      resold_units: sum('resold_units'),
+      remaining_unsold_units: sum('remaining_unsold_units'),
+      expired_units: sum('expired_units'),
+      salvaged_units: sum('salvaged_units'),
+      projected_unsold_units: sum('projected_unsold_units'),
+      cost_inr: sum('cost_inr'),
+      revenue_inr: sum('revenue_inr'),
+      profit_inr: sum('profit_inr'),
+      static_plan_profit: staticProfit,
+      sell_through_to_date: committed ? sum('sold_units') / committed : 0,
+    },
+  };
+}
+
 function updateKpis(state: Simulation) {
-  const quantity = state.plan.lines.reduce(
-    (sum, line) => sum + Math.floor(line.quantity),
-    0,
-  );
-  const observations = state.plan.lines.map((line) => ({
-    line,
-    point: pickupPoint(line, state.session.start_week, state.step),
-  }));
-  const sold = observations.reduce(
-    (sum, item) => sum + item.point.bookings_on_hand,
-    0,
-  );
-  const revenue = observations.reduce(
-    (sum, item) => sum + item.point.bookings_on_hand * item.line.selling_price,
-    0,
-  );
-  const cost = observations.reduce(
-    (sum, item) => sum + item.point.bookings_on_hand * item.line.unit_cost,
-    0,
-  );
-  const finalSold = state.plan.lines.reduce(
-    (sum, line) =>
-      sum + pickupPoint(line, state.session.start_week, 17).bookings_on_hand,
-    0,
-  );
+  const { totals } = mockLedger(state);
   state.session.kpis = {
-    realized_profit: revenue - cost + state.impact,
-    static_plan_profit: revenue - cost,
-    realized_revenue: revenue + state.impact,
-    units_sold: sold,
-    sell_through_to_date: quantity ? sold / quantity : 0,
-    units_unsold_projected: Math.max(0, quantity - finalSold - state.recovered),
+    realized_profit: totals.profit_inr,
+    static_plan_profit: totals.static_plan_profit,
+    realized_revenue: totals.revenue_inr,
+    units_sold: totals.sold_units,
+    sell_through_to_date: totals.sell_through_to_date,
+    units_unsold_projected: totals.projected_unsold_units,
   };
 }
 export function createSimulation(
@@ -237,8 +331,7 @@ export function createSimulation(
     seed,
     alerts: [],
     events: [],
-    impact: 0,
-    recovered: 0,
+    movements: new Map(),
     receipts: new Map(),
   };
   updateKpis(state);
@@ -363,15 +456,43 @@ function actionDeltas(
       inventory: 0,
       projected_profit: 0,
     };
-  const units = Math.ceil(
-    state.plan.lines.reduce((sum, line) => sum + line.quantity, 0) * 0.02,
+  const line = state.plan.lines.find(
+    (item) =>
+      item.product_id === alert.product_id &&
+      item.travel_week === alert.travel_week,
+  )!;
+  const previous = state.movements.get(line.line_id) ?? emptyMovements();
+  const terminal = pickupPoint(
+    line,
+    state.session.start_week,
+    17,
+  ).bookings_on_hand;
+  const available = Math.max(
+    0,
+    Math.floor(line.quantity) +
+      previous.toppedUp -
+      terminal -
+      previous.released -
+      previous.resold,
   );
-  const unitCost =
-    state.plan.metrics.spend / Math.max(1, state.plan.metrics.units_bought);
-  const spend = action === 'top_up' ? Math.round(units * unitCost) : 0;
-  const inventory = action === 'top_up' ? units : -units;
+  const requested = Math.ceil(line.quantity * 0.1);
+  const tradeable =
+    line.travel_week >= state.session.current_week
+      ? Math.min(requested, available)
+      : 0;
+  const units = action === 'top_up' ? requested : tradeable;
+  const unitCost = line.unit_cost;
+  const spend = action === 'top_up' ? units * unitCost : 0;
+  const proceeds =
+    action === 'release'
+      ? units * unitCost * 0.85
+      : action === 'resell'
+        ? units * unitCost * 0.95
+        : 0;
+  const inventory =
+    action === 'top_up' ? units : action === 'reprice' ? 0 : -units;
   return {
-    cash: alert.expected_impact - spend,
+    cash: proceeds - spend,
     spend,
     exposure: Math.round(inventory * unitCost),
     inventory,
@@ -412,17 +533,25 @@ export function applyAction(
     state.session.version++;
     alert.status = applied ? 'accepted' : 'dismissed';
     if (applied) {
-      state.impact += alert.expected_impact;
-      state.recovered += Math.ceil(
-        state.plan.lines.reduce((sum, line) => sum + line.quantity, 0) * 0.02,
-      );
+      const line = state.plan.lines.find(
+        (item) =>
+          item.product_id === alert.product_id &&
+          item.travel_week === alert.travel_week,
+      )!;
+      const moved = state.movements.get(line.line_id) ?? emptyMovements();
+      if (body.action === 'top_up') moved.toppedUp += deltas.inventory;
+      if (body.action === 'release') moved.released -= deltas.inventory;
+      if (body.action === 'resell') moved.resold -= deltas.inventory;
+      moved.addedCost += deltas.spend;
+      moved.proceeds += deltas.cash + deltas.spend;
+      state.movements.set(line.line_id, moved);
     }
     state.events.push({
       week: state.session.current_week,
       kind: 'action',
       product_id: alert.product_id,
-      units: null,
-      amount: applied ? alert.expected_impact : 0,
+      units: applied ? Math.abs(deltas.inventory) : null,
+      amount: applied ? deltas.cash : 0,
       message: applied
         ? `${body.action.replace('_', ' ')} accepted.`
         : 'Recommendation dismissed; hold inventory.',

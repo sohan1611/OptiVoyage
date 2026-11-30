@@ -1,4 +1,4 @@
-﻿import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { api, ApiError } from '@/api/client';
 import { mockPlan, products } from './fixtures';
 import { plans } from './optimizer-fixtures';
@@ -90,7 +90,13 @@ describe('risk and pricing fixtures', () => {
     expect(
       curve.points.find((point) => point.price === curve.optimal_price)
         ?.expected_profit,
-    ).toBe(Math.max(...curve.points.map((point) => point.expected_profit)));
+    ).toBe(
+      Math.max(
+        ...curve.points
+          .filter((point) => point.within_guardrails)
+          .map((point) => point.expected_profit),
+      ),
+    );
     expect(curve.points[0]!.expected_demand).toBeGreaterThan(
       curve.points.at(-1)!.expected_demand,
     );

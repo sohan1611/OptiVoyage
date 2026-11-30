@@ -1,3 +1,4 @@
+import { SupplierLink } from '@/components/suppliers/supplier-link';
 import { useAssistantInventory } from '@/components/assistant/inventory-context';
 import { Amount } from '@/components/ui/amount';
 import { useRef, type ReactNode } from 'react';
@@ -39,7 +40,10 @@ export function LineDetails({
         ['Destination', line.destination_name],
         ['Product', line.product_name],
         ['Kind', line.kind === 'hotel_room' ? 'Hotel room' : 'Flight block'],
-        ['Supplier', line.supplier_name],
+        [
+          'Supplier',
+          <SupplierLink id={line.supplier_id} name={line.supplier_name} />,
+        ],
         ['Travel week', format(parseISO(line.travel_week), 'dd MMM yyyy')],
         ['Buy by', format(parseISO(line.buy_by), 'dd MMM yyyy')],
         ['Quantity', formatNumber(line.quantity)],

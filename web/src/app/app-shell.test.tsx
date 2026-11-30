@@ -65,9 +65,17 @@ describe('console shell', () => {
         name: `${line.product_name} · ${line.travel_week}`,
       }),
     );
-    expect(
-      await screen.findByRole('dialog', { name: line.product_name }),
-    ).toHaveTextContent(line.offer_id);
+    const details = await screen.findByRole('dialog', {
+      name: line.product_name,
+    });
+    expect(details).toHaveTextContent(line.offer_id);
+    const supplierHref = within(details)
+      .getByRole('link', { name: line.supplier_name })
+      .getAttribute('href');
+    const supplierUrl = new URL(supplierHref!, window.location.origin);
+    expect(supplierUrl.pathname).toBe('/app/suppliers');
+    expect(supplierUrl.searchParams.get('supplier')).toBe(line.supplier_id);
+    expect(supplierUrl.searchParams.get('plan')).toBe(plan.plan_id);
     expect(router.state.location.search).toMatchObject({
       plan: plan.plan_id,
       line: line.line_id,
@@ -147,7 +155,7 @@ describe('console shell', () => {
     );
     const groups = [
       ['Overview', ['Command Center']],
-      ['Discover', ['Opportunities', 'Demand Explorer']],
+      ['Discover', ['Opportunities', 'Demand Explorer', 'Suppliers']],
       [
         'Plan',
         ['Optimizer Studio', 'Compare plans', 'Pricing & Timing', 'Risk Lab'],

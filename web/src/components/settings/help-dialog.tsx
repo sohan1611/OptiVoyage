@@ -19,8 +19,9 @@ import { resetDemoData } from '@/lib/reset-demo';
 type Screen = (typeof allNavItems)[number]['slug'];
 const workflow: { screens: Screen[]; instruction: string }[] = [
   {
-    screens: ['opportunities'],
-    instruction: 'Discover inventory with strong margins and demand.',
+    screens: ['opportunities', 'suppliers'],
+    instruction:
+      'Discover inventory with strong margins and demand, then compare suppliers.',
   },
   {
     screens: ['demand', 'model-lab'],

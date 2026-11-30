@@ -10,7 +10,7 @@ from typing import Literal
 
 import httpx
 from fastapi import Request
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from starlette.concurrency import run_in_threadpool
 
 from optivoyage_api.dependencies import get_context
@@ -51,11 +51,18 @@ for _logger_name in ("httpx", "httpcore.connection", "httpcore.http11"):
 
 
 class _FunctionCall(BaseModel):
+    # Keep provider-specific fields so they can be echoed back unchanged.
+    model_config = ConfigDict(extra="allow")
+
     name: str
     arguments: object = None
 
 
 class _ToolCall(BaseModel):
+    # Some endpoints attach signatures to tool calls and reject follow-up requests that
+    # omit them, so unknown fields are preserved and sent back with the conversation.
+    model_config = ConfigDict(extra="allow")
+
     id: str
     function: _FunctionCall
     type: Literal["function"] = "function"
@@ -109,9 +116,15 @@ class Assistant:
         return value
 
     async def _complete(
-        self, messages: list[dict[str, object]], definitions: list[dict[str, object]]
+        self,
+        messages: list[dict[str, object]],
+        definitions: list[dict[str, object]],
+        prefer: Literal[1, 2] | None = None,
     ) -> tuple[Literal[1, 2], _Message]:
-        for endpoint in self._endpoints:
+        # Later rounds start on the slot that produced the pending tool calls: another
+        # endpoint may reject calls it did not generate.
+        endpoints = sorted(self._endpoints, key=lambda endpoint: endpoint.slot != prefer)
+        for endpoint in endpoints:
             self._limits.charge_endpoint(datetime.now(UTC))
             message = await self._attempt(endpoint, messages, definitions)
             if message is not None:
@@ -195,22 +208,28 @@ class Assistant:
         references: dict[tuple[str, str, str], AssistantReference] = {}
         reply = LOOKUP_LIMIT
         slot: Literal[1, 2] = self._endpoints[0].slot
+        prefer: Literal[1, 2] | None = None
         started = perf_counter()
         for _round_number in range(1, self._settings.assistant_max_tool_rounds + 1):
-            slot, message = await self._complete(messages, definitions)
+            slot, message = await self._complete(messages, definitions, prefer)
+            prefer = slot
             content = None if message.content is None else self._redact(message.content)
             if not message.tool_calls:
                 reply = content.strip() if content else LOOKUP_LIMIT
                 break
             calls = [
-                _ToolCall(
-                    id=self._redact(call.id),
-                    function=_FunctionCall(
-                        name=self._redact(call.function.name),
-                        arguments=self._redact(call.function.arguments)
-                        if isinstance(call.function.arguments, str)
-                        else "",
-                    ),
+                call.model_copy(
+                    update={
+                        "id": self._redact(call.id),
+                        "function": call.function.model_copy(
+                            update={
+                                "name": self._redact(call.function.name),
+                                "arguments": self._redact(call.function.arguments)
+                                if isinstance(call.function.arguments, str)
+                                else "",
+                            }
+                        ),
+                    }
                 )
                 for call in message.tool_calls
             ]

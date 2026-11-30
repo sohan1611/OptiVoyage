@@ -527,3 +527,43 @@ def test_tool_money_fields_carry_lakh_crore_text() -> None:
         "flag": True,
         "rows": [{"unit_cost": 4_500.0, "unit_cost_text": "₹4,500", "price_multiplier": 1.05}],
     }
+
+
+def test_tool_call_extras_are_echoed_and_rounds_stay_on_one_slot(chat_client: ChatClient) -> None:
+    attempts: list[tuple[str, dict]] = []
+    signature = {"google": {"thought_signature": "opaque-signature"}}
+
+    def endpoint(request: httpx.Request) -> httpx.Response:
+        payload = json.loads(request.content)
+        attempts.append((request.url.host, payload))
+        if len(attempts) == 1:
+            tool_call = call("search_catalog", "search", query="Goa") | {"extra_content": signature}
+            return completion(content=None, tool_calls=[tool_call])
+        return completion(content="Goa appears in the catalog.")
+
+    with chat_client(endpoint) as client:
+        result = client.post(CHAT, json=BODY)
+    assert result.status_code == 200, result.text
+    assert [host for host, _ in attempts] == ["slot-one.invalid", "slot-one.invalid"]
+    echoed = attempts[1][1]["messages"][-2]["tool_calls"][0]
+    assert echoed["extra_content"] == signature
+
+
+def test_rounds_continue_on_the_slot_that_made_the_tool_calls(chat_client: ChatClient) -> None:
+    hosts: list[str] = []
+
+    def endpoint(request: httpx.Request) -> httpx.Response:
+        hosts.append(request.url.host)
+        if request.url.host == "slot-one.invalid":
+            return httpx.Response(503)
+        if len(hosts) == 2:
+            return completion(
+                content=None, tool_calls=[call("search_catalog", "search", query="Goa")]
+            )
+        return completion(content="Goa appears in the catalog.")
+
+    with chat_client(endpoint) as client:
+        result = client.post(CHAT, json=BODY)
+    assert result.status_code == 200, result.text
+    assert result.json()["endpoint_slot"] == 2
+    assert hosts == ["slot-one.invalid", "slot-two.invalid", "slot-two.invalid"]

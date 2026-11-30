@@ -1,5 +1,7 @@
 import { Amount } from '@/components/ui/amount';
 import { useState } from 'react';
+import { Zap } from 'lucide-react';
+import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -37,7 +39,7 @@ export function BudgetControl({
     setRejected(serverIssue);
   };
   return (
-    <Card className="mb-6 min-h-[224px] p-5 sm:min-h-[180px] sm:p-6">
+    <Card className="w-full max-w-[600px] rounded-[28px] p-3 sm:p-3.5">
       <form
         onSubmit={(event) => {
           event.preventDefault();
@@ -45,55 +47,25 @@ export function BudgetControl({
           setDraft(asInput(result.value));
           onOptimize(result.value);
         }}
+        className="flex flex-col gap-3 sm:flex-row sm:items-center"
       >
-        <div className="flex flex-wrap items-start gap-3">
-          <div className="min-w-0 flex-1 sm:max-w-sm">
-            <Label htmlFor="plan-budget">Maximum buy budget</Label>
-            <Input
-              id="plan-budget"
-              className="mt-2 font-mono"
-              value={text}
-              onChange={(event) => edit(event.target.value)}
-              onBlur={() => {
-                if (result.value !== null) setDraft(asInput(result.value));
-              }}
-              aria-invalid={Boolean(error)}
-              aria-describedby={error ? 'budget-error' : 'budget-help'}
-              autoComplete="off"
-            />
-            <p id="budget-help" className="mt-2 text-xs text-subtle">
-              <Amount value={MIN_BUDGET} options={limitFormat} /> –{' '}
-              <Amount value={MAX_BUDGET} options={limitFormat} /> · Enter
-              rupees, L or Cr
-            </p>
-            {error && (
-              <p
-                id="budget-error"
-                role="alert"
-                className="mt-2 text-sm text-destructive"
-              >
-                {error}
-              </p>
-            )}
-          </div>
-          <Button
-            type="submit"
-            className="mt-6"
-            disabled={pending || Boolean(error)}
-          >
-            {pending ? 'Optimizing…' : 'Optimize'}
-          </Button>
-        </div>
-        <div className="mt-4 flex flex-wrap gap-2" aria-label="Budget presets">
+        <div
+          className="grid shrink-0 grid-cols-4 gap-2 sm:w-[244px] sm:grid-cols-3"
+          aria-label="Budget presets"
+        >
           {presets.map((value) => (
             <Button
               key={value}
               type="button"
               size="sm"
-              variant={value === budget ? 'secondary' : 'outline'}
+              variant="outline"
               aria-pressed={value === budget}
               title={formatExactINR(value)}
-              className="group/amount-button"
+              className={cn(
+                'group/amount-button h-8 rounded-full border-transparent bg-canvas-strip px-3 text-xs font-semibold',
+                value === budget &&
+                  'bg-navy text-navy-foreground hover:bg-navy',
+              )}
               onClick={() => edit(asInput(value))}
               disabled={pending}
             >
@@ -101,7 +73,46 @@ export function BudgetControl({
             </Button>
           ))}
         </div>
+        <div className="flex min-w-0 flex-1 items-center gap-2">
+          <Label htmlFor="plan-budget" className="sr-only">
+            Maximum buy budget
+          </Label>
+          <Input
+            id="plan-budget"
+            className="h-9 min-w-[150px] flex-1 rounded-full border-transparent bg-canvas-strip px-4 font-medium tabular-nums"
+            value={text}
+            onChange={(event) => edit(event.target.value)}
+            onBlur={() => {
+              if (result.value !== null) setDraft(asInput(result.value));
+            }}
+            aria-invalid={Boolean(error)}
+            aria-describedby={error ? 'budget-error' : 'budget-help'}
+            autoComplete="off"
+          />
+          <Button
+            type="submit"
+            className="h-9 rounded-full px-4"
+            disabled={pending || Boolean(error)}
+          >
+            <Zap aria-hidden="true" />
+            {pending ? 'Optimizing…' : 'Optimize'}
+          </Button>
+        </div>
       </form>
+      <p id="budget-help" className="sr-only">
+        <Amount value={MIN_BUDGET} options={limitFormat} /> –{' '}
+        <Amount value={MAX_BUDGET} options={limitFormat} />. Enter rupees, L or
+        Cr.
+      </p>
+      {error && (
+        <p
+          id="budget-error"
+          role="alert"
+          className="mt-2 px-2 text-sm text-destructive"
+        >
+          {error}
+        </p>
+      )}
     </Card>
   );
 }

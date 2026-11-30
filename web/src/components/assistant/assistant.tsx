@@ -138,7 +138,8 @@ export function Assistant({ pageTitle }: { pageTitle: string }) {
               size="sm"
               aria-keyshortcuts="Control+/ Meta+/"
             >
-              <MessageSquareText aria-hidden="true" /> Ask OptiVoyage
+              <MessageSquareText aria-hidden="true" />
+              <span className="xl:sr-only 2xl:not-sr-only">Ask OptiVoyage</span>
             </Button>
           </SheetTrigger>
         </TooltipTrigger>

@@ -14,7 +14,17 @@ import {
   savePlanningPreferences,
   builtInPreferences,
 } from '@/lib/planning-preferences';
-import { allNavItems } from '@/components/layout/navigation';
+import { allNavItems, primaryNavSlugs } from '@/components/layout/navigation';
+
+async function visit(user: ReturnType<typeof userEvent.setup>, title: string) {
+  const nav = within(
+    screen.getByRole('navigation', { name: 'Main navigation' }),
+  );
+  const direct = nav.queryByRole('link', { name: title });
+  if (direct) return user.click(direct);
+  await user.click(nav.getByRole('button', { name: 'More pages' }));
+  await user.click(await screen.findByRole('menuitem', { name: title }));
+}
 vi.mock('@/components/charts/EChart', () => ({
   EChart: ({ ariaLabel }: { ariaLabel: string }) => (
     <div role="img" aria-label={ariaLabel} />
@@ -149,9 +159,28 @@ describe('console shell', () => {
     );
   });
   it('groups pages by lifecycle and shows the current breadcrumb', async () => {
+    const user = userEvent.setup();
     await openRoute('/app/risk');
-    const nav = within(
+    const top = within(
       await screen.findByRole('navigation', { name: 'Main navigation' }),
+    );
+    expect(
+      top.getAllByRole('link').map((link) => link.getAttribute('aria-label')),
+    ).toEqual(
+      primaryNavSlugs.map(
+        (slug) => allNavItems.find((i) => i.slug === slug)?.title,
+      ),
+    );
+    expect(top.getByRole('link', { name: 'Risk Lab' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+    expect(
+      screen.getByRole('navigation', { name: 'Breadcrumb' }),
+    ).toHaveTextContent(/Plan ›\s*Risk Lab/);
+    await user.click(screen.getByRole('button', { name: 'Open navigation' }));
+    const nav = within(
+      await screen.findByRole('navigation', { name: 'All pages' }),
     );
     const groups = [
       ['Overview', ['Command Center']],
@@ -172,9 +201,6 @@ describe('console shell', () => {
           .map((link) => link.getAttribute('aria-label')),
       ).toEqual(names);
     }
-    expect(
-      screen.getByRole('navigation', { name: 'Breadcrumb' }),
-    ).toHaveTextContent(/Plan ›\s*Risk Lab/);
   });
 
   it('switches pages with Ctrl+K and retains the plan, then opens a recent plan by label', async () => {
@@ -279,13 +305,25 @@ describe('console shell', () => {
     expect(
       await screen.findByRole('heading', { level: 1, name: 'Command Center' }),
     ).toBeInTheDocument();
-    const nav = screen.getByRole('navigation', { name: 'Main navigation' });
+    const nav = within(
+      screen.getByRole('navigation', { name: 'Main navigation' }),
+    );
+    const links = new Map(
+      allNavItems
+        .filter((item) => primaryNavSlugs.includes(item.slug))
+        .map((item) => [
+          item.slug,
+          nav.getByRole('link', { name: item.title }),
+        ]),
+    );
+    await userEvent
+      .setup()
+      .click(nav.getByRole('button', { name: 'More pages' }));
+    const menu = within(await screen.findByRole('menu'));
     for (const item of allNavItems) {
-      const container =
-        item.slug === 'settings'
-          ? screen.getByRole('complementary', { name: 'Desktop sidebar' })
-          : nav;
-      const link = within(container).getByRole('link', { name: item.title });
+      const link =
+        links.get(item.slug) ??
+        menu.getByRole('menuitem', { name: item.title });
       expect(
         new URL(link.getAttribute('href')!, window.location.href).pathname,
       ).toBe('/app/' + item.slug);
@@ -299,7 +337,7 @@ describe('console shell', () => {
       await openRoute();
       await screen.findByRole('heading', { level: 1, name: 'Command Center' });
       for (const item of allNavItems) {
-        await user.click(screen.getByRole('link', { name: item.title }));
+        await visit(user, item.title);
         expect(
           await screen.findByRole('heading', { level: 1, name: item.title }),
         ).toBeInTheDocument();
@@ -312,10 +350,11 @@ describe('console shell', () => {
         expect(
           document.head.querySelector('meta[name="description"]'),
         ).toHaveAttribute('content', expect.stringMatching(/\S/));
-        expect(screen.getByRole('link', { name: item.title })).toHaveAttribute(
-          'aria-current',
-          'page',
-        );
+        expect(
+          within(
+            screen.getByRole('navigation', { name: 'Breadcrumb' }),
+          ).getByText(item.title),
+        ).toHaveAttribute('aria-current', 'page');
       }
     },
   );
@@ -343,9 +382,7 @@ describe('console shell', () => {
         screen.getByRole('textbox', { name: 'Maximum buy budget' }),
       ).toHaveValue('₹5,00,00,000.00'),
     );
-    await userEvent.click(
-      screen.getByRole('link', { name: 'Pricing & Timing' }),
-    );
+    await visit(userEvent.setup(), 'Pricing & Timing');
     expect(await screen.findByRole('combobox', { name: 'Plan' })).toHaveValue(
       next.plan_id,
     );
@@ -389,20 +426,33 @@ describe('console shell', () => {
     ).toBeInTheDocument();
     expect(router.state.location.pathname).toBe('/app/command-center');
   });
-  it('collapses the sidebar and safely persists it', async () => {
+  it('switches theme and opens help and the page switcher from the account menu', async () => {
+    const user = userEvent.setup();
     await openRoute();
     await screen.findByRole('heading', { level: 1, name: 'Command Center' });
-    await userEvent.click(
-      screen.getByRole('button', { name: 'Collapse sidebar' }),
+    const account = screen.getByRole('button', {
+      name: 'Account and appearance',
+    });
+    await user.click(account);
+    await user.click(
+      await screen.findByRole('menuitemradio', { name: 'Dark' }),
     );
-    expect(window.localStorage.getItem('optivoyage-sidebar')).toBe('collapsed');
+    expect(window.localStorage.getItem('optivoyage-theme')).toBe('dark');
+    await user.click(account);
+    await user.click(
+      await screen.findByRole('menuitem', { name: /Help & methodology/ }),
+    );
     expect(
-      screen.getByRole('link', { name: 'Optimizer Studio' }),
-    ).toBeInTheDocument();
-    await userEvent.click(
-      screen.getByRole('button', { name: 'Expand sidebar' }),
+      await screen.findByRole('dialog', { name: 'Help & methodology' }),
+    ).toBeVisible();
+    await user.keyboard('{Escape}');
+    await user.click(account);
+    await user.click(
+      await screen.findByRole('menuitem', { name: /Switch page/ }),
     );
-    expect(window.localStorage.getItem('optivoyage-sidebar')).toBe('expanded');
+    expect(
+      await screen.findByRole('dialog', { name: 'Switch page' }),
+    ).toBeVisible();
   });
   it('opens mobile navigation, closes it after choosing a route, and returns focus', async () => {
     const user = userEvent.setup();

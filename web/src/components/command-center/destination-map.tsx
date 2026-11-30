@@ -1,5 +1,5 @@
 import { EmptyState } from '@/components/ui/empty-state';
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { useDemandHeatmap } from '@/api/hooks';
 import { useTheme } from '@/app/theme-context';
 import { router } from '@/app/router';
@@ -17,7 +17,13 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { formatNumber, formatPct } from '@/lib/format';
 
-export function DestinationMap() {
+export function DestinationMap({
+  badge,
+  footer,
+}: {
+  badge?: ReactNode;
+  footer?: ReactNode;
+} = {}) {
   const query = useDemandHeatmap();
   const map = useWorldMap(Boolean(query.data?.cells.length));
   const { resolvedTheme } = useTheme();
@@ -35,24 +41,29 @@ export function DestinationMap() {
   );
   const bubbles = query.data ? destinationBubbles(query.data) : [];
   return (
-    <Card className="mb-6 min-w-0">
-      <CardHeader>
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <CardTitle>Destination demand map</CardTitle>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => setReset((value) => value + 1)}
-          >
-            Fit all
-          </Button>
+    <Card className="h-full min-w-0 rounded-[28px] border-transparent bg-canvas-strip shadow-none">
+      <CardHeader className="p-6 pb-4 sm:p-7 sm:pb-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <CardTitle className="text-xl">Destination Demand Map</CardTitle>
+            <p className="mt-1 text-sm text-subtle">
+              Horizon demand &amp; year-on-year lift across destinations
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            {badge}
+            <Button
+              variant="outline"
+              size="sm"
+              className="rounded-full"
+              onClick={() => setReset((value) => value + 1)}
+            >
+              Fit all
+            </Button>
+          </div>
         </div>
-        <p className="text-sm text-subtle">
-          Bubble size shows horizon demand; blue to coral shows year-on-year
-          lift. Select a destination to explore.
-        </p>
       </CardHeader>
-      <CardContent>
+      <CardContent className="px-6 pb-6 sm:px-7 sm:pb-7">
         {query.data && (!query.data.cells.length || !bubbles.length) ? (
           <EmptyState
             title="No destination demand"
@@ -63,7 +74,7 @@ export function DestinationMap() {
             <EChart
               key={reset}
               option={option}
-              height={360}
+              height={260}
               ariaLabel="Destination demand map"
               summary={bubbles
                 .map(
@@ -120,6 +131,7 @@ export function DestinationMap() {
             height={388}
           />
         )}
+        {footer}
       </CardContent>
     </Card>
   );

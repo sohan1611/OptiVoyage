@@ -31,19 +31,23 @@ test('Command Center fits mobile and primary navigation is reachable', async ({
   await page.goto('/app/command-center');
   await waitForPlan(page);
   await expectNoHorizontalScroll(page);
-  await page
-    .getByRole('button', { name: 'Open navigation', exact: true })
-    .click();
-  const drawer = page.getByRole('dialog', { name: 'Console navigation' });
-  const navigation = drawer.getByRole('navigation', {
-    name: 'Main navigation',
+  const trigger = page.getByRole('button', {
+    name: 'Open navigation',
+    exact: true,
   });
+  await expect(trigger).toBeInViewport();
+  await trigger.click();
+  const drawer = page.getByRole('dialog', { name: 'Console navigation' });
+  const navigation = drawer.getByRole('navigation', { name: 'All pages' });
   await expect(
     navigation.getByRole('link', { name: 'Command Center', exact: true }),
   ).toBeInViewport();
-  await navigation
-    .getByRole('link', { name: 'Demand Explorer', exact: true })
-    .click();
+  const demand = navigation.getByRole('link', {
+    name: 'Demand Explorer',
+    exact: true,
+  });
+  await expect(demand).toBeInViewport();
+  await demand.click();
   await expect(drawer).not.toBeVisible();
   await expect(
     page.getByRole('heading', {

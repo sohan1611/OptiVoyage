@@ -13,7 +13,13 @@ import { Input } from '@/components/ui/input';
 import { usePlanLibrary } from '@/lib/plan-library';
 import { allNavItems } from './navigation';
 
-export function PageSwitcher() {
+export const openSwitcherEvent = 'optivoyage:open-switcher';
+
+export function PageSwitcher({
+  triggerClassName,
+}: {
+  triggerClassName?: string;
+}) {
   const [open, setOpen] = useState(false);
   const [filter, setFilter] = useState('');
   const [cursor, setCursor] = useState(0);
@@ -66,6 +72,11 @@ export function PageSwitcher() {
     return () => window.removeEventListener('keydown', handle);
   }, [setVisibility]);
   useEffect(() => {
+    const show = () => setVisibility(true);
+    window.addEventListener(openSwitcherEvent, show);
+    return () => window.removeEventListener(openSwitcherEvent, show);
+  }, [setVisibility]);
+  useEffect(() => {
     if (open && entries.length)
       document
         .getElementById(`${listId}-${selected}`)
@@ -89,6 +100,7 @@ export function PageSwitcher() {
           ref={trigger}
           size="icon"
           variant="ghost"
+          className={triggerClassName}
           aria-label="Switch page"
           aria-keyshortcuts="Control+K Meta+K"
           title="Switch page (Ctrl+K)"

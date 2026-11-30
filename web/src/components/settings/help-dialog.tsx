@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from '@tanstack/react-router';
 import { CircleHelp } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -67,15 +67,31 @@ function ScreenLink({ slug }: { slug: Screen }) {
   );
 }
 
-export function HelpDialog({ compact = false }: { compact?: boolean }) {
+export const openHelpEvent = 'optivoyage:open-help';
+
+export function HelpDialog({
+  compact = false,
+  triggerClassName,
+}: {
+  compact?: boolean;
+  triggerClassName?: string;
+}) {
   const [status, setStatus] = useState('');
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!compact) return;
+    const show = () => setOpen(true);
+    window.addEventListener(openHelpEvent, show);
+    return () => window.removeEventListener(openHelpEvent, show);
+  }, [compact]);
   return (
-    <Dialog>
+    <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
         {compact ? (
           <Button
             variant="ghost"
             size="icon"
+            className={triggerClassName}
             aria-label="Help & methodology"
             title="Help & methodology"
           >

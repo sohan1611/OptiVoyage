@@ -21,30 +21,24 @@ export function Logo({
         aria-label={markOnly ? 'OptiVoyage' : 'OptiVoyage mark'}
         className="shrink-0"
       >
-        <circle cx="24" cy="24" r="23" className="fill-coral" />
-        <path
-          d="M10 30C16 13 32 12 37 20C40 25 30 35 18 34"
-          className="stroke-ink"
-          strokeWidth="6"
-          strokeLinecap="round"
-        />
-        <path
-          d="M10 30C16 13 32 12 37 20C40 25 30 35 18 34"
-          className="stroke-blue-tint"
-          strokeWidth="3"
-          strokeLinecap="round"
-        />
+        <circle cx="24" cy="24" r="23" className="fill-coral-deep" />
         <circle
-          cx="34"
-          cy="17"
-          r="4"
-          className="fill-blue stroke-ink"
+          cx="24"
+          cy="24"
+          r="11"
+          className="stroke-white"
+          strokeWidth="2.5"
+        />
+        <path
+          d="M28.5 19.5 26 26l-6.5 2.5L22 22z"
+          className="fill-white stroke-white"
           strokeWidth="1.5"
+          strokeLinejoin="round"
         />
       </svg>
       {!markOnly && (
-        <span className="font-display text-xl font-bold tracking-[-0.06em]">
-          OptiVoyage<span className="text-primary">.</span>
+        <span className="font-display text-xl font-bold tracking-[-0.02em]">
+          OptiVoyage
         </span>
       )}
     </span>

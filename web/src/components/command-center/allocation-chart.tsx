@@ -1,89 +1,77 @@
-import { useMemo } from 'react';
-import { useTheme } from '@/app/theme-context';
 import type { PlanResponse } from '@/api/types';
-import { EChart } from '@/components/charts/EChart';
-import type { ChartOption } from '@/components/charts/echarts';
-import { chartColor } from '@/components/charts/theme';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { formatINR, formatINRWithExact, formatNumber } from '@/lib/format';
+import { Amount } from '@/components/ui/amount';
+import { formatINRWithExact, formatNumber } from '@/lib/format';
+import { cn } from '@/lib/utils';
 
+const TOP = 5;
+const fills = [
+  'bg-amber',
+  'bg-peach',
+  'bg-peach',
+  'bg-lavender',
+  'bg-lavender',
+];
+
+/** Top destinations by spend as labelled bars on the navy feature card. */
 export function AllocationChart({
   allocation,
 }: {
   allocation: PlanResponse['allocation'];
 }) {
-  const { resolvedTheme } = useTheme();
-  const option = useMemo<ChartOption>(() => {
-    const slices = [...allocation.by_destination]
-      .sort((a, b) => b.spend - a.spend)
-      .slice(0, 10);
-    return {
-      grid: { left: 8, right: 20, top: 8, bottom: 8, containLabel: true },
-      tooltip: {
-        trigger: 'item',
-        renderMode: 'richText',
-        formatter: (params) => {
-          const point = Array.isArray(params) ? params[0] : params;
-          const slice = point ? slices[point.dataIndex] : undefined;
-          return slice
-            ? `${slice.label}\nSpend: ${formatINRWithExact(slice.spend)}\nUnits: ${formatNumber(slice.units)}\nExpected profit: ${formatINRWithExact(slice.expected_profit)}`
-            : '';
-        },
-      },
-      xAxis: {
-        type: 'value',
-        name: 'Spend (INR)',
-        axisLabel: { formatter: (value: number) => formatINR(value) },
-        splitNumber: 3,
-      },
-      yAxis: {
-        type: 'category',
-        inverse: true,
-        data: slices.map((slice) => slice.label),
-        axisLabel: { width: 85, overflow: 'truncate' },
-      },
-      series: [
-        {
-          type: 'bar',
-          data: slices.map((slice) => slice.spend),
-          barMaxWidth: 18,
-          itemStyle: {
-            color: chartColor('--chart-2', resolvedTheme),
-            borderRadius: [0, 4, 4, 0],
-          },
-        },
-      ],
-    };
-  }, [allocation, resolvedTheme]);
+  const slices = [...allocation.by_destination]
+    .sort((a, b) => b.spend - a.spend)
+    .slice(0, TOP);
+  const max = slices[0]?.spend ?? 0;
   return (
-    <Card className="min-h-[470px] min-w-0">
-      <CardHeader>
-        <CardTitle>Allocation by destination</CardTitle>
-        <p className="text-sm text-subtle">
-          Top 10 destinations by inventory spend
-        </p>
-      </CardHeader>
-      <CardContent>
-        <EChart
-          option={option}
-          height={340}
-          ariaLabel="Inventory spend by destination"
-          summary={allocation.by_destination
-            .slice()
-            .sort((a, b) => b.spend - a.spend)
-            .slice(0, 10)
-            .map(
-              (slice) =>
-                slice.label +
-                ': ' +
-                formatINRWithExact(slice.spend) +
-                ' spend, ' +
-                formatNumber(slice.units) +
-                ' units.',
-            )
-            .join(' ')}
-        />
-      </CardContent>
-    </Card>
+    <section
+      aria-labelledby="allocation-title"
+      className="flex h-full min-h-[460px] min-w-0 flex-col rounded-[28px] bg-navy p-6 text-navy-foreground shadow-soft sm:p-7"
+    >
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <h2
+            id="allocation-title"
+            className="text-xl font-semibold tracking-tight"
+          >
+            Allocation by Destination
+          </h2>
+          <p className="mt-1 text-sm text-navy-foreground/75">
+            Top {slices.length} destinations by inventory spend
+          </p>
+        </div>
+        <span className="rounded-full bg-navy-2 px-3 py-1 text-xs font-semibold">
+          Top {slices.length}
+        </span>
+      </div>
+      <ul
+        aria-label="Inventory spend by destination"
+        className="mt-auto space-y-5 pt-10"
+      >
+        {slices.map((slice, index) => (
+          <li
+            key={slice.label}
+            title={`${slice.label}: ${formatINRWithExact(slice.spend)} spend, ${formatNumber(slice.units)} units, ${formatINRWithExact(slice.expected_profit)} expected profit`}
+          >
+            <div className="flex items-baseline justify-between gap-3 text-sm">
+              <span className="font-medium">{slice.label}</span>
+              <span className={cn('tabular-nums', index === 0 && 'text-amber')}>
+                <Amount value={slice.spend} />
+              </span>
+            </div>
+            <div
+              className="mt-2 h-2.5 overflow-hidden rounded-full bg-navy-2"
+              aria-hidden="true"
+            >
+              <div
+                className={cn('h-full rounded-full', fills[index])}
+                style={{
+                  width: `${max ? Math.max(4, (slice.spend / max) * 88) : 0}%`,
+                }}
+              />
+            </div>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }

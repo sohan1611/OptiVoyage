@@ -36,10 +36,15 @@ test('builds and exports a plan, explores demand and operates the inventory', as
         page.getByRole('region', { name, exact: true }),
       ).toContainText(/\d/);
     }
-    const table = page.getByRole('table', { name: 'Buy plan', exact: true });
+    const allocation = page.getByRole('list', {
+      name: 'Inventory spend by destination',
+    });
+    await expect(allocation.getByRole('listitem').first()).toBeVisible();
+    const buyPlan = page.locator('#buy-plan');
+    const table = buyPlan.getByRole('table', { name: 'Buy plan', exact: true });
     await expect(table.getByRole('row').nth(1)).toBeVisible();
     const downloading = page.waitForEvent('download');
-    await page.getByRole('button', { name: 'Export CSV' }).click();
+    await buyPlan.getByRole('button', { name: 'Export CSV' }).click();
     const download = await downloading;
     expect(download.suggestedFilename()).toMatch(/^optivoyage-.+\.csv$/);
     expect(await download.failure()).toBeNull();
@@ -50,6 +55,21 @@ test('builds and exports a plan, explores demand and operates the inventory', as
     expect(csv).toContain('Simulated data · small · as of 20 Nov 2026');
     expect(new URL(page.url()).searchParams.get('plan')).toBeTruthy();
     expect(csv.trim().split(/\r?\n/).length).toBeGreaterThan(1);
+  });
+
+  await test.step('Open Compare from the buy plan', async () => {
+    const selectedPlan = new URL(page.url()).searchParams.get('plan');
+    await page
+      .locator('#buy-plan')
+      .getByRole('link', { name: 'Compare', exact: true })
+      .click();
+    await expect(
+      page.getByRole('heading', { name: 'Compare plans', level: 1 }),
+    ).toBeVisible();
+    expect(new URL(page.url()).searchParams.get('a')).toBe(selectedPlan);
+    await navigate(page, 'Command Center');
+    await waitForPlan(page);
+    expect(new URL(page.url()).searchParams.get('plan')).toBe(selectedPlan);
   });
 
   await test.step('Ask the Assistant about the current plan', async () => {

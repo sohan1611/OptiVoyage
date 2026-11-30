@@ -33,10 +33,18 @@ export async function waitForPlan(page: Page) {
 }
 
 export async function navigate(page: Page, name: string) {
-  await page
-    .getByRole('navigation', { name: 'Main navigation' })
-    .getByRole('link', { name, exact: true })
-    .click();
+  const navigation = page.getByRole('navigation', { name: 'Main navigation' });
+  await expect(navigation).toBeVisible();
+  const link = navigation.getByRole('link', { name, exact: true });
+  if (await link.isVisible()) {
+    await link.click();
+  } else {
+    await navigation.getByRole('button', { name: 'More pages' }).click();
+    await page
+      .getByRole('menu')
+      .getByRole('menuitem', { name, exact: true })
+      .click();
+  }
   await expect(
     page.getByRole('heading', { name, exact: true, level: 1 }),
   ).toBeVisible();

@@ -1,3 +1,4 @@
+import { format, parseISO } from 'date-fns';
 import type { MetaResponse } from '@/api/types';
 import { Button } from '@/components/ui/button';
 import {
@@ -17,9 +18,23 @@ export function DatasetBadge({ meta }: { meta?: MetaResponse }) {
         <Button
           variant="outline"
           size="sm"
-          className="h-auto max-w-full rounded-full py-1.5 whitespace-normal"
+          aria-label={simulationLabel(meta)}
+          title={simulationLabel(meta)}
+          className="h-auto max-w-full gap-1.5 rounded-full border-transparent bg-canvas-strip px-3.5 py-2 text-xs font-semibold whitespace-normal hover:bg-lavender"
         >
-          {simulationLabel(meta)}
+          {meta && (
+            <span
+              aria-hidden="true"
+              className={
+                meta.dataset.simulated
+                  ? 'size-1.5 rounded-full bg-amber'
+                  : 'size-1.5 rounded-full bg-success'
+              }
+            />
+          )}
+          {meta
+            ? `As of ${format(parseISO(meta.dataset.as_of), 'dd MMM yyyy')}`
+            : 'Dataset'}
         </Button>
       </DialogTrigger>
       <DialogContent className="max-w-sm">

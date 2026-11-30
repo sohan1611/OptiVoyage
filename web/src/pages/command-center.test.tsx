@@ -143,8 +143,6 @@ describe('Command Center', () => {
     await ready();
     expect(requests).toHaveLength(1);
     expect(requests[0]).toMatchObject({ budget: 50_000_000, mode: 'fast' });
-    expect(screen.getByText('As of 20 Nov 2026')).toBeInTheDocument();
-    expect(screen.getByText('Preset: small')).toBeInTheDocument();
     expect(
       screen.getByRole('region', { name: 'Budget used' }),
     ).toHaveTextContent(formatINR(initial.metrics.spend));
@@ -170,8 +168,11 @@ describe('Command Center', () => {
       String(initial.metrics.budget_utilization * 100),
     );
     expect(
-      screen.getByRole('img', { name: 'Inventory spend by destination' }),
+      screen.getByRole('list', { name: 'Inventory spend by destination' }),
     ).toBeInTheDocument();
+    expect(
+      screen.getByRole('region', { name: 'Expected sell-through' }),
+    ).toHaveTextContent(initial.solver.status);
     expect(usePlanningStore.getState().budget).toBe(50_000_000);
   });
   it('sends INR 25,000,000 for 2.5 Cr and updates the KPIs and shared budget', async () => {

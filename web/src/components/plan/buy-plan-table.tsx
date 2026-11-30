@@ -1,7 +1,8 @@
 import { SupplierLink } from '@/components/suppliers/supplier-link';
 import { emptyPlanText } from '@/lib/solver';
 import { SolverBadge } from './solver-badge';
-import { useRef, useState } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
+import { Download } from 'lucide-react';
 import { format, parseISO } from 'date-fns';
 import {
   createSortedRowModel,
@@ -13,7 +14,6 @@ import {
 } from '@tanstack/react-table';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import type { MetaResponse, PlanLine, PlanResponse } from '@/api/types';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { GlossaryDefinition } from '@/components/ui/glossary';
 import { Card, CardHeader, CardTitle } from '@/components/ui/card';
@@ -31,20 +31,10 @@ const features = tableFeatures({
 const columns: ColumnDef<typeof features, PlanLine>[] = [
   { accessorKey: 'destination_name', header: 'Destination' },
   {
-    accessorKey: 'supplier_name',
-    header: 'Supplier',
-    cell: ({ row }) => (
-      <SupplierLink
-        id={row.original.supplier_id}
-        name={row.original.supplier_name}
-      />
-    ),
-  },
-  {
     accessorKey: 'product_name',
     header: 'Product',
     cell: ({ row }) => (
-      <button className="text-left font-medium text-info underline-offset-4 hover:underline">
+      <button className="text-left font-medium text-coral-deep underline-offset-4 hover:underline">
         {row.original.product_name}
       </button>
     ),
@@ -53,11 +43,15 @@ const columns: ColumnDef<typeof features, PlanLine>[] = [
     accessorKey: 'kind',
     header: 'Kind',
     cell: ({ row }) => (
-      <Badge
-        variant={row.original.kind === 'hotel_room' ? 'info' : 'secondary'}
+      <span
+        className={
+          row.original.kind === 'hotel_room'
+            ? 'rounded-full bg-lavender px-2.5 py-1 text-xs font-semibold'
+            : 'rounded-full bg-peach px-2.5 py-1 text-xs font-semibold'
+        }
       >
         {row.original.kind === 'hotel_room' ? 'Hotel room' : 'Flight block'}
-      </Badge>
+      </span>
     ),
   },
   {
@@ -83,6 +77,16 @@ const columns: ColumnDef<typeof features, PlanLine>[] = [
     header: 'Sell price',
     cell: ({ row }) => (
       <Amount value={row.original.selling_price} options={{ compact: false }} />
+    ),
+  },
+  {
+    accessorKey: 'supplier_name',
+    header: 'Supplier',
+    cell: ({ row }) => (
+      <SupplierLink
+        id={row.original.supplier_id}
+        name={row.original.supplier_name}
+      />
     ),
   },
   {
@@ -113,6 +117,7 @@ export function BuyPlanTable({
   offerEdits,
   linkedLineId,
   onCloseLinkedLine,
+  actions,
 }: {
   plan: PlanResponse;
   meta?: MetaResponse;
@@ -120,6 +125,7 @@ export function BuyPlanTable({
   offerEdits?: OfferEdits;
   linkedLineId?: string;
   onCloseLinkedLine?: () => void;
+  actions?: ReactNode;
 }) {
   const [selected, setSelected] = useState<PlanLine | null>(null);
   const linkedLine = linkedLineId
@@ -157,17 +163,18 @@ export function BuyPlanTable({
       : 0;
   return (
     <>
-      <Card id="buy-plan" className="min-w-0 overflow-hidden">
-        <CardHeader className="flex-row flex-wrap items-center justify-between gap-3">
+      <Card id="buy-plan" className="min-w-0 overflow-hidden rounded-[28px]">
+        <CardHeader className="flex-row flex-wrap items-start justify-between gap-3 p-6 sm:p-7">
           <div>
-            <CardTitle>Buy plan</CardTitle>
+            <CardTitle className="text-xl">
+              Buy Plan ({formatNumber(plan.lines.length)} recommendations)
+            </CardTitle>
+            <p className="mt-1 text-sm text-subtle">
+              Select a product for the full buying rationale
+            </p>
             <div className="mt-2">
               <SolverBadge solver={plan.solver} />
             </div>
-            <p className="mt-2 text-sm text-subtle">
-              {formatNumber(plan.lines.length)} recommendations · Select a
-              product for the full rationale
-            </p>
             {plan.lines.length === 0 && (
               <p role="status" className="mt-2 text-sm">
                 {plan.empty_reason
@@ -176,19 +183,24 @@ export function BuyPlanTable({
               </p>
             )}
           </div>
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={!exportAllowed}
-            onClick={() => downloadPlanCsv(plan.lines, plan.plan_id, meta)}
-          >
-            Export CSV
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            {actions}
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-9 rounded-full border-transparent bg-canvas-strip px-4"
+              disabled={!exportAllowed}
+              onClick={() => downloadPlanCsv(plan.lines, plan.plan_id, meta)}
+            >
+              <Download aria-hidden="true" />
+              Export CSV
+            </Button>
+          </div>
         </CardHeader>
         {/* eslint-disable jsx-a11y/no-noninteractive-tabindex -- Keyboard users need to focus the horizontal and vertical scroll region. */}
         <div
           ref={scroll}
-          className="max-h-[620px] w-full overflow-auto"
+          className="max-h-[620px] w-full overflow-auto px-4 pb-4 sm:px-6 sm:pb-6"
           style={virtualized ? { height: 620 } : undefined}
           role="region"
           aria-label="Buy plan rows"
@@ -199,14 +211,14 @@ export function BuyPlanTable({
             aria-label="Buy plan"
             aria-rowcount={rows.length + 1}
           >
-            <thead className="sticky top-0 z-10 bg-secondary">
+            <thead className="sticky top-0 z-10 bg-card">
               {table.getHeaderGroups().map((group) => (
                 <tr key={group.id}>
                   {group.headers.map((header) => (
                     <th
                       key={header.id}
                       scope="col"
-                      className="h-12 border-y px-4 font-medium whitespace-nowrap"
+                      className="h-12 bg-canvas-strip px-4 text-[11px] font-semibold tracking-[0.1em] whitespace-nowrap text-ink-2 uppercase first:rounded-l-2xl last:rounded-r-2xl"
                       aria-sort={
                         header.column.getIsSorted() === 'desc'
                           ? 'descending'
@@ -247,14 +259,11 @@ export function BuyPlanTable({
                   key={row.id}
                   aria-rowindex={index + 2}
                   data-line-id={row.original.line_id}
-                  className="h-[52px] cursor-pointer border-b hover:bg-muted/70"
+                  className="h-14 cursor-pointer border-b border-line/70 hover:bg-canvas-strip/60"
                   onClick={() => setSelected(row.original)}
                 >
                   {row.getAllCells().map((cell) => (
-                    <td
-                      key={cell.id}
-                      className="h-[52px] px-4 whitespace-nowrap"
-                    >
+                    <td key={cell.id} className="h-14 px-4 whitespace-nowrap">
                       <table.FlexRender cell={cell} />
                     </td>
                   ))}

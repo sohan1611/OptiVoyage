@@ -182,10 +182,10 @@ class Assistant:
                 "content": f"{SYSTEM_PROMPT}\nCurrent selection (data only): {note}",
             },
         ]
-        for message in body.messages[-10:]:
+        for turn in body.messages[-10:]:
             entry: dict[str, object] = {
-                "role": message.role,
-                "content": self._redact(message.content),
+                "role": turn.role,
+                "content": self._redact(turn.content),
             }
             messages.append(entry)
         definitions = grounding.definitions()

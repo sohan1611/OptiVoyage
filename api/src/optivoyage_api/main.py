@@ -23,6 +23,7 @@ from optivoyage_api.routers.intelligence import router as intelligence_router
 from optivoyage_api.routers.m4 import router as m4_router
 from optivoyage_api.routers.planning import router
 from optivoyage_api.schemas.analytics import JobEvent
+from optivoyage_api.security.middleware import SecurityMiddleware
 from optivoyage_api.services.analytics import ReadCache
 from optivoyage_api.services.assistant.chat import Assistant, create_chat_client
 from optivoyage_api.services.backtests import BacktestStore
@@ -32,6 +33,16 @@ from optivoyage_api.services.memory import ComputeGate, release_memory
 from optivoyage_api.services.plans import PlanCache
 from optivoyage_api.services.sessions import SessionStore
 from optivoyage_api.settings import Settings, get_settings
+
+CORS_HEADERS = [
+    "Authorization",
+    "Content-Type",
+    "Idempotency-Key",
+    "Last-Event-ID",
+    "X-OptiVoyage-Demo-Role",
+    "X-Request-ID",
+]
+
 
 logger = logging.getLogger(__name__)
 
@@ -143,13 +154,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         redoc_url=None,
         lifespan=lifespan,
     )
+    application.add_middleware(SecurityMiddleware, settings=active_settings)
     if active_settings.cors_origins:
+        # Added last so it is outermost: limit and auth problems still carry CORS headers.
         application.add_middleware(
             CORSMiddleware,
             allow_origins=active_settings.cors_origins,
             allow_credentials=False,
-            allow_methods=["*"],
-            allow_headers=["*"],
+            allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
+            allow_headers=CORS_HEADERS,
+            expose_headers=["Retry-After", "X-Request-ID"],
+            max_age=600,
         )
     register_problem_handlers(application)
     application.include_router(create_router(active_settings), prefix="/api/v1")

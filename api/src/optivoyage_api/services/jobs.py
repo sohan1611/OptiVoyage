@@ -46,6 +46,7 @@ class JobManager:
         self._keys: dict[tuple[JobKind, str], str] = {}
         self._ttl = timedelta(seconds=ttl_seconds)
         self._closed = False
+        self._totals = {"succeeded": 0, "failed": 0, "canceled": 0}
 
     def _expire(self) -> None:
         cutoff = datetime.now(UTC) - self._ttl
@@ -179,18 +180,22 @@ class JobManager:
                 record.job.progress = 1
                 record.job.message = "Completed"
                 record.job.finished_at = datetime.now(UTC)
+                self._totals["succeeded"] += 1
                 self._publish(record)
         except CancelledError:
             with self._condition:
                 if record.job.status not in TERMINAL:
+                    self._totals["canceled"] += 1
                     record.job.status = JobStatus.CANCELED
                     record.job.message = "Canceled"
                     record.job.finished_at = datetime.now(UTC)
                     self._publish(record)
         except Exception as exc:
-            logger.exception("Job %s failed", record.job.job_id)
+            # Stable, alertable line: no request inputs, only the job identity and type.
+            logger.exception("Job failed job_id=%s kind=%s", record.job.job_id, record.job.kind)
             with self._condition:
                 if record.job.status not in TERMINAL:
+                    self._totals["failed"] += 1
                     record.job.status = JobStatus.FAILED
                     record.job.message = "Failed"
                     record.job.finished_at = datetime.now(UTC)
@@ -206,6 +211,12 @@ class JobManager:
         finally:
             self._slots.release()
 
+    def stats(self) -> dict[str, int]:
+        """Active jobs and terminal totals since start, for readiness and monitoring."""
+        with self._condition:
+            active = sum(r.job.status not in TERMINAL for r in self._records.values())
+            return {"active": active, **self._totals}
+
     def get(self, job_id: str) -> Job:
         """Return a detached current status snapshot or an unknown-job problem."""
         with self._condition:
@@ -217,6 +228,7 @@ class JobManager:
             record = self._lookup(job_id)
             if record.job.status in TERMINAL:
                 raise ProblemError(409, "Conflict", "Job already finished")
+            self._totals["canceled"] += 1
             record.job.status = JobStatus.CANCELED
             record.job.message = "Canceled"
             record.job.finished_at = datetime.now(UTC)

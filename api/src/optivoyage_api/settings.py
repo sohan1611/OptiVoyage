@@ -44,6 +44,9 @@ class Settings(BaseSettings):
     job_queue_capacity: int = Field(32, ge=1)
     import_max_files: int = Field(20, ge=1)
     import_max_bytes: int = Field(20_000_000, ge=1)
+    max_request_bytes: int = Field(1_000_000, ge=1024)
+    rate_limit_requests_per_minute: int = Field(1200, ge=0)
+    rate_limit_writes_per_minute: int = Field(120, ge=0)
     seed: int = 7
     preset: str = "small"
     dataset: str | None = None

@@ -21,6 +21,9 @@ def api_settings(tmp_path_factory: pytest.TempPathFactory) -> Settings:
         forecaster="baseline",
         artifacts_dir=root,
         database_url=f"sqlite:///{root / 'plans.db'}",
+        # Suites issue many requests per app; limits are covered in test_security.py.
+        rate_limit_requests_per_minute=0,
+        rate_limit_writes_per_minute=0,
         _env_file=None,
     )
 

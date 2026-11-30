@@ -19,6 +19,22 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/HealthResponse" }
+  /ready:
+    get:
+      operationId: getReadiness
+      tags: [system]
+      summary: Readiness, separate from liveness, covering dataset, database and job workers.
+      responses:
+        "200":
+          description: Ready
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ReadinessResponse" }
+        "503":
+          description: Not ready
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ReadinessResponse" }
   /meta:
     get:
       operationId: getMeta
@@ -1043,6 +1059,21 @@ components:
         endpoint_slot: { type: integer, enum: [1, 2] }
         as_of: { type: string, format: date }
         simulated: { type: boolean }
+    ReadinessCheck:
+      type: object
+      description: One dependency the API needs before it can serve planning requests.
+      required: [ok, detail]
+      properties:
+        ok: { type: boolean }
+        detail: { type: string }
+    ReadinessResponse:
+      type: object
+      description: 'Readiness, separate from liveness: dataset, database and job workers.'
+      required: [status, checks, jobs]
+      properties:
+        status: { type: string, enum: [ready, not_ready] }
+        checks: { type: object, additionalProperties: { $ref: "#/components/schemas/ReadinessCheck" } }
+        jobs: { type: object, additionalProperties: { type: integer } }
     HealthResponse:
       type: object
       required: [status, version, engine_version, environment]

@@ -45,6 +45,21 @@ class Problem(BaseModel):
     errors: list[dict[str, object]] | None = Field(None)
 
 
+class ReadinessCheck(BaseModel):
+    """One dependency the API needs before it can serve planning requests."""
+
+    ok: bool
+    detail: str
+
+
+class ReadinessResponse(BaseModel):
+    """Readiness, separate from liveness: dataset, database and job workers."""
+
+    status: Literal["ready", "not_ready"]
+    checks: dict[str, ReadinessCheck]
+    jobs: dict[str, int]
+
+
 class HealthResponse(BaseModel):
     """HealthResponse payload with INR monetary values and ISO dates."""
 

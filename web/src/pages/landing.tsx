@@ -1,3 +1,4 @@
+import { GuidedDemoButton } from '@/components/guided-demo/guided-demo';
 import { GlossaryLabel } from '@/components/ui/glossary';
 import { PageMetadata } from '@/components/layout/page-metadata';
 import { Link } from '@tanstack/react-router';
@@ -59,6 +60,7 @@ export default function Landing() {
                 <Button asChild variant="outline" size="lg">
                   <Link to="/app/proof">View proof</Link>
                 </Button>
+                <GuidedDemoButton size="lg" />
               </div>
               <p className="mt-8 border-t pt-5 font-mono text-xs leading-relaxed tracking-wider text-subtle uppercase">
                 Hotels + flights · Fixed capital ·{' '}

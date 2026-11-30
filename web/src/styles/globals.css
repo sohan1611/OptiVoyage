@@ -256,6 +256,10 @@
   }
 }
 @layer components {
+  [data-guided-demo-highlight] {
+    outline: 2px solid var(--ring);
+    outline-offset: 3px;
+  }
   .display {
     @apply font-editorial font-normal;
     letter-spacing: -0.02em;

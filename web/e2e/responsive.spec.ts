@@ -50,6 +50,18 @@ for (const width of [360, 768, 1440]) {
         ).toHaveCount(0);
         await checkWidth(page, path);
 
+        if (path === '/app/command-center') {
+          await page.getByRole('button', { name: 'Try guided demo' }).click();
+          const tour = page.getByRole('dialog', {
+            name: 'Welcome to OptiVoyage',
+          });
+          await expect(tour).toBeVisible();
+          await expect(tour).toHaveAttribute('data-placement', 'anchored');
+          await checkWidth(page, path + ' guided demo');
+          await tour.getByRole('button', { name: 'Skip tour' }).click();
+          await expect(tour).toBeHidden();
+        }
+
         if (path === '/app/demand') {
           await openChartTable(page, 'Demand provenance by stay week');
           await openChartTable(

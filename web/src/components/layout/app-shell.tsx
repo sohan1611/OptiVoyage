@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { GuidedDemoOffer } from '@/components/guided-demo/guided-demo';
 import { Outlet, useLocation } from '@tanstack/react-router';
 import {
   AssistantInventoryContext,
@@ -66,6 +67,7 @@ export default function AppShell() {
               tabIndex={-1}
               className="mx-auto w-full max-w-[1600px] min-w-0 flex-1 px-4 py-8 outline-none sm:px-8"
             >
+              <GuidedDemoOffer />
               <Outlet />
             </main>
             <footer className="border-t">

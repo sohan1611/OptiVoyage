@@ -188,6 +188,7 @@ export function OpportunitiesTable({
       <div
         ref={scroll}
         role="region"
+        data-guided-demo="ranked-opportunities"
         aria-label="Opportunity rows"
         tabIndex={0}
         className="max-h-[620px] w-full overflow-auto border-y"

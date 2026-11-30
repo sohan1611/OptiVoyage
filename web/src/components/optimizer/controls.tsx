@@ -46,7 +46,11 @@ export function OptimizerControls({
     numericBudget < MIN_BUDGET ||
     numericBudget > MAX_BUDGET;
   return (
-    <Card appearance="section" className="self-start">
+    <Card
+      appearance="section"
+      className="self-start"
+      data-guided-demo="planning-controls"
+    >
       <h2 className="mb-5 text-lg font-semibold tracking-tight">
         Planning controls
       </h2>

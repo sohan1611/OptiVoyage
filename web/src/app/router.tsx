@@ -1,3 +1,4 @@
+import { GuidedDemoRoot } from '@/components/guided-demo/guided-demo';
 import { optimizerSearch } from '@/components/optimizer/search';
 import { LoadingState } from '@/components/ui/loading-state';
 import {
@@ -5,13 +6,12 @@ import {
   createRoute,
   createRouter,
   lazyRouteComponent,
-  Outlet,
   redirect,
   retainSearchParams,
   type RouterHistory,
 } from '@tanstack/react-router';
 const rootRoute = createRootRoute({
-  component: Outlet,
+  component: GuidedDemoRoot,
   notFoundComponent: lazyRouteComponent(() => import('@/pages/not-found')),
 });
 const landingRoute = createRoute({

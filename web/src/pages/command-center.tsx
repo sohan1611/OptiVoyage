@@ -1,5 +1,6 @@
 import { usePermission } from '@/api/identity-hooks';
 import { PermissionNotice } from '@/components/ui/permission-notice';
+import { GuidedDemoButton } from '@/components/guided-demo/guided-demo';
 import { PrintPlan } from '@/components/plan/print-plan';
 import { DestinationMap } from '@/components/command-center/destination-map';
 import {
@@ -149,6 +150,9 @@ export default function CommandCenter() {
           {!metadata.error && <Skeleton className="h-16 max-w-2xl" />}
         </>
       )}
+      <div className="mt-3">
+        <GuidedDemoButton />
+      </div>
       <PermissionNotice reason={planWrite.reason} />
       {!plan && !loading && planWrite.reason && (
         <p className="mb-4 text-sm text-subtle">

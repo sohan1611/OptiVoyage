@@ -60,7 +60,7 @@ export function RiskSimulation({ plan }: { plan: PlanResponse }) {
   });
   return (
     <div className="space-y-8">
-      <Card appearance="section">
+      <Card appearance="section" data-guided-demo="stress-tests">
         <CardHeader>
           <CardTitle>Stress tests</CardTitle>
           <p className="text-sm text-subtle">

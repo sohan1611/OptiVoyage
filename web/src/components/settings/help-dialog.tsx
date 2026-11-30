@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from '@tanstack/react-router';
+import { useGuidedDemo } from '@/components/guided-demo/context';
 import { CircleHelp } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
@@ -76,6 +77,9 @@ export function HelpDialog({
   compact?: boolean;
   triggerClassName?: string;
 }) {
+  const tour = useGuidedDemo();
+  const restartTour = useRef(false);
+  const trigger = useRef<HTMLButtonElement>(null);
   const [status, setStatus] = useState('');
   const [open, setOpen] = useState(false);
   const opener = useRef<HTMLElement>(null);
@@ -95,6 +99,7 @@ export function HelpDialog({
       <DialogTrigger asChild>
         {compact ? (
           <Button
+            ref={trigger}
             variant="ghost"
             size="icon"
             className={triggerClassName}
@@ -104,12 +109,21 @@ export function HelpDialog({
             <CircleHelp aria-hidden="true" />
           </Button>
         ) : (
-          <Button variant="outline">Help &amp; methodology</Button>
+          <Button ref={trigger} variant="outline">
+            Help &amp; methodology
+          </Button>
         )}
       </DialogTrigger>
       <DialogContent
         className="max-w-2xl"
         onCloseAutoFocus={(event) => {
+          if (restartTour.current && tour) {
+            event.preventDefault();
+            restartTour.current = false;
+            tour.start(opener.current ?? trigger.current);
+            opener.current = null;
+            return;
+          }
           if (!opener.current) return;
           event.preventDefault();
           opener.current.focus();
@@ -118,6 +132,19 @@ export function HelpDialog({
       >
         <DialogTitle className="pr-6">Help &amp; methodology</DialogTitle>
         <DialogDescription>{simulationDescription}</DialogDescription>
+        {tour && (
+          <div>
+            <Button
+              variant="outline"
+              onClick={() => {
+                restartTour.current = true;
+                setOpen(false);
+              }}
+            >
+              Restart guided demo
+            </Button>
+          </div>
+        )}
         <section aria-labelledby="help-workflow" className="border-t pt-4">
           <h3 id="help-workflow" className="mb-2 font-semibold">
             Decision workflow

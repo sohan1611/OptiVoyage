@@ -123,7 +123,10 @@ export function LiveSession({
   return (
     <div className="space-y-5">
       <PermissionNotice reason={ops.reason} />
-      <div className="flex min-w-0 flex-wrap items-start gap-4">
+      <div
+        data-guided-demo="session-controls"
+        className="flex min-w-0 flex-wrap items-start gap-4"
+      >
         <div className="w-full min-w-0 sm:max-w-64">{planPicker}</div>
         <div className="max-w-full flex-1">
           <p className="mb-2 text-sm font-medium">Session</p>

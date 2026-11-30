@@ -32,6 +32,7 @@ export function PlanKpis({
   return (
     <div
       className="grid min-w-0 grid-cols-2 border-y lg:grid-cols-4 [&>section:nth-child(-n+2)]:border-b lg:[&>section:nth-child(-n+2)]:border-b-0 lg:[&>section:nth-child(2)]:border-r [&>section:nth-child(odd)]:border-r"
+      data-guided-demo="plan-summary"
       aria-label="Plan KPIs"
       aria-busy={loading}
     >

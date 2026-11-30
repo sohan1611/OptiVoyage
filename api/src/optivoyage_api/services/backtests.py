@@ -78,6 +78,10 @@ class BacktestStore:
 
     def latest(self) -> BacktestReport:
         """Read the most recently completed report, independent of process job retention."""
+        return self.latest_with_id()[1]
+
+    def latest_with_id(self) -> tuple[str, BacktestReport]:
+        """Read a report and its persisted ID from the same latest database record."""
         with Session(self.engine) as session:
             record = session.scalars(
                 select(Backtest)
@@ -86,4 +90,4 @@ class BacktestStore:
             ).first()
             if record is None:
                 raise ProblemError(404, "Not Found", "No completed backtest report yet")
-            return BacktestReport.model_validate(record.payload)
+            return record.backtest_id, BacktestReport.model_validate(record.payload)

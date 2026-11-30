@@ -39,6 +39,19 @@ services:
         value: "1"
       - key: OPTIVOYAGE_CORS_ORIGINS
         sync: false
+      # Optional chat endpoint slots. Set all three fields to enable a slot.
+      - key: OPTIVOYAGE_ASSISTANT_1_URL
+        sync: false
+      - key: OPTIVOYAGE_ASSISTANT_1_MODEL
+        sync: false
+      - key: OPTIVOYAGE_ASSISTANT_1_KEY
+        sync: false
+      - key: OPTIVOYAGE_ASSISTANT_2_URL
+        sync: false
+      - key: OPTIVOYAGE_ASSISTANT_2_MODEL
+        sync: false
+      - key: OPTIVOYAGE_ASSISTANT_2_KEY
+        sync: false
 
   # Optional Vercel alternative; omit this service when Vercel hosts the web app.
   - type: web

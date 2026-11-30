@@ -35,6 +35,42 @@ paths:
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
+  /assistant/chat:
+    post:
+      operationId: chatWithAssistant
+      tags: [assistant]
+      summary: Answer a buyer's question from read-only inventory data
+      description: Uses the most recent ten conversation messages and returns links to data consulted.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AssistantRequest' }
+      responses:
+        "200":
+          description: Assistant reply with lookup summaries, links and dataset provenance
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AssistantResponse' }
+        "422":
+          description: Invalid message or context, with the invalid field named
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        "429":
+          description: Client message limit or server endpoint allowance exceeded
+          headers:
+            Retry-After:
+              description: Seconds until the limiting UTC window resets
+              schema: { type: integer, minimum: 1 }
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        "503":
+          description: Assistant endpoint slots are unconfigured or temporarily unavailable
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
   /catalog/destinations:
     get:
       operationId: listDestinations
@@ -711,6 +747,55 @@ components:
         detail: { type: string }
         instance: { type: string }
         errors: { type: array, items: { type: object } }
+    AssistantMessage:
+      type: object
+      required: [role, content]
+      properties:
+        role: { type: string, enum: [user, assistant] }
+        content: { type: string, maxLength: 2000 }
+    AssistantContext:
+      type: object
+      properties:
+        plan_id: { type: [string, 'null'], minLength: 1, maxLength: 256, default: null }
+        page: { type: [string, 'null'], minLength: 1, maxLength: 256, default: null }
+        session_id: { type: [string, 'null'], minLength: 1, maxLength: 256, default: null }
+        product_id: { type: [string, 'null'], minLength: 1, maxLength: 256, default: null }
+        travel_week: { type: [string, 'null'], format: date, default: null, description: ISO Monday }
+    AssistantRequest:
+      type: object
+      required: [messages]
+      properties:
+        messages:
+          type: array
+          minItems: 1
+          maxItems: 20
+          description: Chronological conversation. The final message must have role user.
+          items: { $ref: '#/components/schemas/AssistantMessage' }
+        context: { $ref: '#/components/schemas/AssistantContext' }
+    AssistantToolUse:
+      type: object
+      required: [name, summary]
+      properties:
+        name: { type: string }
+        summary: { type: string }
+    AssistantReference:
+      type: object
+      required: [kind, id, label, path]
+      properties:
+        kind: { type: string, enum: [plan, product, session, backtest, opportunities, page] }
+        id: { type: string }
+        label: { type: string }
+        path: { type: string, description: Relative workspace route }
+    AssistantResponse:
+      type: object
+      required: [reply, tools_used, references, endpoint_slot, as_of, simulated]
+      properties:
+        reply: { type: string }
+        tools_used: { type: array, items: { $ref: '#/components/schemas/AssistantToolUse' } }
+        references: { type: array, items: { $ref: '#/components/schemas/AssistantReference' } }
+        endpoint_slot: { type: integer, enum: [1, 2] }
+        as_of: { type: string, format: date }
+        simulated: { type: boolean }
     HealthResponse:
       type: object
       required: [status, version, engine_version, environment]
@@ -752,7 +837,7 @@ components:
         engine_version: { type: string }
         default_budget: { type: number, examples: [50000000] }
         capabilities:
-          description: Free-profile limits keyed by custom_frontier, fresh_backtest, stress_tests, oversized_risk, unbaked_explanations, unbaked_explanation_weeks, and concurrent_compute.
+          description: Includes assistant configuration availability and profile limits keyed by custom_frontier, fresh_backtest, stress_tests, oversized_risk, unbaked_explanations, unbaked_explanation_weeks, and concurrent_compute.
           type: object
           additionalProperties: { $ref: '#/components/schemas/Capability' }
         build: { $ref: '#/components/schemas/BuildInfo' }

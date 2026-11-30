@@ -1,13 +1,10 @@
 """Job, frontier, portfolio risk, pricing and purchase-timing endpoints."""
 
-import json
 from typing import Annotated, cast
 
 from fastapi import APIRouter, Depends, Path, Request, Response
 from starlette.responses import StreamingResponse
 
-from optivoyage.optimize.reasons import ReasonCode
-from optivoyage.pipeline.planning import PlanLine as EnginePlanLine
 from optivoyage.pipeline.planning import PlanningContext
 from optivoyage.risk.stress import list_stress_tests
 from optivoyage_api.dependencies import get_context, get_jobs, get_plan_cache
@@ -26,6 +23,7 @@ from optivoyage_api.schemas.analytics import (
 from optivoyage_api.schemas.models import IdempotencyKey, JobAccepted, Monday
 from optivoyage_api.services.analytics import (
     ReadCache,
+    plan_risk,
     validate_destination_ids,
     validate_offer_controls,
 )
@@ -193,26 +191,13 @@ def simulate_risk(
         plan = cache.get(body.plan_id)
         if plan is None:
             raise ProblemError(404, "Not Found", f"Unknown plan: {body.plan_id}")
-        read_cache = cast(ReadCache, request.app.state.analytics_cache)
-        key = json.dumps(["risk", body.plan_id, body.n_scenarios, body.seed, ids])
-        result = read_cache.get(key)
-        if result is None:
-            lines = [
-                EnginePlanLine(
-                    **line.model_dump(exclude={"reasons"}),
-                    reasons=tuple(ReasonCode(reason.code, reason.label) for reason in line.reasons),
-                )
-                for line in plan.lines
-            ]
-            result = context.simulate_risk(
-                lines,
-                plan_id=plan.plan_id,
-                n_scenarios=body.n_scenarios,
-                seed=body.seed,
-                stresses=[catalogue[key] for key in ids],
-            )
-            read_cache.put(key, result)
-        return RiskReport.model_validate(result)
+        return plan_risk(
+            body,
+            context,
+            plan,
+            cast(ReadCache, request.app.state.analytics_cache),
+            [catalogue[key] for key in ids],
+        )
 
 
 @router.get(

@@ -1,13 +1,18 @@
-"""Transport adapters for engine computation and bounded model-version read caches."""
+"""Transport adapters for engine computation and bounded analytical read caches."""
 
+import json
 from collections import OrderedDict
 from collections.abc import Sequence
 from datetime import UTC, datetime
 from threading import Lock
 from uuid import uuid4
 
+from optivoyage.optimize.reasons import ReasonCode
+from optivoyage.pipeline.planning import PlanLine as EnginePlanLine
 from optivoyage.pipeline.planning import PlanningContext, PlanParameters, PlanResult
+from optivoyage.risk.models import StressTest
 from optivoyage_api.errors import ProblemError
+from optivoyage_api.schemas.analytics import RiskReport, RiskRequest
 from optivoyage_api.schemas.models import (
     ConstraintDiagnostic,
     ExcludedOffer,
@@ -43,6 +48,43 @@ class ReadCache:
             self._values.move_to_end(key)
             while len(self._values) > self._capacity:
                 self._values.popitem(last=False)
+
+
+def plan_risk(
+    body: RiskRequest,
+    context: PlanningContext,
+    plan: PlanResponse,
+    cache: ReadCache,
+    stresses: Sequence[StressTest] = (),
+) -> RiskReport:
+    """Read or simulate INR portfolio risk for a saved plan and fixed simulation inputs."""
+    key = json.dumps(
+        [
+            "risk",
+            body.plan_id,
+            body.n_scenarios,
+            body.seed,
+            [stress.stress_id for stress in stresses],
+        ]
+    )
+    result = cache.get(key)
+    if result is None:
+        lines = [
+            EnginePlanLine(
+                **line.model_dump(exclude={"reasons"}),
+                reasons=tuple(ReasonCode(reason.code, reason.label) for reason in line.reasons),
+            )
+            for line in plan.lines
+        ]
+        result = context.simulate_risk(
+            lines,
+            plan_id=plan.plan_id,
+            n_scenarios=body.n_scenarios,
+            seed=body.seed,
+            stresses=stresses,
+        )
+        cache.put(key, result)
+    return RiskReport.model_validate(result)
 
 
 def validate_destination_ids(context: PlanningContext, ids: list[str] | None, field: str) -> None:

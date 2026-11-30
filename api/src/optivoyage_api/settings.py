@@ -1,11 +1,12 @@
 """Environment-backed API configuration."""
 
+from dataclasses import dataclass
 from datetime import datetime
 from functools import lru_cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Literal, Self
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 from optivoyage.optimize.sale_price import DEFAULT_SALE_PRICE_CALIBRATION
@@ -13,6 +14,16 @@ from optivoyage.pricing.response import DEFAULT_PRICE_EXTRAPOLATION, PriceExtrap
 
 if TYPE_CHECKING:
     from optivoyage.data import DatasetStore
+
+
+@dataclass(frozen=True, slots=True)
+class AssistantEndpoint:
+    """Configuration for one enabled chat endpoint slot."""
+
+    slot: Literal[1, 2]
+    url: str
+    model: str
+    key: SecretStr
 
 
 class Settings(BaseSettings):
@@ -37,6 +48,35 @@ class Settings(BaseSettings):
     forecaster: Literal["auto", "baseline", "lightgbm"] = "auto"
     sale_price_calibration: bool = DEFAULT_SALE_PRICE_CALIBRATION
     price_extrapolation: PriceExtrapolation = DEFAULT_PRICE_EXTRAPOLATION
+    assistant_1_url: str = ""
+    assistant_1_model: str = ""
+    assistant_1_key: SecretStr = SecretStr("")
+    assistant_2_url: str = ""
+    assistant_2_model: str = ""
+    assistant_2_key: SecretStr = SecretStr("")
+    assistant_timeout_s: float = Field(25, gt=0, allow_inf_nan=False)
+    assistant_max_tool_rounds: int = Field(4, ge=1)
+    assistant_max_tokens: int = Field(700, ge=1)
+    assistant_per_client_per_minute: int = Field(6, ge=1)
+    assistant_per_client_per_day: int = Field(60, ge=1)
+    assistant_server_per_day: int = Field(300, ge=1)
+
+    def assistant_endpoints(self) -> tuple[AssistantEndpoint, ...]:
+        """Return fully configured chat endpoint slots in fallback order."""
+        return tuple(
+            endpoint
+            for endpoint in (
+                AssistantEndpoint(
+                    1, self.assistant_1_url, self.assistant_1_model, self.assistant_1_key
+                ),
+                AssistantEndpoint(
+                    2, self.assistant_2_url, self.assistant_2_model, self.assistant_2_key
+                ),
+            )
+            if endpoint.url.strip()
+            and endpoint.model.strip()
+            and endpoint.key.get_secret_value().strip()
+        )
 
     @model_validator(mode="after")
     def dataset_selection(self) -> Self:

@@ -91,6 +91,19 @@ Run `docker compose down` to stop the stack while keeping data. The included dat
 
 Deploy the API on Render and the console on Vercel (or Render static hosting). Follow the [deployment guide](docs/deploy.md) for private-repository access, baked artifacts, environment variables, resource sizing and smoke tests.
 
+## Assistant (optional)
+
+Set `OPTIVOYAGE_ASSISTANT_1_URL`, `OPTIVOYAGE_ASSISTANT_1_MODEL`, and
+`OPTIVOYAGE_ASSISTANT_1_KEY` in the API deployment environment. Set the corresponding
+`OPTIVOYAGE_ASSISTANT_2_*` variables to enable fallback. Each URL is the base URL for a
+chat endpoint that accepts function tools at `/chat/completions`. The Assistant sends
+conversation context and compact results from read-only inventory lookups to the configured endpoint.
+
+By default, each client can send 6 chats per UTC minute and 60 per UTC day. The server can
+make 300 endpoint calls per UTC day, including tool rounds and fallback attempts. These
+in-memory counters reset on restart. The timeout, tool round limit, reply token limit and
+rate limits can be configured with the `OPTIVOYAGE_ASSISTANT_*` settings in `.env.example`.
+
 ## Technology
 
 Python 3.14 · pandas · NumPy · DuckDB · pandera · LightGBM · Prophet · SciPy/HiGHS · OR-Tools · FastAPI · SQLAlchemy · PostgreSQL · React 19 · TypeScript · Vite · Tailwind CSS · TanStack · ECharts · Docker.

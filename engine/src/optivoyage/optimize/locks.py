@@ -9,7 +9,7 @@ from optivoyage.optimize._portfolio import IntArray
 
 
 def locked_minimums(items: pd.DataFrame, quantities: Mapping[str, int] | None) -> IntArray | None:
-    """Return item-ordered unit floors, including the commercial activation minimum."""
+    """Return item-ordered unit floors validated against the whole-lot activation minimum."""
     if not quantities:
         return None
     offers = items["offer_id"]
@@ -28,10 +28,14 @@ def locked_minimums(items: pd.DataFrame, quantities: Mapping[str, int] | None) -
                 f"of its lot size ({row.lot_size})"
             )
         activation = (row.min_units + row.lot_size - 1) // row.lot_size * row.lot_size
-        floor = max(units, activation) if units else 0
-        if floor > row.available_units:
+        if 0 < units < activation:
+            raise ValueError(
+                f"locked_quantities for {row.offer_id} is below the offer's minimum order "
+                f"of {activation} units"
+            )
+        if units > row.available_units:
             raise ValueError(f"locked_quantities for {row.offer_id} exceeds available units")
-        required[index] = floor
+        required[index] = units
     return required if required.any() else None
 
 

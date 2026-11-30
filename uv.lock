@@ -1385,6 +1385,7 @@ source = { editable = "api" }
 dependencies = [
     { name = "alembic" },
     { name = "fastapi" },
+    { name = "httpx" },
     { name = "openpyxl" },
     { name = "optivoyage-engine" },
     { name = "psycopg", extra = ["binary"] },
@@ -1399,6 +1400,7 @@ dependencies = [
 requires-dist = [
     { name = "alembic", specifier = ">=1.13" },
     { name = "fastapi", specifier = ">=0.115" },
+    { name = "httpx", specifier = ">=0.27" },
     { name = "openpyxl", specifier = ">=3.1" },
     { name = "optivoyage-engine", editable = "engine" },
     { name = "psycopg", extras = ["binary"], specifier = ">=3.2" },

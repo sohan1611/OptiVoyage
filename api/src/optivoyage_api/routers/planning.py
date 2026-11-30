@@ -37,9 +37,11 @@ from optivoyage_api.services.analytics import (
     validate_destination_ids,
     validate_offer_controls,
 )
+from optivoyage_api.services.assistant.chat import assistant_capability
 from optivoyage_api.services.free_profile import capabilities, compute, planning_progress
 from optivoyage_api.services.jobs import Commit, JobManager, Progress
 from optivoyage_api.services.plans import PlanCache
+from optivoyage_api.settings import Settings
 
 router = APIRouter()
 Context = Annotated[PlanningContext, Depends(get_context)]
@@ -53,7 +55,7 @@ Jobs = Annotated[JobManager, Depends(get_jobs)]
 def meta(context: Context, request: Request) -> MetaResponse:
     """Report dataset provenance and the active candidate universe."""
     config, manifest = context.store.config, context.store.manifest
-    settings = request.app.state.settings
+    settings: Settings = request.app.state.settings
     simulated = manifest.get("dataset_type") != "imported"
     return MetaResponse(
         dataset=DatasetInfo(
@@ -80,7 +82,7 @@ def meta(context: Context, request: Request) -> MetaResponse:
         currency="INR",
         engine_version=engine_version,
         default_budget=50_000_000,
-        capabilities=capabilities(request),
+        capabilities={**capabilities(request), "assistant": assistant_capability(settings)},
         build=BuildInfo(
             api_version=api_version,
             engine_version=engine_version,

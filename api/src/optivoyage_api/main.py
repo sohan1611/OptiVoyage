@@ -16,12 +16,14 @@ from optivoyage_api import __version__
 from optivoyage_api.db.session import open_database
 from optivoyage_api.errors import register_problem_handlers
 from optivoyage_api.routers.analytics import router as analytics_router
+from optivoyage_api.routers.assistant import router as assistant_router
 from optivoyage_api.routers.health import create_router
 from optivoyage_api.routers.intelligence import router as intelligence_router
 from optivoyage_api.routers.m4 import router as m4_router
 from optivoyage_api.routers.planning import router
 from optivoyage_api.schemas.analytics import JobEvent
 from optivoyage_api.services.analytics import ReadCache
+from optivoyage_api.services.assistant.chat import Assistant, create_chat_client
 from optivoyage_api.services.backtests import BacktestStore
 from optivoyage_api.services.intelligence import IntelligenceCache
 from optivoyage_api.services.jobs import JobManager
@@ -113,12 +115,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 )
                 restore_backtest(active_settings, app.state.backtests)
                 release_memory()
-            yield
+            async with create_chat_client(active_settings) as chat_client:
+                app.state.assistant = Assistant(active_settings, chat_client)
+                yield
         finally:
             jobs = getattr(app.state, "jobs", None)
             if jobs is not None:
                 jobs.close()
             app.state.analytics_cache = None
+            app.state.assistant = None
             app.state.jobs = None
             app.state.planning_context = None
             app.state.baked_store = None
@@ -148,6 +153,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     register_problem_handlers(application)
     application.include_router(create_router(active_settings), prefix="/api/v1")
     application.include_router(analytics_router, prefix="/api/v1")
+    application.include_router(assistant_router, prefix="/api/v1")
     application.include_router(router, prefix="/api/v1")
     application.include_router(intelligence_router, prefix="/api/v1")
     application.include_router(m4_router, prefix="/api/v1")

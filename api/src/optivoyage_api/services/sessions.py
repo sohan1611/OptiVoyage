@@ -239,6 +239,14 @@ class SessionStore:
         with self._lock:
             return self._load(identifier, fresh=True).summary()
 
+    def status_with_open_alerts(self, identifier: str) -> tuple[SimSession, list[SimAlert]]:
+        """Read KPIs and priority-ordered open alerts from the same session version."""
+        with self._lock:
+            stored = self._load(identifier, fresh=True)
+            return stored.summary(), [
+                alert for alert in stored.engine.prioritized_alerts() if alert.status == "open"
+            ]
+
     def advance(self, identifier: str, request: AdvanceRequest, key: str | None) -> SimSession:
         """Advance by validated weekly steps; reject attempts to advance a finished session."""
 

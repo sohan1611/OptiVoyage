@@ -87,7 +87,9 @@ def test_infeasible_offer_controls_return_422_without_writing(client: TestClient
         context.items.loc[open_mask & (context.items["lot_size"] > 1)].itertuples(index=False)
     )
     closed = str(context.items.loc[~open_mask, "offer_id"].iloc[0])
-    locks = {current.offer_id: int(current.lot_size)}
+    lot_size = int(current.lot_size)
+    minimum = (int(current.min_units) + lot_size - 1) // lot_size * lot_size
+    locks = {current.offer_id: max(lot_size, minimum)}
     bad = [
         ("/plans", {"budget": 1, "locked_quantities": locks}, "locked_quantities"),
         (
@@ -131,6 +133,23 @@ def test_infeasible_offer_controls_return_422_without_writing(client: TestClient
         assert field in response.json()["detail"]
         assert state() == before
     assert client.get(f"/api/v1/plans/{saved.json()['plan_id']}").json() == saved.json()
+
+
+def test_lock_below_activation_minimum_returns_422(client: TestClient) -> None:
+    context = cast(PlanningContext, client.app.state.planning_context)
+    open_mask = context.items["buy_by"] >= week_start(context.store.config.as_of)
+    offer = next(context.items.loc[open_mask].itertuples(index=False))
+    lot_size = int(offer.lot_size)
+    context.items.loc[context.items["offer_id"] == offer.offer_id, "min_units"] = lot_size + 1
+    response = client.post(
+        "/api/v1/plans",
+        json={"budget": 5_000_000, "locked_quantities": {offer.offer_id: lot_size}},
+    )
+    assert response.status_code == 422
+    assert response.json()["detail"] == (
+        f"locked_quantities for {offer.offer_id} is below the offer's minimum order "
+        f"of {2 * lot_size} units"
+    )
 
 
 def test_offer_controls_participate_in_fingerprints_only_when_set() -> None:

@@ -66,6 +66,10 @@ def register_problem_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(RequestValidationError)
     async def validation_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
+        errors = exc.errors()
+        if request.url.path.endswith("/api/v1/assistant/chat"):
+            # Chat validation names the failing field without reflecting conversation text.
+            errors = [{key: error[key] for key in ("type", "loc", "msg")} for error in errors]
         return JSONResponse(
             status_code=422,
             media_type="application/problem+json",
@@ -76,13 +80,12 @@ def register_problem_handlers(app: FastAPI) -> None:
                 "detail": "Invalid fields: "
                 + ", ".join(
                     dict.fromkeys(
-                        ".".join(map(str, error["loc"][1:])) or error["msg"]
-                        for error in exc.errors()
+                        ".".join(map(str, error["loc"][1:])) or error["msg"] for error in errors
                     )
                 ),
                 "instance": request.url.path,
                 "errors": jsonable_encoder(
-                    exc.errors(),
+                    errors,
                     custom_encoder={float: lambda value: value if isfinite(value) else str(value)},
                 ),
             },

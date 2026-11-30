@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { z } from 'zod';
 import type { MetaResponse } from '@/api/types';
-import { readPreference, writePreference } from './storage';
+import { readPreference, removePreference, writePreference } from './storage';
 
 export const planLibraryKey = 'optivoyage-plan-library';
 export const planLibraryLimit = 20;
@@ -72,6 +72,11 @@ export function labelPlan(id: string, label: string) {
           : entry,
       ),
   );
+}
+
+export function resetPlanLibrary() {
+  usePlanLibrary.setState({ entries: [] });
+  return removePreference(planLibraryKey);
 }
 
 export function forgetPlan(id: string) {

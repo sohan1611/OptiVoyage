@@ -1,10 +1,10 @@
+import { Amount } from '@/components/ui/amount';
 import { Link } from '@tanstack/react-router';
 import { ApiError } from '@/api/client';
 import { usePlan } from '@/api/hooks';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
-import { formatINR } from '@/lib/format';
 import { labelPlan, type PlanLibraryEntry } from '@/lib/plan-library';
 import { solverLabel } from '@/lib/solver';
 
@@ -32,7 +32,7 @@ function LibraryRow({
         {label && <span className="min-w-0 break-all text-subtle">{id}</span>}
         {saved && (
           <span className="text-subtle">
-            {formatINR(saved.request.budget)} · {saved.request.mode} ·{' '}
+            {<Amount value={saved.request.budget} />} · {saved.request.mode} ·{' '}
             {solverLabel(saved.solver)}
           </span>
         )}

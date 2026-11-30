@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { z } from 'zod';
-import { readPreference, writePreference } from './storage';
+import { readPreference, removePreference, writePreference } from './storage';
 
 export const MIN_BUDGET = 5_000_000;
 export const MAX_BUDGET = 250_000_000;
@@ -63,6 +63,12 @@ export function savePlanningPreferences(value: PlanningPreferences) {
   preferences = schema.parse(value);
   listeners.forEach((notify) => notify());
   return writePreference(key, JSON.stringify(preferences));
+}
+
+export function resetPlanningPreferences() {
+  preferences = builtInPreferences;
+  listeners.forEach((notify) => notify());
+  return removePreference(key);
 }
 
 /** Returns defaults for a new plan, using the server’s budget when no browser override is set. */

@@ -1,3 +1,4 @@
+import { Amount } from '@/components/ui/amount';
 import type { ReactNode } from 'react';
 import { Card } from '@/components/ui/card';
 import {
@@ -9,12 +10,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import {
-  formatINR,
-  formatNumber,
-  formatPct,
-  formatSignedINR,
-} from '@/lib/format';
+import { formatNumber, formatPct } from '@/lib/format';
 import type { PlanComparison } from './comparison';
 
 type Value = PlanComparison['settings'][number]['a'];
@@ -22,16 +18,17 @@ type MetricFormat = PlanComparison['settings'][number]['format'];
 const inrOptions = { compact: false, decimals: 2 } as const;
 
 function formatValue(value: Value, kind?: MetricFormat) {
-  if (value === null) return 'Unavailable';
   if (typeof value === 'string') return value;
-  if (kind === 'money') return formatINR(value, inrOptions);
+  if (kind === 'money') return <Amount value={value} options={inrOptions} />;
+  if (value === null) return 'Unavailable';
   if (kind === 'percent') return formatPct(value, 2);
   return formatNumber(value, 2);
 }
 
 function formatDelta(value: number | null, kind: MetricFormat) {
+  if (kind === 'money')
+    return <Amount value={value} options={inrOptions} signed />;
   if (value === null) return 'Unavailable';
-  if (kind === 'money') return formatSignedINR(value, inrOptions);
   if (kind === 'percent')
     return `${value > 0 ? '+' : ''}${formatNumber(value * 100, 2)} pp`;
   return formatNumber(value, 2);
@@ -90,7 +87,10 @@ function NumericTable({
         ))}
         {!rows.length && (
           <TableRow>
-            <TableCell colSpan={4}>No spend in either plan.</TableCell>
+            <TableCell colSpan={4}>
+              No spend in either plan. Select a plan with buy lines to compare
+              allocations.
+            </TableCell>
           </TableRow>
         )}
       </TableBody>
@@ -182,18 +182,34 @@ export function ComparisonResults({
                 <TableCell>{status}</TableCell>
                 <TableCell>{formatNumber(aQuantity)}</TableCell>
                 <TableCell>{formatNumber(bQuantity)}</TableCell>
-                <TableCell>{formatINR(aSpend, inrOptions)}</TableCell>
-                <TableCell>{formatINR(bSpend, inrOptions)}</TableCell>
+                <TableCell>
+                  {<Amount value={aSpend} options={inrOptions} />}
+                </TableCell>
+                <TableCell>
+                  {<Amount value={bSpend} options={inrOptions} />}
+                </TableCell>
                 <TableCell>{formatDelta(delta, 'money')}</TableCell>
               </TableRow>
             ),
+          )}
+          {lines.changed.length === 0 && (
+            <TableRow>
+              <TableCell colSpan={7}>
+                No buy lines changed. Review the request settings for other
+                differences.
+              </TableCell>
+            </TableRow>
           )}
           <TableRow>
             <TableHead scope="row" colSpan={4}>
               Unchanged lines subtotal ({formatNumber(lines.unchangedCount)})
             </TableHead>
-            <TableCell>{formatINR(lines.unchanged, inrOptions)}</TableCell>
-            <TableCell>{formatINR(lines.unchanged, inrOptions)}</TableCell>
+            <TableCell>
+              {<Amount value={lines.unchanged} options={inrOptions} />}
+            </TableCell>
+            <TableCell>
+              {<Amount value={lines.unchanged} options={inrOptions} />}
+            </TableCell>
             <TableCell>{formatDelta(0, 'money')}</TableCell>
           </TableRow>
         </TableBody>
@@ -202,8 +218,12 @@ export function ComparisonResults({
             <TableHead scope="row" colSpan={4}>
               Total line spend
             </TableHead>
-            <TableCell>{formatINR(lines.totalA, inrOptions)}</TableCell>
-            <TableCell>{formatINR(lines.totalB, inrOptions)}</TableCell>
+            <TableCell>
+              {<Amount value={lines.totalA} options={inrOptions} />}
+            </TableCell>
+            <TableCell>
+              {<Amount value={lines.totalB} options={inrOptions} />}
+            </TableCell>
             <TableCell>{formatDelta(lines.delta, 'money')}</TableCell>
           </TableRow>
           {(lines.differenceA !== 0 || lines.differenceB !== 0) && (

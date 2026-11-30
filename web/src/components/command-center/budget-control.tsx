@@ -1,11 +1,14 @@
+import { Amount } from '@/components/ui/amount';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { formatINR } from '@/lib/format';
+import { formatExactINR, formatINR } from '@/lib/format';
+import { MIN_BUDGET, MAX_BUDGET } from '@/lib/planning-preferences';
 import { validateBudget } from './budget';
 
+const limitFormat = { compact: true, decimals: 0 } as const;
 const presets = [10_000_000, 25_000_000, 50_000_000, 100_000_000];
 const asInput = (value: number) =>
   formatINR(value, { compact: false, decimals: 2 });
@@ -59,7 +62,9 @@ export function BudgetControl({
               autoComplete="off"
             />
             <p id="budget-help" className="mt-2 text-xs text-subtle">
-              ₹50 L – ₹25 Cr · Enter rupees, L or Cr
+              <Amount value={MIN_BUDGET} options={limitFormat} /> –{' '}
+              <Amount value={MAX_BUDGET} options={limitFormat} /> · Enter
+              rupees, L or Cr
             </p>
             {error && (
               <p
@@ -87,10 +92,12 @@ export function BudgetControl({
               size="sm"
               variant={value === budget ? 'secondary' : 'outline'}
               aria-pressed={value === budget}
+              title={formatExactINR(value)}
+              className="group/amount-button"
               onClick={() => edit(asInput(value))}
               disabled={pending}
             >
-              {formatINR(value)}
+              {<Amount value={value} withinButton />}
             </Button>
           ))}
         </div>

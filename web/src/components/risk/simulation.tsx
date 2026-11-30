@@ -1,3 +1,4 @@
+import { Amount } from '@/components/ui/amount';
 import { GlossaryLabel } from '@/components/ui/glossary';
 import { EmptyState } from '@/components/ui/empty-state';
 import { QueryState } from '@/components/ui/query-state';
@@ -17,7 +18,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import { formatINR, formatPct } from '@/lib/format';
+import { formatPct } from '@/lib/format';
 import { RiskResults } from './results';
 import { isUnavailable, useCapability } from '@/api/capabilities';
 import { CapabilityNotice } from '@/components/ui/capability-notice';
@@ -189,8 +190,12 @@ export function RiskSimulation({ plan }: { plan: PlanResponse }) {
                     {report.stress_results.map((result) => (
                       <TableRow key={result.stress_id}>
                         <TableCell>{result.label}</TableCell>
-                        <TableCell>{formatINR(result.delta_profit)}</TableCell>
-                        <TableCell>{formatINR(result.cvar_95)}</TableCell>
+                        <TableCell>
+                          {<Amount value={result.delta_profit} />}
+                        </TableCell>
+                        <TableCell>
+                          {<Amount value={result.cvar_95} />}
+                        </TableCell>
                         <TableCell>{formatPct(result.prob_loss)}</TableCell>
                       </TableRow>
                     ))}

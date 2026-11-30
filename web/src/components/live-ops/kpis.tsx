@@ -1,7 +1,8 @@
+import { Amount } from '@/components/ui/amount';
 import { GlossaryLabel } from '@/components/ui/glossary';
 import type { SimSession } from '@/api/types';
 import { Card } from '@/components/ui/card';
-import { formatINR, formatNumber, formatPct } from '@/lib/format';
+import { formatNumber, formatPct } from '@/lib/format';
 
 export function LiveKpis({ session }: { session: SimSession }) {
   const kpis = session.kpis;
@@ -10,8 +11,13 @@ export function LiveKpis({ session }: { session: SimSession }) {
       {[
         {
           label: 'Realized profit',
-          value: formatINR(kpis.realized_profit),
-          detail: `Untouched plan ${formatINR(kpis.static_plan_profit)} · Delta ${formatINR(kpis.realized_profit - kpis.static_plan_profit)}`,
+          value: <Amount value={kpis.realized_profit} />,
+          detail: (
+            <>
+              Untouched plan <Amount value={kpis.static_plan_profit} /> · Delta{' '}
+              <Amount value={kpis.realized_profit - kpis.static_plan_profit} />
+            </>
+          ),
         },
         {
           label: 'Units sold',

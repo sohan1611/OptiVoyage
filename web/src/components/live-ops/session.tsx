@@ -16,7 +16,8 @@ import { Card } from '@/components/ui/card';
 import { EmptyState } from '@/components/ui/empty-state';
 import { ErrorCard } from '@/components/ui/error-card';
 import { QueryState } from '@/components/ui/query-state';
-import { formatINR, formatNumber } from '@/lib/format';
+import { Amount } from '@/components/ui/amount';
+import { formatNumber } from '@/lib/format';
 import { LiveKpis } from './kpis';
 import type { ActionChoice } from './alert-actions';
 import { AlertInbox } from './alert-inbox';
@@ -347,9 +348,14 @@ export function LiveSession({
                             {event.units !== null
                               ? `${formatNumber(event.units)} units`
                               : ''}
-                            {event.amount !== null
-                              ? ` ${formatINR(event.amount)}`
-                              : ''}
+                            {event.amount !== null ? (
+                              <>
+                                {' '}
+                                <Amount value={event.amount} />
+                              </>
+                            ) : (
+                              ''
+                            )}
                           </p>
                         )}
                       </li>

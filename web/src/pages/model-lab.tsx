@@ -136,7 +136,7 @@ export default function ModelLab() {
                 ) : (
                   <EmptyState
                     title="No data available"
-                    description="No calibration observations available."
+                    description="No calibration observations available. Review the overall metrics or inspect a product forecast in Demand Explorer."
                   />
                 )}
               </CardContent>

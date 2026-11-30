@@ -1,3 +1,4 @@
+import { Amount } from '@/components/ui/amount';
 import { GlossaryLabel } from '@/components/ui/glossary';
 import { useEffect } from 'react';
 import {
@@ -93,6 +94,10 @@ export function PlanKpis({
               <p className="mt-3 font-display text-2xl font-bold tabular-nums">
                 {values[index] == null ? (
                   <span title="Undefined when nothing is bought">—</span>
+                ) : formats[index] === formatINR ? (
+                  <Amount value={values[index]}>
+                    <Count value={values[index]} format={formatINR} />
+                  </Amount>
                 ) : (
                   <Count value={values[index]} format={formats[index]!} />
                 )}
@@ -101,7 +106,7 @@ export function PlanKpis({
                 <>
                   <p className="mt-2 text-xs text-subtle">
                     {formatPct(metrics.budget_utilization)} of{' '}
-                    {formatINR(metrics.budget)}
+                    {<Amount value={metrics.budget} />}
                   </p>
                   <div
                     role="progressbar"

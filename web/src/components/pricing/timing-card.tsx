@@ -1,3 +1,4 @@
+import { Amount } from '@/components/ui/amount';
 import { EmptyState } from '@/components/ui/empty-state';
 import { format, parseISO } from 'date-fns';
 import type { TimingAnalysis } from '@/api/types';
@@ -10,7 +11,7 @@ import {
 import { demandColors } from '@/components/charts/theme';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { formatINR, formatNumber, formatPct } from '@/lib/format';
+import { formatINRWithExact, formatNumber, formatPct } from '@/lib/format';
 
 export function TimingCard({ timing }: { timing: TimingAnalysis }) {
   const { resolvedTheme } = useTheme();
@@ -40,7 +41,7 @@ export function TimingCard({ timing }: { timing: TimingAnalysis }) {
           <div>
             <dt className="text-xs text-subtle">Expected rate change</dt>
             <dd className="mt-1 font-mono">
-              {formatINR(timing.expected_rate_change)}
+              {<Amount value={timing.expected_rate_change} />}
             </dd>
           </div>
           <div>
@@ -64,7 +65,7 @@ export function TimingCard({ timing }: { timing: TimingAnalysis }) {
                 ' Buy by ' +
                 format(parseISO(timing.buy_by), 'dd MMM yyyy') +
                 '; expected rate change ' +
-                formatINR(timing.expected_rate_change) +
+                formatINRWithExact(timing.expected_rate_change) +
                 '; availability ' +
                 formatPct(timing.availability_probability) +
                 '.'
@@ -81,7 +82,7 @@ export function TimingCard({ timing }: { timing: TimingAnalysis }) {
         ) : (
           <EmptyState
             title="No data available"
-            description="No purchase timing projections available."
+            description="No purchase timing projections available. Choose a different product or travel week."
           />
         )}
       </CardContent>

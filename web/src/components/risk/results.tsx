@@ -1,3 +1,5 @@
+import { Amount } from '@/components/ui/amount';
+import type { ReactNode } from 'react';
 import { GlossaryLabel } from '@/components/ui/glossary';
 import { EmptyState } from '@/components/ui/empty-state';
 import { useTheme } from '@/app/theme-context';
@@ -17,7 +19,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import { formatINR, formatNumber, formatPct } from '@/lib/format';
+import { formatINRWithExact, formatNumber, formatPct } from '@/lib/format';
 
 export function RiskResults({
   report,
@@ -28,14 +30,14 @@ export function RiskResults({
 }) {
   const { resolvedTheme } = useTheme();
   const colors = demandColors(resolvedTheme);
-  const kpis: [string, string][] = [
-    ['Expected profit', formatINR(report.expected_profit)],
-    ['σ · Profit volatility', formatINR(report.std)],
-    ['VaR₉₅', formatINR(report.var_95)],
-    ['CVaR₉₅', formatINR(report.cvar_95)],
+  const kpis: [string, ReactNode][] = [
+    ['Expected profit', <Amount value={report.expected_profit} />],
+    ['σ · Profit volatility', <Amount value={report.std} />],
+    ['VaR₉₅', <Amount value={report.var_95} />],
+    ['CVaR₉₅', <Amount value={report.cvar_95} />],
     ['P(loss)', formatPct(report.prob_loss)],
     ['Sell-through', formatPct(report.expected_sell_through)],
-    ['Unsold cost', formatINR(report.expected_unsold_cost)],
+    ['Unsold cost', <Amount value={report.expected_unsold_cost} />],
     ['Lost sales', formatNumber(report.expected_lost_sales_units) + ' units'],
   ];
   const concentration = [
@@ -118,11 +120,11 @@ export function RiskResults({
                 'Across ' +
                 formatNumber(report.n_scenarios) +
                 ' scenarios, expected profit ' +
-                formatINR(report.expected_profit) +
+                formatINRWithExact(report.expected_profit) +
                 ', VaR ' +
-                formatINR(report.var_95) +
+                formatINRWithExact(report.var_95) +
                 ', CVaR ' +
-                formatINR(report.cvar_95) +
+                formatINRWithExact(report.cvar_95) +
                 ', probability of loss ' +
                 formatPct(report.prob_loss) +
                 '.'
@@ -131,7 +133,7 @@ export function RiskResults({
           ) : (
             <EmptyState
               title="No data available"
-              description="No scenario distribution is available for this plan."
+              description="No scenario distribution is available for this plan. Choose a plan with buy lines and run the simulation again."
             />
           )}
           <p className="mt-3 text-xs text-subtle">
@@ -166,7 +168,7 @@ export function RiskResults({
                     (plan.lines.find((line) => line.line_id === item.line_id)
                       ?.product_name ?? item.line_id) +
                     ': CVaR contribution ' +
-                    formatINR(item.cvar_contribution) +
+                    formatINRWithExact(item.cvar_contribution) +
                     '.',
                 )
                 .join(' ')}
@@ -174,7 +176,7 @@ export function RiskResults({
           ) : (
             <EmptyState
               title="No data available"
-              description="No line risk contributions are available."
+              description="No line risk contributions are available. Simulate a plan with buy lines to see their contribution."
             />
           )}
         </CardContent>
@@ -208,9 +210,13 @@ export function RiskResults({
                         (line) => line.destination_id === row.destination_id,
                       )?.destination_name ?? row.destination_id}
                     </TableCell>
-                    <TableCell>{formatINR(row.spend)}</TableCell>
-                    <TableCell>{formatINR(row.expected_profit)}</TableCell>
-                    <TableCell>{formatINR(row.cvar_contribution)}</TableCell>
+                    <TableCell>{<Amount value={row.spend} />}</TableCell>
+                    <TableCell>
+                      {<Amount value={row.expected_profit} />}
+                    </TableCell>
+                    <TableCell>
+                      {<Amount value={row.cvar_contribution} />}
+                    </TableCell>
                   </TableRow>
                 ))}
               </TableBody>
@@ -218,7 +224,7 @@ export function RiskResults({
           ) : (
             <EmptyState
               title="No data available"
-              description="No destination exposure is available."
+              description="No destination exposure is available. Choose a plan with buy lines and run the simulation again."
             />
           )}
         </CardContent>

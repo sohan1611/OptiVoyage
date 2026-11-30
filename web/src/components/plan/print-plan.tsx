@@ -2,7 +2,7 @@ import { createPortal } from 'react-dom';
 import { format, parseISO } from 'date-fns';
 import { simulationLabel } from '@/lib/provenance';
 import type { MetaResponse, PlanResponse } from '@/api/types';
-import { formatINR, formatNumber, formatPct } from '@/lib/format';
+import { formatExactINR, formatNumber, formatPct } from '@/lib/format';
 
 export function PrintPlan({
   plan,
@@ -13,17 +13,17 @@ export function PrintPlan({
 }) {
   const metrics = plan.metrics;
   const kpis = [
-    ['Budget', formatINR(metrics.budget)],
-    ['Spend', formatINR(metrics.spend)],
+    ['Budget', formatExactINR(metrics.budget)],
+    ['Spend', formatExactINR(metrics.spend)],
     ['Budget utilization', formatPct(metrics.budget_utilization)],
-    ['Expected profit', formatINR(metrics.expected_profit)],
+    ['Expected profit', formatExactINR(metrics.expected_profit)],
     ['Expected ROI', formatPct(metrics.expected_roi)],
     ['Sell-through', formatPct(metrics.expected_sell_through)],
     [
       'CVaR 95',
       metrics.cvar_95 == null
         ? 'Unavailable for fast estimates'
-        : formatINR(metrics.cvar_95),
+        : formatExactINR(metrics.cvar_95),
     ],
     [
       'P(loss)',
@@ -88,10 +88,10 @@ export function PrintPlan({
                 </td>
                 <td>{format(parseISO(line.travel_week), 'dd MMM yyyy')}</td>
                 <td>{formatNumber(line.quantity)}</td>
-                <td>{formatINR(line.unit_cost, { compact: false })}</td>
-                <td>{formatINR(line.selling_price, { compact: false })}</td>
-                <td>{formatINR(line.spend, { compact: false })}</td>
-                <td>{formatINR(line.expected_profit, { compact: false })}</td>
+                <td>{formatExactINR(line.unit_cost)}</td>
+                <td>{formatExactINR(line.selling_price)}</td>
+                <td>{formatExactINR(line.spend)}</td>
+                <td>{formatExactINR(line.expected_profit)}</td>
                 <td>{formatPct(line.sell_through_probability)}</td>
                 <td>{format(parseISO(line.buy_by), 'dd MMM yyyy')}</td>
               </tr>

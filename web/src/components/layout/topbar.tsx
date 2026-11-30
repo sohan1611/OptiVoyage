@@ -1,15 +1,17 @@
+import { Amount } from '@/components/ui/amount';
 import { Assistant } from '@/components/assistant/assistant';
 import { DatasetBadge } from './dataset-badge';
 import { useMeta } from '@/api/hooks';
 import { useSelectedPlan } from '@/api/planning-store';
 import { useRouterState } from '@tanstack/react-router';
+import { PageSwitcher } from './page-switcher';
+import { HelpDialog } from '@/components/settings/help-dialog';
 import { Menu } from 'lucide-react';
 import { allNavItems } from './navigation';
 import { ThemeToggle } from './theme-toggle';
 import { Button } from '@/components/ui/button';
 import { SheetTrigger } from '@/components/ui/sheet';
 import { usePlanningPreferences } from '@/lib/planning-preferences';
-import { formatINR } from '@/lib/format';
 export function Topbar() {
   const { data: meta } = useMeta();
   const selected = useSelectedPlan();
@@ -32,13 +34,18 @@ export function Topbar() {
             <Menu />
           </Button>
         </SheetTrigger>
-        <span className="truncate text-sm font-semibold">
-          {page?.title ?? 'Console'}
-        </span>
-        <span className="mx-2 hidden h-4 border-l xl:block" />
-        <span className="hidden font-mono text-xs text-subtle xl:block">
-          Inventory intelligence
-        </span>
+        <nav aria-label="Breadcrumb" className="min-w-0 text-sm">
+          <ol className="flex flex-wrap items-baseline gap-x-1.5">
+            {page && (
+              <li className="text-subtle">
+                {page.group} <span aria-hidden="true">›</span>
+              </li>
+            )}
+            <li aria-current="page" className="font-semibold">
+              {page?.title ?? 'Console'}
+            </li>
+          </ol>
+        </nav>
       </div>
       <div className="flex max-w-full flex-wrap items-center gap-2">
         <DatasetBadge meta={meta} />
@@ -46,10 +53,17 @@ export function Topbar() {
           <span className="rounded-full border bg-card px-3 py-2 text-xs font-medium tabular-nums">
             Budget{' '}
             <span className="ml-1">
-              {formatINR(budget, { compact: number_display === 'compact' })}
+              {
+                <Amount
+                  value={budget}
+                  options={{ compact: number_display === 'compact' }}
+                />
+              }
             </span>
           </span>
         )}
+        <PageSwitcher />
+        <HelpDialog compact />
         <Assistant pageTitle={page?.title ?? 'Console'} />
         <ThemeToggle />
       </div>

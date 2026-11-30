@@ -165,12 +165,16 @@ describe('Pricing & Timing', () => {
     );
     openPricing();
     await screen.findByText(
-      'No price-response points available for this product and travel week.',
+      'No price-response points available for this product and travel week. Choose a different product or week.',
     );
     expect(
-      screen.getByText('No markdown steps recommended.'),
+      screen.getByText(
+        'No markdown steps recommended. Review the price response before changing the current price.',
+      ),
     ).toBeInTheDocument();
-    await screen.findByText('No purchase timing projections available.');
+    await screen.findByText(
+      'No purchase timing projections available. Choose a different product or travel week.',
+    );
   });
   it('creates a fallback plan when no latest plan is cached', async () => {
     const create = vi.spyOn(api, 'fastPlan');

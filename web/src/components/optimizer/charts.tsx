@@ -1,4 +1,4 @@
-import { formatINR, formatNumber } from '@/lib/format';
+import { formatINRWithExact, formatNumber } from '@/lib/format';
 import '@/components/charts/optimizer-runtime';
 import { useTheme } from '@/app/theme-context';
 import type { PlanResponse, Frontier } from '@/api/types';
@@ -33,9 +33,9 @@ export function AllocationCharts({ plan }: { plan: PlanResponse }) {
                 (destination) =>
                   destination.label +
                   ': ' +
-                  formatINR(destination.spend) +
+                  formatINRWithExact(destination.spend) +
                   ' spend, ' +
-                  formatINR(destination.expected_profit) +
+                  formatINRWithExact(destination.expected_profit) +
                   ' expected profit.',
               )
               .join(' ')}
@@ -56,11 +56,11 @@ export function AllocationCharts({ plan }: { plan: PlanResponse }) {
             ariaLabel="Budget flow through hotels and flights to destinations, including unallocated funds"
             summary={
               'Budget ' +
-              formatINR(plan.metrics.budget) +
+              formatINRWithExact(plan.metrics.budget) +
               '; allocated ' +
-              formatINR(plan.metrics.spend) +
+              formatINRWithExact(plan.metrics.spend) +
               '; unallocated ' +
-              formatINR(plan.metrics.budget - plan.metrics.spend) +
+              formatINRWithExact(plan.metrics.budget - plan.metrics.spend) +
               '.'
             }
           />
@@ -94,9 +94,9 @@ export function FrontierChart({
               'Risk appetite ' +
               formatNumber(point.risk_aversion, 2) +
               ': expected profit ' +
-              formatINR(point.expected_profit) +
+              formatINRWithExact(point.expected_profit) +
               ', CVaR ' +
-              formatINR(point.cvar_95) +
+              formatINRWithExact(point.cvar_95) +
               '.',
           )
           .join(' ')}

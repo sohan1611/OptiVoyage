@@ -1,3 +1,4 @@
+import { demoResetEvent } from '@/lib/storage';
 import { useEffect, useRef, useState } from 'react';
 import { useAssistantChat } from '@/api/assistant-hooks';
 import { ApiError } from '@/api/client';
@@ -46,6 +47,17 @@ export function useConversation(context: AssistantContext, available: boolean) {
   const chat = useAssistantChat();
   useEffect(() => saveConversation(thread), [thread]);
   useEffect(() => () => active.current?.abort(), []);
+  const resetMutation = chat.reset;
+  useEffect(() => {
+    const clear = () => {
+      active.current?.abort();
+      active.current = null;
+      resetMutation();
+      setThread({ shareContext: true, messages: [] });
+    };
+    window.addEventListener(demoResetEvent, clear);
+    return () => window.removeEventListener(demoResetEvent, clear);
+  }, [resetMutation]);
   useEffect(() => {
     if (!limit?.waiting || limit.at === undefined) return;
     const timer = setTimeout(

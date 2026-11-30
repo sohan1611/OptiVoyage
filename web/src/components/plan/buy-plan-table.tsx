@@ -16,7 +16,8 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { GlossaryDefinition } from '@/components/ui/glossary';
 import { Card, CardHeader, CardTitle } from '@/components/ui/card';
-import { formatINR, formatNumber, formatPct } from '@/lib/format';
+import { Amount } from '@/components/ui/amount';
+import { formatNumber, formatPct } from '@/lib/format';
 import { downloadPlanCsv } from './csv';
 import type { OfferEdits } from './offer-controls';
 import { LineDetails } from './line-details';
@@ -62,23 +63,26 @@ const columns: ColumnDef<typeof features, PlanLine>[] = [
   {
     accessorKey: 'unit_cost',
     header: 'Unit cost',
-    cell: ({ row }) => formatINR(row.original.unit_cost, { compact: false }),
+    cell: ({ row }) => (
+      <Amount value={row.original.unit_cost} options={{ compact: false }} />
+    ),
   },
   {
     accessorKey: 'selling_price',
     header: 'Sell price',
-    cell: ({ row }) =>
-      formatINR(row.original.selling_price, { compact: false }),
+    cell: ({ row }) => (
+      <Amount value={row.original.selling_price} options={{ compact: false }} />
+    ),
   },
   {
     accessorKey: 'spend',
     header: 'Spend',
-    cell: ({ row }) => formatINR(row.original.spend),
+    cell: ({ row }) => <Amount value={row.original.spend} />,
   },
   {
     accessorKey: 'expected_profit',
     header: 'Expected profit',
-    cell: ({ row }) => formatINR(row.original.expected_profit),
+    cell: ({ row }) => <Amount value={row.original.expected_profit} />,
   },
   {
     accessorKey: 'sell_through_probability',
@@ -153,9 +157,11 @@ export function BuyPlanTable({
               {formatNumber(plan.lines.length)} recommendations · Select a
               product for the full rationale
             </p>
-            {plan.empty_reason && (
+            {plan.lines.length === 0 && (
               <p role="status" className="mt-2 text-sm">
-                {emptyPlanText(plan.empty_reason)}
+                {plan.empty_reason
+                  ? emptyPlanText(plan.empty_reason)
+                  : 'This plan has no recommendations. Adjust the budget or filters in Optimizer Studio and run a new plan.'}
               </p>
             )}
           </div>

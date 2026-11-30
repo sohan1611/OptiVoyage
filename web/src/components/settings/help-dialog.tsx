@@ -1,0 +1,175 @@
+import { useState } from 'react';
+import { Link } from '@tanstack/react-router';
+import { CircleHelp } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogTitle,
+  DialogTrigger,
+} from '@/components/ui/dialog';
+import { allNavItems } from '@/components/layout/navigation';
+import { glossary } from '@/lib/glossary';
+import { simulationDescription } from '@/lib/provenance';
+import { resetDemoData } from '@/lib/reset-demo';
+
+type Screen = (typeof allNavItems)[number]['slug'];
+const workflow: { screens: Screen[]; instruction: string }[] = [
+  {
+    screens: ['opportunities'],
+    instruction: 'Discover inventory with strong margins and demand.',
+  },
+  {
+    screens: ['demand', 'model-lab'],
+    instruction:
+      'Check the forecast range and how well the model has performed.',
+  },
+  {
+    screens: ['optimizer'],
+    instruction:
+      'Set a maximum budget and run a plan with your risk and concentration limits.',
+  },
+  {
+    screens: ['compare'],
+    instruction:
+      'Compare settings, expected results and the lines each plan buys.',
+  },
+  {
+    screens: ['pricing', 'risk'],
+    instruction:
+      'Review buy deadlines, pricing and what could happen under weaker demand.',
+  },
+  {
+    screens: ['live-ops'],
+    instruction: 'Advance a simulated session and review its inventory alerts.',
+  },
+  {
+    screens: ['proof'],
+    instruction:
+      'Compare seasonal results with the baseline strategies and hindsight benchmark.',
+  },
+];
+
+function ScreenLink({ slug }: { slug: Screen }) {
+  return (
+    <DialogClose asChild>
+      <Link
+        to={'/app/' + slug}
+        className="text-info underline underline-offset-4"
+      >
+        {allNavItems.find((page) => page.slug === slug)?.title}
+      </Link>
+    </DialogClose>
+  );
+}
+
+export function HelpDialog({ compact = false }: { compact?: boolean }) {
+  const [status, setStatus] = useState('');
+  return (
+    <Dialog>
+      <DialogTrigger asChild>
+        {compact ? (
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label="Help & methodology"
+            title="Help & methodology"
+          >
+            <CircleHelp aria-hidden="true" />
+          </Button>
+        ) : (
+          <Button variant="outline">Help &amp; methodology</Button>
+        )}
+      </DialogTrigger>
+      <DialogContent className="max-w-2xl">
+        <DialogTitle className="pr-6">Help &amp; methodology</DialogTitle>
+        <DialogDescription>{simulationDescription}</DialogDescription>
+        <section aria-labelledby="help-workflow">
+          <h3 id="help-workflow" className="mb-2 font-semibold">
+            Decision workflow
+          </h3>
+          <p className="mb-2 text-sm">
+            Start in <ScreenLink slug="command-center" /> for the current plan.
+            Edit your defaults in <ScreenLink slug="settings" />.
+          </p>
+          <ol className="list-decimal space-y-2 pl-5 text-sm">
+            {workflow.map(({ screens, instruction }) => (
+              <li key={screens[0]}>
+                {instruction}{' '}
+                {screens.map((slug, index) => (
+                  <span key={slug}>
+                    {index > 0 && ' · '}
+                    <ScreenLink slug={slug} />
+                  </span>
+                ))}
+              </li>
+            ))}
+          </ol>
+        </section>
+        <section aria-labelledby="help-glossary">
+          <h3 id="help-glossary" className="mb-2 font-semibold">
+            Glossary
+          </h3>
+          <dl className="grid gap-3 text-sm sm:grid-cols-2">
+            {glossary.map(([term, , definition]) => (
+              <div key={term}>
+                <dt className="font-medium">{term}</dt>
+                <dd className="text-subtle">{definition}</dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+        <div className="space-y-2 border-t pt-3">
+          <Dialog>
+            <DialogTrigger asChild>
+              <Button variant="outline" className="h-auto whitespace-normal">
+                Reset this browser’s demo data
+              </Button>
+            </DialogTrigger>
+            <DialogContent>
+              <DialogTitle className="pr-6">
+                Reset this browser’s demo data?
+              </DialogTitle>
+              <DialogDescription>
+                The reset clears these local records.
+              </DialogDescription>
+              <ul className="list-disc space-y-1 pl-5 text-sm">
+                <li>Planning preferences</li>
+                <li>Recent plan IDs and labels</li>
+                <li>Assistant conversation in this tab</li>
+                <li>Alert snoozes in this tab</li>
+              </ul>
+              <DialogFooter>
+                <DialogClose asChild>
+                  <Button variant="outline">Cancel</Button>
+                </DialogClose>
+                <DialogClose asChild>
+                  <Button
+                    variant="coral"
+                    onClick={() =>
+                      setStatus(
+                        resetDemoData()
+                          ? 'Browser demo data reset.'
+                          : 'Demo data reset for this visit. Browser storage could not be cleared.',
+                      )
+                    }
+                  >
+                    Reset demo data
+                  </Button>
+                </DialogClose>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
+          {status && (
+            <p role="status" className="text-sm text-subtle">
+              {status}
+            </p>
+          )}
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}

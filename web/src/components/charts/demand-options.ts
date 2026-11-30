@@ -1,4 +1,4 @@
-﻿import type { DemandHeatmap, ItemForecast } from '@/api/types';
+import type { DemandHeatmap, ItemForecast } from '@/api/types';
 import type { ChartOption } from './echarts';
 import { formatNumber, formatPct } from '@/lib/format';
 
@@ -125,6 +125,7 @@ export function buildFanChartOption(
     xAxis: { type: 'time' },
     yAxis: {
       type: 'value',
+      name: 'Demand (units)',
       axisLabel: { formatter: (value: number) => formatNumber(value) },
     },
     dataZoom: [

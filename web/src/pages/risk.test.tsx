@@ -236,13 +236,17 @@ describe('Risk Lab', () => {
     openRisk([plan]);
     await simulate();
     await screen.findByText(
-      'No scenario distribution is available for this plan.',
+      'No scenario distribution is available for this plan. Choose a plan with buy lines and run the simulation again.',
     );
     expect(
-      screen.getByText('No line risk contributions are available.'),
+      screen.getByText(
+        'No line risk contributions are available. Simulate a plan with buy lines to see their contribution.',
+      ),
     ).toBeInTheDocument();
     expect(
-      screen.getByText('No destination exposure is available.'),
+      screen.getByText(
+        'No destination exposure is available. Choose a plan with buy lines and run the simulation again.',
+      ),
     ).toBeInTheDocument();
   });
   it('retries a missing initial plan', async () => {

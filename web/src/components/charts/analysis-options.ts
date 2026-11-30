@@ -7,7 +7,12 @@ import type {
 } from '@/api/types';
 import type { ChartOption } from './echarts';
 import type { demandColors } from './theme';
-import { formatINR, formatNumber, formatPct } from '@/lib/format';
+import {
+  formatINR,
+  formatINRWithExact,
+  formatNumber,
+  formatPct,
+} from '@/lib/format';
 
 type Colors = ReturnType<typeof demandColors>;
 const moneyAxis = (value: number) => formatINR(value);
@@ -29,7 +34,7 @@ export function buildRiskDistributionOption(
         const point = Array.isArray(params) ? params[0] : params;
         const value = point?.value;
         return Array.isArray(value)
-          ? `${formatINR(Number(value[0]))} to ${formatINR(Number(value[1]))}\n${formatNumber(Number(value[2]))} scenarios`
+          ? `${formatINRWithExact(Number(value[0]))} to ${formatINRWithExact(Number(value[1]))}\n${formatNumber(Number(value[2]))} scenarios`
           : '';
       },
     },
@@ -79,7 +84,7 @@ export function buildRiskDistributionOption(
               xAxis: -report.var_95,
               lineStyle: { color: colors.red },
               label: {
-                formatter: `VaR₉₅ loss ${formatINR(report.var_95)}`,
+                formatter: `VaR₉₅ loss ${formatINRWithExact(report.var_95)}`,
                 position: 'insideEndTop',
               },
             },
@@ -97,7 +102,7 @@ export function buildRiskDistributionOption(
           data: [
             [
               {
-                name: `CVaR₉₅ · Worst 5% average loss ${formatINR(report.cvar_95)}`,
+                name: `CVaR₉₅ · Worst 5% average loss ${formatINRWithExact(report.cvar_95)}`,
                 xAxis: lower,
               },
               { xAxis: -report.var_95 },
@@ -122,9 +127,14 @@ export function buildRiskContributionsOption(
     grid: { left: 8, right: 24, top: 15, bottom: 25, containLabel: true },
     tooltip: {
       renderMode: 'richText',
-      valueFormatter: (value) => formatINR(Number(value)),
+      valueFormatter: (value) =>
+        value == null ? '—' : formatINRWithExact(Number(value)),
     },
-    xAxis: { type: 'value', axisLabel: { formatter: moneyAxis } },
+    xAxis: {
+      type: 'value',
+      name: 'CVaR contribution (INR)',
+      axisLabel: { formatter: moneyAxis },
+    },
     yAxis: {
       type: 'category',
       inverse: true,
@@ -162,7 +172,7 @@ export function buildPriceResponseOption(
         const points = Array.isArray(params) ? params : [params];
         const first = points[0]?.value;
         const price = Array.isArray(first)
-          ? formatINR(Number(first[0])) + ' / unit'
+          ? formatINRWithExact(Number(first[0])) + ' / unit'
           : '';
         return [
           price,
@@ -170,7 +180,7 @@ export function buildPriceResponseOption(
             const value = Array.isArray(point.value)
               ? Number(point.value[1])
               : Number(point.value);
-            return `${point.seriesName ?? ''}: ${point.seriesName === 'Expected demand' ? formatNumber(value, 1) + ' units' : formatINR(value)}`;
+            return `${point.seriesName ?? ''}: ${point.seriesName === 'Expected demand' ? formatNumber(value, 1) + ' units' : formatINRWithExact(value)}`;
           }),
         ].join('\n');
       },
@@ -295,7 +305,7 @@ export function buildTimingOption(
             const value = Array.isArray(point.value)
               ? Number(point.value[1])
               : Number(point.value);
-            return `${point.seriesName ?? ''}: ${point.seriesName === 'Availability probability' ? formatPct(value) : formatINR(value)}`;
+            return `${point.seriesName ?? ''}: ${point.seriesName === 'Availability probability' ? formatPct(value) : formatINRWithExact(value)}`;
           }),
         ].join('\n');
       },

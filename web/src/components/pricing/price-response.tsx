@@ -1,3 +1,4 @@
+import { Amount } from '@/components/ui/amount';
 import { EmptyState } from '@/components/ui/empty-state';
 import type { PricingCurve } from '@/api/types';
 import { useTheme } from '@/app/theme-context';
@@ -14,7 +15,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import { formatINR, formatNumber } from '@/lib/format';
+import { formatINRWithExact, formatNumber } from '@/lib/format';
 
 export function PriceResponse({ curve }: { curve: PricingCurve }) {
   const { resolvedTheme } = useTheme();
@@ -39,7 +40,7 @@ export function PriceResponse({ curve }: { curve: PricingCurve }) {
             ).map(([label, value]) => (
               <div key={label}>
                 <dt className="text-xs text-subtle">{label}</dt>
-                <dd className="mt-1 font-mono">{formatINR(value)}</dd>
+                <dd className="mt-1 font-mono">{<Amount value={value} />}</dd>
               </div>
             ))}
           </dl>
@@ -55,20 +56,20 @@ export function PriceResponse({ curve }: { curve: PricingCurve }) {
               ariaLabel="Expected profit and expected demand versus selling price with current and optimal price markers"
               summary={
                 'Current price ' +
-                formatINR(curve.current_price) +
+                formatINRWithExact(curve.current_price) +
                 ', optimal price ' +
-                formatINR(curve.optimal_price) +
+                formatINRWithExact(curve.optimal_price) +
                 ', market rate ' +
-                formatINR(curve.market_rate) +
+                formatINRWithExact(curve.market_rate) +
                 ', unit cost ' +
-                formatINR(curve.unit_cost) +
+                formatINRWithExact(curve.unit_cost) +
                 '.'
               }
             />
           ) : (
             <EmptyState
               title="No data available"
-              description="No price-response points available for this product and travel week."
+              description="No price-response points available for this product and travel week. Choose a different product or week."
             />
           )}
         </CardContent>
@@ -91,7 +92,7 @@ export function PriceResponse({ curve }: { curve: PricingCurve }) {
                 {curve.markdown_ladder.map((step, index) => (
                   <TableRow key={`${step.days_before}-${index}`}>
                     <TableCell>{formatNumber(step.days_before)}</TableCell>
-                    <TableCell>{formatINR(step.price)}</TableCell>
+                    <TableCell>{<Amount value={step.price} />}</TableCell>
                     <TableCell>{step.trigger}</TableCell>
                   </TableRow>
                 ))}
@@ -100,7 +101,7 @@ export function PriceResponse({ curve }: { curve: PricingCurve }) {
           ) : (
             <EmptyState
               title="No data available"
-              description="No markdown steps recommended."
+              description="No markdown steps recommended. Review the price response before changing the current price."
             />
           )}
         </CardContent>

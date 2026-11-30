@@ -17,6 +17,7 @@ export function DriversPanel({ item }: { item: ItemForecast }) {
       grid: { left: 8, right: 50, top: 8, bottom: 24, containLabel: true },
       xAxis: {
         type: 'value',
+        name: 'Demand contribution (units)',
         axisLabel: { formatter: (value: number) => formatNumber(value) },
       },
       yAxis: {

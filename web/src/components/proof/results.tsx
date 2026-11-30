@@ -1,3 +1,4 @@
+import { Amount } from '@/components/ui/amount';
 import { GlossaryLabel } from '@/components/ui/glossary';
 import type { BacktestReport } from '@/api/types';
 import { EChart } from '@/components/charts/EChart';
@@ -6,12 +7,7 @@ import {
   buildStrategyBarsOption,
 } from '@/components/charts/operations-options';
 import { Card } from '@/components/ui/card';
-import {
-  formatINR,
-  formatNumber,
-  formatPct,
-  formatSignedINR,
-} from '@/lib/format';
+import { formatNumber, formatPct } from '@/lib/format';
 import {
   compareNewsvendor,
   seasonName,
@@ -29,8 +25,8 @@ export function ProofResults({ report }: { report: BacktestReport }) {
           Realized profit by season
         </h2>
         <p className="mt-2 text-sm text-subtle">
-          Simulated market · {formatINR(report.request.budget)} budget per
-          strategy and season · Seed {formatNumber(report.request.seed)} ·
+          Simulated market · {<Amount value={report.request.budget} />} budget
+          per strategy and season · Seed {formatNumber(report.request.seed)} ·
           Decision lead {formatNumber(report.request.decision_lead_weeks)}{' '}
           weeks. Decisions use the information available at the time.
         </p>
@@ -88,12 +84,12 @@ export function ProofResults({ report }: { report: BacktestReport }) {
                     <GlossaryLabel label={strategyNames[row.strategy]} />
                   </th>
                   <td className="p-3 whitespace-nowrap">
-                    {formatINR(row.total_realized_profit)}
+                    {<Amount value={row.total_realized_profit} />}
                   </td>
                   <td className="p-3">{formatPct(row.mean_roi)}</td>
                   <td className="p-3">{formatPct(row.mean_sell_through)}</td>
                   <td className="p-3 whitespace-nowrap">
-                    {formatINR(row.worst_season_profit)}
+                    {<Amount value={row.worst_season_profit} />}
                     <span className="block text-xs text-subtle">
                       {seasonName(
                         report.results.find(
@@ -110,9 +106,11 @@ export function ProofResults({ report }: { report: BacktestReport }) {
                       : formatPct(row.share_of_oracle)}
                   </td>
                   <td className="p-3 whitespace-nowrap">
-                    {row.mean_worst5_profit === null
-                      ? 'Unavailable'
-                      : formatINR(row.mean_worst5_profit)}
+                    {row.mean_worst5_profit === null ? (
+                      'Unavailable'
+                    ) : (
+                      <Amount value={row.mean_worst5_profit} />
+                    )}
                   </td>
                 </tr>
               ))}
@@ -134,12 +132,18 @@ export function ProofResults({ report }: { report: BacktestReport }) {
               Total profit difference (INR)
             </dt>
             <dd className="font-mono">
-              {comparison.totalDelta === null
-                ? 'Unavailable'
-                : formatSignedINR(comparison.totalDelta, {
+              {comparison.totalDelta === null ? (
+                'Unavailable'
+              ) : (
+                <Amount
+                  value={comparison.totalDelta}
+                  options={{
                     compact: false,
                     decimals: 2,
-                  })}
+                  }}
+                  signed
+                />
+              )}
             </dd>
           </div>
           <div>
@@ -177,20 +181,32 @@ export function ProofResults({ report }: { report: BacktestReport }) {
                     {seasonName(season)}
                   </th>
                   <td className="p-2 whitespace-nowrap">
-                    {profit === null
-                      ? 'Unavailable'
-                      : formatSignedINR(profit, {
+                    {profit === null ? (
+                      'Unavailable'
+                    ) : (
+                      <Amount
+                        value={profit}
+                        options={{
                           compact: false,
                           decimals: 2,
-                        })}
+                        }}
+                        signed
+                      />
+                    )}
                   </td>
                   <td className="p-2 whitespace-nowrap">
-                    {worst5Profit === null
-                      ? 'Unavailable'
-                      : formatSignedINR(worst5Profit, {
+                    {worst5Profit === null ? (
+                      'Unavailable'
+                    ) : (
+                      <Amount
+                        value={worst5Profit}
+                        options={{
                           compact: false,
                           decimals: 2,
-                        })}
+                        }}
+                        signed
+                      />
+                    )}
                   </td>
                 </tr>
               ))}

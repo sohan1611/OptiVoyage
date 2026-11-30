@@ -2,7 +2,14 @@ import type { ComponentProps } from 'react';
 import { cn } from '@/lib/utils';
 export function Table({ className, ...props }: ComponentProps<'table'>) {
   return (
-    <div className="relative w-full overflow-x-auto">
+    <div
+      className="relative w-full min-w-0 overflow-x-auto"
+      role={props['aria-label'] ? 'region' : undefined}
+      aria-label={
+        props['aria-label'] ? props['aria-label'] + ' scroll area' : undefined
+      }
+      tabIndex={props['aria-label'] ? 0 : undefined}
+    >
       <table
         className={cn('w-full caption-bottom text-sm', className)}
         {...props}

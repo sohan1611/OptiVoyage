@@ -6,18 +6,25 @@ function precision(decimals: number): number {
     ? Math.min(20, Math.max(0, Math.trunc(decimals)))
     : 0;
 }
+const numberFormats = new Map<number, Intl.NumberFormat>();
 function grouped(value: number, decimals: number): string {
-  return new Intl.NumberFormat('en-IN', {
-    minimumFractionDigits: decimals,
-    maximumFractionDigits: decimals,
-  }).format(value);
+  let formatter = numberFormats.get(decimals);
+  if (!formatter) {
+    formatter = new Intl.NumberFormat('en-IN', {
+      minimumFractionDigits: decimals,
+      maximumFractionDigits: decimals,
+    });
+    numberFormats.set(decimals, formatter);
+  }
+  return formatter.format(value);
 }
 /** Formats rupees with Indian grouping; compact lakh/crore values default to two decimals. */
 export function formatINR(
-  value: number,
+  value: number | null | undefined,
   options: { compact?: boolean; decimals?: number } = {},
 ): string {
-  if (!Number.isFinite(value)) return dash;
+  if (value == null || !Number.isFinite(value)) return dash;
+  if (value === 0) return '₹0';
   const amount = Math.abs(value);
   const compact =
     options.compact ?? planningPreferences().number_display === 'compact';
@@ -44,6 +51,25 @@ export function formatSignedINR(
   return (
     (Number.isFinite(value) && value > 0 ? '+' : '') + formatINR(value, options)
   );
+}
+
+/** Formats the full amount in rupees, retaining paise when present. */
+export function formatExactINR(value: number | null | undefined): string {
+  if (value == null || !Number.isFinite(value)) return dash;
+  return formatINR(value, {
+    compact: false,
+    decimals: Number.isInteger(value) ? 0 : 2,
+  });
+}
+
+/** Adds the full rupee value to compact money in text-only surfaces such as chart tooltips. */
+export function formatINRWithExact(
+  value: number | null | undefined,
+  options?: Parameters<typeof formatINR>[1],
+): string {
+  const display = formatINR(value, options);
+  const exact = formatExactINR(value);
+  return display === exact ? display : `${display} (${exact})`;
 }
 
 /** Formats a finite number with en-IN grouping and a true minus sign. */

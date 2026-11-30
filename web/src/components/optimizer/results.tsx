@@ -1,3 +1,4 @@
+import { Amount } from '@/components/ui/amount';
 import { GlossaryLabel } from '@/components/ui/glossary';
 import type { PlanResponse } from '@/api/types';
 import { Card } from '@/components/ui/card';
@@ -8,7 +9,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from '@/components/ui/tooltip';
-import { formatINR, formatPct, formatSignedINR } from '@/lib/format';
+import { formatPct } from '@/lib/format';
 
 export function RiskUnavailable({
   reason = 'Available after exact optimization',
@@ -41,16 +42,22 @@ export function OptimizerKpis({
 }) {
   const metrics = plan?.metrics;
   const values = [
-    ['Spend / budget', metrics ? formatINR(metrics.spend) : '—'],
-    ['Expected profit', metrics ? formatINR(metrics.expected_profit) : '—'],
+    ['Spend / budget', metrics ? <Amount value={metrics.spend} /> : '—'],
+    [
+      'Expected profit',
+      metrics ? <Amount value={metrics.expected_profit} /> : '—',
+    ],
     ['Expected ROI', metrics ? formatPct(metrics.expected_roi) : '—'],
     ['Sell-through', metrics ? formatPct(metrics.expected_sell_through) : '—'],
-    ['CVaR₉₅', metrics?.cvar_95 != null ? formatINR(metrics.cvar_95) : null],
+    [
+      'CVaR₉₅',
+      metrics?.cvar_95 != null ? <Amount value={metrics.cvar_95} /> : null,
+    ],
     [
       'P(loss)',
       metrics?.prob_loss != null ? formatPct(metrics.prob_loss) : null,
     ],
-  ];
+  ] as const;
   return (
     <div
       className="grid min-w-0 gap-3 sm:grid-cols-2 2xl:grid-cols-3"
@@ -81,7 +88,7 @@ export function OptimizerKpis({
           )}
           {index === 0 && metrics && (
             <p className="mt-2 text-xs text-subtle">
-              of {formatINR(metrics.budget)} ·{' '}
+              of {<Amount value={metrics.budget} />} ·{' '}
               {formatPct(metrics.budget_utilization)}
             </p>
           )}
@@ -112,9 +119,15 @@ export function PlanDelta({
         <div>
           <dt className="text-subtle">Profit Δ</dt>
           <dd className="mt-1 font-mono">
-            {formatSignedINR(
-              plan.metrics.expected_profit - baseline.metrics.expected_profit,
-            )}
+            {
+              <Amount
+                value={
+                  plan.metrics.expected_profit -
+                  baseline.metrics.expected_profit
+                }
+                signed
+              />
+            }
           </dd>
         </div>
         <div>
@@ -123,7 +136,7 @@ export function PlanDelta({
           </dt>
           <dd className="mt-1 font-mono">
             {cvar != null && previousCvar != null ? (
-              formatSignedINR(cvar - previousCvar)
+              <Amount value={cvar - previousCvar} signed />
             ) : (
               <RiskUnavailable reason="The fast estimate has no CVaR baseline" />
             )}

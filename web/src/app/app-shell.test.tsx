@@ -8,6 +8,12 @@ import { api } from '@/api/client';
 import { opportunities } from '@/mocks/demand-fixtures';
 import { mockPlan } from '@/mocks/fixtures';
 import { plans } from '@/mocks/optimizer-fixtures';
+import { labelPlan, rememberPlan } from '@/lib/plan-library';
+import { assistantStorageKey, alertSnoozePrefix } from '@/lib/storage';
+import {
+  savePlanningPreferences,
+  builtInPreferences,
+} from '@/lib/planning-preferences';
 import { allNavItems } from '@/components/layout/navigation';
 vi.mock('@/components/charts/EChart', () => ({
   EChart: ({ ariaLabel }: { ariaLabel: string }) => (
@@ -134,6 +140,132 @@ describe('console shell', () => {
       ),
     );
   });
+  it('groups pages by lifecycle and shows the current breadcrumb', async () => {
+    await openRoute('/app/risk');
+    const nav = within(
+      await screen.findByRole('navigation', { name: 'Main navigation' }),
+    );
+    const groups = [
+      ['Overview', ['Command Center']],
+      ['Discover', ['Opportunities', 'Demand Explorer']],
+      [
+        'Plan',
+        ['Optimizer Studio', 'Compare plans', 'Pricing & Timing', 'Risk Lab'],
+      ],
+      ['Execute', ['Live Ops']],
+      ['Evaluate', ['Proof', 'Model Lab']],
+      ['Admin', ['Settings']],
+    ] as const;
+    for (const [label, names] of groups) {
+      const region = within(nav.getByRole('region', { name: label }));
+      expect(
+        region
+          .getAllByRole('link')
+          .map((link) => link.getAttribute('aria-label')),
+      ).toEqual(names);
+    }
+    expect(
+      screen.getByRole('navigation', { name: 'Breadcrumb' }),
+    ).toHaveTextContent(/Plan ›\s*Risk Lab/);
+  });
+
+  it('switches pages with Ctrl+K and retains the plan, then opens a recent plan by label', async () => {
+    const current = mockPlan({ budget: 25_000_000 });
+    const recent = mockPlan({ budget: 50_000_000 });
+    plans.set(current.plan_id, current);
+    plans.set(recent.plan_id, recent);
+    rememberPlan(recent.plan_id);
+    labelPlan(recent.plan_id, 'Spring allocation');
+    const { router } = await openRoute('/app/risk?plan=' + current.plan_id);
+    await userEvent.keyboard('{Control>}k{/Control}');
+    const switcher = within(
+      await screen.findByRole('dialog', { name: 'Switch page' }),
+    );
+    const search = switcher.getByRole('combobox', {
+      name: 'Search pages and recent plans',
+    });
+    expect(search).toHaveFocus();
+    await userEvent.type(search, 'pricing');
+    await userEvent.keyboard('{Enter}');
+    expect(
+      await screen.findByRole('heading', { name: 'Pricing & Timing' }),
+    ).toBeVisible();
+    expect(router.state.location.search.plan).toBe(current.plan_id);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Switch page' }));
+    const again = within(
+      await screen.findByRole('dialog', { name: 'Switch page' }),
+    );
+    await userEvent.type(again.getByRole('combobox'), 'spring allocation');
+    expect(again.getByRole('option', { name: /Recent plans/ })).toBeVisible();
+    await userEvent.keyboard('{Enter}');
+    await screen.findByRole('heading', { name: 'Command Center', level: 1 });
+    expect(router.state.location.search.plan).toBe(recent.plan_id);
+  });
+
+  it('opens help from the top bar or Settings and resets scoped storage only after confirmation', async () => {
+    savePlanningPreferences({ ...builtInPreferences, budget: 25_000_000 });
+    rememberPlan('demo-plan');
+    sessionStorage.setItem(
+      assistantStorageKey,
+      JSON.stringify({
+        shareContext: false,
+        messages: [{ role: 'user', content: 'Saved question' }],
+      }),
+    );
+    sessionStorage.setItem(alertSnoozePrefix + 'session', 'fixture');
+    sessionStorage.setItem('unrelated-session-key', 'keep');
+    await openRoute('/app/settings');
+    const topHelp = within(screen.getByRole('banner')).getByRole('button', {
+      name: 'Help & methodology',
+    });
+    await userEvent.click(topHelp);
+    let help = within(
+      await screen.findByRole('dialog', { name: 'Help & methodology' }),
+    );
+    expect(help.getByRole('heading', { name: 'Glossary' })).toBeVisible();
+    expect(help.getByRole('link', { name: 'Compare plans' })).toHaveAttribute(
+      'href',
+      '/app/compare',
+    );
+    expect(help.getByText(/inventory is simulated/i)).toBeVisible();
+    await userEvent.keyboard('{Escape}');
+    expect(topHelp).toHaveFocus();
+
+    await userEvent.click(
+      within(screen.getByRole('main')).getByRole('button', {
+        name: 'Help & methodology',
+      }),
+    );
+    help = within(
+      await screen.findByRole('dialog', { name: 'Help & methodology' }),
+    );
+    const reset = help.getByRole('button', { name: /Reset this browser/ });
+    await userEvent.click(reset);
+    let confirm = within(
+      await screen.findByRole('dialog', { name: /Reset this browser/ }),
+    );
+    expect(confirm.getByRole('list')).toHaveTextContent(
+      'Assistant conversation',
+    );
+    expect(confirm.getByRole('list')).toHaveTextContent('Alert snoozes');
+    await userEvent.click(confirm.getByRole('button', { name: 'Cancel' }));
+    expect(sessionStorage.getItem(assistantStorageKey)).toBeTruthy();
+    await userEvent.click(reset);
+    confirm = within(
+      await screen.findByRole('dialog', { name: /Reset this browser/ }),
+    );
+    await userEvent.click(
+      confirm.getByRole('button', { name: 'Reset demo data' }),
+    );
+    expect(await help.findByText('Browser demo data reset.')).toBeVisible();
+    expect(sessionStorage.getItem(assistantStorageKey)).toBeNull();
+    expect(sessionStorage.getItem(alertSnoozePrefix + 'session')).toBeNull();
+    expect(sessionStorage.getItem('unrelated-session-key')).toBe('keep');
+    expect(localStorage.getItem('optivoyage-plan-library')).toBeNull();
+    expect(localStorage.getItem('optivoyage-planning-preferences')).toBeNull();
+  });
+
   it('renders every nav link', async () => {
     await openRoute();
     expect(

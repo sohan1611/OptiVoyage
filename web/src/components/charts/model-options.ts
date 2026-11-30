@@ -9,6 +9,7 @@ registerECharts([MarkLineComponent]);
 export type ModelColors = { coral: string; blue: string; muted: string };
 const percentAxis = {
   type: 'value' as const,
+  name: 'Rate (%)',
   min: 0,
   axisLabel: { formatter: (value: number) => formatPct(value, 0) },
 };

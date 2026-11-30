@@ -1,3 +1,4 @@
+import { Amount } from '@/components/ui/amount';
 import { useState } from 'react';
 import { format, parseISO } from 'date-fns';
 import type { ExcludedOffer, PlanResponse } from '@/api/types';
@@ -11,7 +12,6 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import { formatINR } from '@/lib/format';
 import { constraintNames, formatConstraint } from './constraint-format';
 import { ExcludeOfferButton, type OfferEdits } from './offer-controls';
 
@@ -159,10 +159,20 @@ export function PlanDiagnostics({
                               <p>{offer.detail}</p>
                             </TableCell>
                             <TableCell className="whitespace-nowrap">
-                              {formatINR(offer.unit_cost, money)}
+                              {
+                                <Amount
+                                  value={offer.unit_cost}
+                                  options={money}
+                                />
+                              }
                             </TableCell>
                             <TableCell className="whitespace-nowrap">
-                              {formatINR(offer.expected_unit_margin, money)}
+                              {
+                                <Amount
+                                  value={offer.expected_unit_margin}
+                                  options={money}
+                                />
+                              }
                             </TableCell>
                             <TableCell>
                               <ExcludeOfferButton

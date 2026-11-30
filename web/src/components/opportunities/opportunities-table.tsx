@@ -1,3 +1,4 @@
+import { Amount } from '@/components/ui/amount';
 import { useMemo, useRef, useState } from 'react';
 import { format, parseISO } from 'date-fns';
 import {
@@ -11,7 +12,7 @@ import {
 import { useVirtualizer } from '@tanstack/react-virtual';
 import type { OpportunityPage } from '@/api/types';
 import { Badge } from '@/components/ui/badge';
-import { formatINR, formatNumber, formatPct } from '@/lib/format';
+import { formatNumber, formatPct } from '@/lib/format';
 import { OpportunityDetails } from './details';
 
 type Opportunity = OpportunityPage['items'][number];
@@ -95,13 +96,16 @@ function columnsFor(
     {
       accessorKey: 'unit_cost',
       header: 'Unit cost',
-      cell: ({ row }) => formatINR(row.original.unit_cost, { compact: false }),
+      cell: ({ row }) => (
+        <Amount value={row.original.unit_cost} options={{ compact: false }} />
+      ),
     },
     {
       accessorKey: 'market_rate',
       header: 'Market rate',
-      cell: ({ row }) =>
-        formatINR(row.original.market_rate, { compact: false }),
+      cell: ({ row }) => (
+        <Amount value={row.original.market_rate} options={{ compact: false }} />
+      ),
     },
     {
       accessorKey: 'rate_discount',
@@ -123,7 +127,9 @@ function columnsFor(
     {
       accessorKey: 'margin',
       header: 'Margin',
-      cell: ({ row }) => formatINR(row.original.margin, { compact: false }),
+      cell: ({ row }) => (
+        <Amount value={row.original.margin} options={{ compact: false }} />
+      ),
     },
     {
       accessorKey: 'sell_through_probability',

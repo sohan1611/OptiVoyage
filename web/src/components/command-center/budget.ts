@@ -1,4 +1,7 @@
+import { formatExactINR, formatINRWithExact } from '@/lib/format';
 import { MIN_BUDGET, MAX_BUDGET } from '@/lib/planning-preferences';
+
+export const budgetLimitMessage = `Enter a budget between ${formatINRWithExact(MIN_BUDGET, { compact: true, decimals: 0 })} and ${formatINRWithExact(MAX_BUDGET, { compact: true, decimals: 0 })}.`;
 
 /** Parses rupees, lakh or crore notation and enforces the decision desk's INR limits. */
 export function parseBudget(input: string): number {
@@ -8,7 +11,7 @@ export function parseBudget(input: string): number {
     );
   if (!match)
     throw new Error(
-      'Enter rupees, lakh (L), or crore (Cr), for example 2.5 Cr.',
+      `Enter rupees, lakh (L), or crore (Cr), for example ${formatExactINR(25_000_000)}.`,
     );
   const amount =
     Number(match[1]!.replaceAll(',', '')) *
@@ -18,7 +21,7 @@ export function parseBudget(input: string): number {
         ? 100_000
         : 1);
   if (!Number.isFinite(amount) || amount < MIN_BUDGET || amount > MAX_BUDGET)
-    throw new Error('Budget must be between ₹50 L and ₹25 Cr.');
+    throw new Error(budgetLimitMessage);
   return Math.round(amount * 100) / 100;
 }
 

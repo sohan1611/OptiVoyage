@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useMeta } from '@/api/hooks';
 import { PageHeader } from '@/components/layout/page-header';
 import { Button } from '@/components/ui/button';
@@ -21,6 +21,8 @@ import {
   type PlanningPreferences,
 } from '@/lib/planning-preferences';
 import { validateBudget } from '@/components/command-center/budget';
+import { HelpDialog } from '@/components/settings/help-dialog';
+import { demoResetEvent } from '@/lib/storage';
 import { SystemStatus } from '@/components/settings/system-status';
 
 function makeDraft(prefs: PlanningPreferences) {
@@ -41,6 +43,14 @@ export default function Settings() {
   const meta = useMeta();
   const [draft, setDraft] = useState(() => makeDraft(planningPreferences()));
   const [status, setStatus] = useState('');
+  useEffect(() => {
+    const clear = () => {
+      setDraft(makeDraft(builtInPreferences));
+      setStatus('');
+    };
+    window.addEventListener(demoResetEvent, clear);
+    return () => window.removeEventListener(demoResetEvent, clear);
+  }, []);
   const budget = draft.budget.trim() ? validateBudget(draft.budget) : null;
   const cap = (value: string) => Number(value) / 100;
   const capError = (value: string) =>
@@ -62,6 +72,7 @@ export default function Settings() {
       <PageHeader
         eyebrow="Workspace / Make it yours"
         title="Settings"
+        actions={<HelpDialog />}
         description="Planning defaults apply when you create a plan. Preferences are stored in this browser."
       />
       <Card className="max-w-3xl p-5 sm:p-6">

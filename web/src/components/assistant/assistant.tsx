@@ -21,6 +21,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from '@/components/ui/tooltip';
+import { demoResetEvent } from '@/lib/storage';
 import { formatNumber } from '@/lib/format';
 import { messageLimit } from './conversation';
 import { AssistantInventoryContext } from './inventory-context';
@@ -83,6 +84,12 @@ export function Assistant({ pageTitle }: { pageTitle: string }) {
     chat.retry();
     input.current?.focus();
   };
+
+  useEffect(() => {
+    const clearDraft = () => setDraft('');
+    window.addEventListener(demoResetEvent, clearDraft);
+    return () => window.removeEventListener(demoResetEvent, clearDraft);
+  }, []);
 
   useEffect(() => {
     const shortcut = (event: KeyboardEvent) => {

@@ -1,7 +1,7 @@
 import { z } from 'zod';
+import { assistantStorageKey } from '@/lib/storage';
 
 export const messageLimit = 2_000;
-const storageKey = 'optivoyage-assistant-conversation';
 const text = { content: z.string() };
 const threadSchema = z.object({
   shareContext: z.boolean(),
@@ -40,7 +40,7 @@ export type ConversationMessage = Conversation['messages'][number];
 export function readConversation(): Conversation {
   try {
     const saved: unknown = JSON.parse(
-      sessionStorage.getItem(storageKey) ?? 'null',
+      sessionStorage.getItem(assistantStorageKey) ?? 'null',
     );
     const result = threadSchema.safeParse(saved);
     if (result.success) return result.data;
@@ -52,7 +52,10 @@ export function readConversation(): Conversation {
 
 export function saveConversation(conversation: Conversation) {
   try {
-    sessionStorage.setItem(storageKey, JSON.stringify(conversation));
+    if (conversation.shareContext && !conversation.messages.length)
+      sessionStorage.removeItem(assistantStorageKey);
+    else
+      sessionStorage.setItem(assistantStorageKey, JSON.stringify(conversation));
   } catch {
     // Keep this visit's conversation in memory if session storage is blocked.
   }

@@ -286,7 +286,7 @@ describe('Command Center', () => {
     await user.type(input, '49 L');
     expect(screen.getByRole('button', { name: 'Optimize' })).toBeDisabled();
     expect(screen.getByRole('alert')).toHaveTextContent(
-      'between ₹50 L and ₹25 Cr',
+      'between ₹50 L (₹50,00,000) and ₹25 Cr (₹25,00,00,000)',
     );
     expect(usePlanningStore.getState().budget).toBe(50_000_000);
     await user.click(screen.getByRole('button', { name: '₹1.00 Cr' }));
@@ -334,9 +334,11 @@ describe('Command Center', () => {
       /2 lines must be bought by 07 Dec 2026/,
     );
     expect(deadline.parentElement).toHaveTextContent(formatINR(20_000));
-    expect(summary.getByText(`${formatINR(70_000)} used`)).toBeVisible();
-    expect(summary.getByText(`${formatINR(24_930_000)} unused`)).toBeVisible();
-    expect(summary.getByText(`${formatINR(900)} (CVaR₉₅)`)).toBeVisible();
+    expect(summary.getByText('used')).toHaveTextContent(formatINR(70_000));
+    expect(summary.getByText('unused')).toHaveTextContent(
+      formatINR(24_930_000),
+    );
+    expect(summary.getByText('(CVaR₉₅)')).toHaveTextContent(formatINR(900));
     expect(
       summary.getByRole('link', { name: /Largest city · 57.1%/ }),
     ).toBeVisible();

@@ -1,6 +1,7 @@
+import { Amount } from '@/components/ui/amount';
 import { Badge } from '@/components/ui/badge';
 import { Card } from '@/components/ui/card';
-import { formatINR, formatPct, formatUnits } from '@/lib/format';
+import { formatPct, formatUnits } from '@/lib/format';
 
 export function Recommendation() {
   return (
@@ -62,19 +63,19 @@ export function Recommendation() {
             <div>
               <dt className="text-sm text-subtle">Buy at</dt>
               <dd className="mt-1 font-mono text-lg font-medium">
-                {formatINR(5200)}
+                {<Amount value={5200} />}
               </dd>
             </div>
             <div>
               <dt className="text-sm text-subtle">Sell at</dt>
               <dd className="mt-1 font-mono text-lg font-medium">
-                {formatINR(6800)}
+                {<Amount value={6800} />}
               </dd>
             </div>
             <div>
               <dt className="text-sm text-subtle">Expected profit</dt>
               <dd className="mt-1 font-mono text-xl font-medium text-info">
-                {formatINR(135000)}
+                {<Amount value={135000} />}
               </dd>
             </div>
             <div>

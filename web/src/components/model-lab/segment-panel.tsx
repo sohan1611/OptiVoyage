@@ -45,7 +45,7 @@ export function SegmentPanel({
         {!segments.length ? (
           <EmptyState
             title="No data available"
-            description="No segment observations available."
+            description="No segment observations available. Review the overall forecast metrics or inspect a product in Demand Explorer."
           />
         ) : view === 'chart' ? (
           <>

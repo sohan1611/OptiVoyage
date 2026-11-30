@@ -5,7 +5,7 @@ import { EChart } from '@/components/charts/EChart';
 import type { ChartOption } from '@/components/charts/echarts';
 import { chartColor } from '@/components/charts/theme';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { formatINR, formatNumber } from '@/lib/format';
+import { formatINR, formatINRWithExact, formatNumber } from '@/lib/format';
 
 export function AllocationChart({
   allocation,
@@ -26,12 +26,13 @@ export function AllocationChart({
           const point = Array.isArray(params) ? params[0] : params;
           const slice = point ? slices[point.dataIndex] : undefined;
           return slice
-            ? `${slice.label}\nSpend: ${formatINR(slice.spend)}\nUnits: ${formatNumber(slice.units)}\nExpected profit: ${formatINR(slice.expected_profit)}`
+            ? `${slice.label}\nSpend: ${formatINRWithExact(slice.spend)}\nUnits: ${formatNumber(slice.units)}\nExpected profit: ${formatINRWithExact(slice.expected_profit)}`
             : '';
         },
       },
       xAxis: {
         type: 'value',
+        name: 'Spend (INR)',
         axisLabel: { formatter: (value: number) => formatINR(value) },
         splitNumber: 3,
       },
@@ -75,7 +76,7 @@ export function AllocationChart({
               (slice) =>
                 slice.label +
                 ': ' +
-                formatINR(slice.spend) +
+                formatINRWithExact(slice.spend) +
                 ' spend, ' +
                 formatNumber(slice.units) +
                 ' units.',

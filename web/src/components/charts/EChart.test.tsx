@@ -86,6 +86,44 @@ describe('EChart lifecycle', () => {
     unmount();
     expect(mocks.dispose).toHaveBeenCalled();
   });
+  it('toggles an accessible table with categories and formatted series values', async () => {
+    render(
+      <ThemeProvider>
+        <EChart
+          ariaLabel="Weekly profit"
+          summary="Two strategies by week"
+          option={{
+            xAxis: { type: 'category', data: ['Week A', 'Week B'] },
+            yAxis: { type: 'value', name: 'Profit (INR)' },
+            legend: {},
+            series: [
+              { type: 'bar', name: 'Baseline', data: [135_214, 0] },
+              { type: 'bar', name: 'Selected', data: [-130, null] },
+            ],
+          }}
+        />
+      </ThemeProvider>,
+    );
+    await userEvent.click(
+      screen.getByRole('button', { name: 'View as table' }),
+    );
+    const table = screen.getByRole('table', { name: 'Weekly profit data' });
+    expect(table).toHaveTextContent('Baseline (INR)');
+    expect(table).toHaveTextContent('Selected (INR)');
+    expect(screen.getByRole('row', { name: /Week A/ })).toHaveTextContent(
+      '₹1.35 L (₹1,35,214)',
+    );
+    expect(screen.getByRole('row', { name: /Week A/ })).toHaveTextContent(
+      '−₹130',
+    );
+    expect(screen.getByRole('row', { name: /Week B/ })).toHaveTextContent('₹0');
+    expect(screen.getByRole('row', { name: /Week B/ })).toHaveTextContent('—');
+    expect(screen.queryByRole('img')).not.toBeInTheDocument();
+    await userEvent.click(
+      screen.getByRole('button', { name: 'View as chart' }),
+    );
+    expect(screen.getByRole('img', { name: 'Weekly profit' })).toBeVisible();
+  });
   it('reconstructs the chart when the app changes theme', async () => {
     window.localStorage.setItem('optivoyage-theme', 'light');
     const { unmount } = render(

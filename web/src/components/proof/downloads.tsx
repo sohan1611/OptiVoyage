@@ -2,7 +2,7 @@ import type { BacktestReport } from '@/api/types';
 import { Button } from '@/components/ui/button';
 import { downloadCsv, encodeCsv, type CsvCell } from '@/lib/csv';
 import { downloadSnapshot } from '@/lib/download';
-import { formatINR, formatNumber } from '@/lib/format';
+import { formatExactINR, formatNumber } from '@/lib/format';
 import { simulationLabel } from '@/lib/provenance';
 import { seasonName, strategyNames } from './summary';
 
@@ -88,7 +88,7 @@ export function ProofMethodology({ report }: { report: BacktestReport }) {
   } = report.request;
   const parameters = [
     ['Simulation', simulationLabel()],
-    ['Budget per strategy and season', formatINR(budget, { compact: false })],
+    ['Budget per strategy and season', formatExactINR(budget)],
     ['Seed', formatNumber(seed)],
     ['Decision lead', `${formatNumber(decision_lead_weeks)} weeks`],
     ['Seasons', seasons.map(seasonName).join(', ')],

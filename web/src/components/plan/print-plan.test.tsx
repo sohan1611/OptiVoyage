@@ -1,7 +1,7 @@
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { mockPlan, meta } from '@/mocks/fixtures';
-import { formatINR } from '@/lib/format';
+import { formatExactINR } from '@/lib/format';
 import { PrintPlan } from './print-plan';
 
 describe('print buy plan', () => {
@@ -20,8 +20,11 @@ describe('print buy plan', () => {
     expect(print).toHaveTextContent(
       'Simulated data · small · as of 20 Nov 2026',
     );
-    expect(print).toHaveTextContent(formatINR(plan.metrics.budget));
+    expect(print).toHaveTextContent(formatExactINR(plan.metrics.budget));
     expect(print).toHaveTextContent('Expected profit');
+    expect(print).toHaveTextContent(
+      formatExactINR(plan.metrics.expected_profit),
+    );
     expect(print).toHaveTextContent('CVaR 95');
     expect(print.querySelectorAll('tbody tr')).toHaveLength(150);
     expect(print).toHaveTextContent('Product 149');

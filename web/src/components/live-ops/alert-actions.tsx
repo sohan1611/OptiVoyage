@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { Amount } from '@/components/ui/amount';
+import { useState, type ReactNode } from 'react';
 import type { SimActionResult, SimAlert } from '@/api/types';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { formatNumber, formatPct, formatSignedINR } from '@/lib/format';
+import { formatNumber, formatPct } from '@/lib/format';
 
 export type ActionChoice = { multiplier?: number; allowOverrun: boolean };
 
@@ -20,12 +21,18 @@ function signedUnits(value: number) {
 
 /** Lists the projected changes from a dry run so the buyer can confirm before applying. */
 function PreviewSummary({ result }: { result: SimActionResult }) {
-  const rows: [string, string][] = [
-    ['Net cash flow', formatSignedINR(result.deltas.cash)],
-    ['Additional purchase spend', formatSignedINR(result.deltas.spend)],
-    ['Unsold inventory cost', formatSignedINR(result.deltas.exposure)],
+  const rows: [string, ReactNode][] = [
+    ['Net cash flow', <Amount value={result.deltas.cash} signed />],
+    [
+      'Additional purchase spend',
+      <Amount value={result.deltas.spend} signed />,
+    ],
+    ['Unsold inventory cost', <Amount value={result.deltas.exposure} signed />],
     ['Unsold units', signedUnits(result.deltas.inventory)],
-    ['Projected profit', formatSignedINR(result.deltas.projected_profit)],
+    [
+      'Projected profit',
+      <Amount value={result.deltas.projected_profit} signed />,
+    ],
   ];
   return (
     <div

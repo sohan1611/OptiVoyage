@@ -1,5 +1,6 @@
 import { useAssistantInventory } from '@/components/assistant/inventory-context';
-import { useRef } from 'react';
+import { Amount } from '@/components/ui/amount';
+import { useRef, type ReactNode } from 'react';
 import { differenceInCalendarDays, format, parseISO } from 'date-fns';
 import { GlossaryLabel } from '@/components/ui/glossary';
 import type { OpportunityPage } from '@/api/types';
@@ -12,7 +13,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from '@/components/ui/sheet';
-import { formatINR, formatNumber, formatPct } from '@/lib/format';
+import { formatNumber, formatPct } from '@/lib/format';
 
 const unknown = 'Unknown';
 
@@ -48,7 +49,7 @@ export function OpportunityDetails({
     item?.travel_week,
     item?.product_name,
   );
-  const fields: [string, string][] = item
+  const fields: [string, ReactNode][] = item
     ? [
         ['Destination', item.destination_name],
         ['Kind', item.kind === 'hotel_room' ? 'Hotel room' : 'Flight block'],
@@ -73,10 +74,19 @@ export function OpportunityDetails({
           'Lead weeks',
           item.lead_weeks == null ? unknown : formatNumber(item.lead_weeks),
         ],
-        ['Unit cost', formatINR(item.unit_cost, { compact: false })],
-        ['Market rate', formatINR(item.market_rate, { compact: false })],
+        [
+          'Unit cost',
+          <Amount value={item.unit_cost} options={{ compact: false }} />,
+        ],
+        [
+          'Market rate',
+          <Amount value={item.market_rate} options={{ compact: false }} />,
+        ],
         ['Discount', formatPct(item.rate_discount)],
-        ['Margin per unit', formatINR(item.margin, { compact: false })],
+        [
+          'Margin per unit',
+          <Amount value={item.margin} options={{ compact: false }} />,
+        ],
         ['Sell-through probability', formatPct(item.sell_through_probability)],
         ['Product ID', item.product_id],
         ['Item ID', item.item_id],
@@ -93,7 +103,9 @@ export function OpportunityDetails({
     [
       'Unit margin',
       components?.unit_margin,
-      (value: number) => formatINR(value, { compact: false, decimals: 2 }),
+      (value: number) => (
+        <Amount value={value} options={{ compact: false, decimals: 2 }} />
+      ),
       'Expected selling price less the buy cost per unit.',
     ],
     [

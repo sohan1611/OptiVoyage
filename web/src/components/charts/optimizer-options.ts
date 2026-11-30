@@ -1,6 +1,11 @@
 import type { Frontier, PlanResponse } from '@/api/types';
 import { solverLabel } from '@/lib/solver';
-import { formatINR, formatNumber, formatPct } from '@/lib/format';
+import {
+  formatINR,
+  formatINRWithExact,
+  formatNumber,
+  formatPct,
+} from '@/lib/format';
 import type { ChartOption } from './echarts';
 
 export type OptimizerColors = {
@@ -74,7 +79,7 @@ export function buildTreemapOption(
         return Array.isArray(value)
           ? (point?.name ?? '') +
               '\nSpend ' +
-              formatINR(Number(value[0])) +
+              formatINRWithExact(Number(value[0])) +
               '\nExpected ROI ' +
               formatPct(Number(value[1]))
           : '';
@@ -152,7 +157,8 @@ export function buildSankeyOption(plan: PlanResponse): ChartOption {
   return {
     tooltip: {
       renderMode: 'richText',
-      valueFormatter: (value) => formatINR(Number(value)),
+      valueFormatter: (value) =>
+        value == null ? '—' : formatINRWithExact(Number(value)),
     },
     series: [
       {
@@ -229,9 +235,9 @@ export function buildFrontierOption(
         return Array.isArray(value)
           ? (point?.seriesName ?? '') +
               '\nWorst 5% average loss ' +
-              formatINR(Number(value[0])) +
+              formatINRWithExact(Number(value[0])) +
               '\nExpected profit ' +
-              formatINR(Number(value[1])) +
+              formatINRWithExact(Number(value[1])) +
               '\nλ ' +
               formatNumber(Number(value[2]), 2) +
               frontierSolverText(frontier, value)

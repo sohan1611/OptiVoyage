@@ -1,9 +1,10 @@
+import { Amount } from '@/components/ui/amount';
 import { Link } from '@tanstack/react-router';
 import { format, isValid, parseISO } from 'date-fns';
 import type { PlanLine, PlanResponse } from '@/api/types';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
-import { formatINR, formatNumber, formatPct } from '@/lib/format';
+import { formatNumber, formatPct } from '@/lib/format';
 
 import { constraintNames } from '@/components/plan/constraint-format';
 
@@ -100,8 +101,12 @@ export function DecisionSummary({
                   {data.due.length === 1 ? 'line' : 'lines'} must be bought by{' '}
                   {format(parseISO(data.deadline), 'dd MMM yyyy')}
                 </Link>
-                {data.dueSpend !== undefined &&
-                  ` — ${formatINR(data.dueSpend)}`}
+                {data.dueSpend !== undefined && (
+                  <>
+                    {' '}
+                    — <Amount value={data.dueSpend} />
+                  </>
+                )}
               </p>
             ) : (
               <p className="text-subtle">
@@ -141,14 +146,22 @@ export function DecisionSummary({
                   )}
                 </dt>
                 <dd>
-                  {Number.isFinite(data.spend)
-                    ? `${formatINR(data.spend)} used`
-                    : 'Used amount unavailable'}
+                  {Number.isFinite(data.spend) ? (
+                    <>
+                      <Amount value={data.spend} /> used
+                    </>
+                  ) : (
+                    'Used amount unavailable'
+                  )}
                 </dd>
                 <dd>
-                  {data.unused !== undefined
-                    ? `${formatINR(data.unused)} unused`
-                    : 'Unused amount unavailable'}
+                  {data.unused !== undefined ? (
+                    <>
+                      <Amount value={data.unused} /> unused
+                    </>
+                  ) : (
+                    'Unused amount unavailable'
+                  )}
                 </dd>
               </div>
               <div>
@@ -158,11 +171,17 @@ export function DecisionSummary({
                   </Link>
                 </dt>
                 <dd>
-                  {data.cvar != null && Number.isFinite(data.cvar)
-                    ? `${formatINR(data.cvar)} (CVaR₉₅)`
-                    : Number.isFinite(data.unsold)
-                      ? `${formatINR(data.unsold)} (expected unsold cost)`
-                      : 'Unavailable'}
+                  {data.cvar != null && Number.isFinite(data.cvar) ? (
+                    <>
+                      <Amount value={data.cvar} /> (CVaR₉₅)
+                    </>
+                  ) : Number.isFinite(data.unsold) ? (
+                    <>
+                      <Amount value={data.unsold} /> (expected unsold cost)
+                    </>
+                  ) : (
+                    'Unavailable'
+                  )}
                 </dd>
               </div>
               <div>
@@ -218,7 +237,7 @@ export function DecisionSummary({
                         {line.product_name} · {line.travel_week}
                       </Link>
                       <span className="font-medium tabular-nums">
-                        {formatINR(line.expected_profit)}
+                        {<Amount value={line.expected_profit} />}
                       </span>
                       <Link
                         to="/app/pricing"

@@ -1,3 +1,4 @@
+import { Amount } from '@/components/ui/amount';
 import { useState } from 'react';
 import type { PlanFieldErrors } from '@/api/plan-validation';
 import type { Destination, PlanRequest } from '@/api/types';
@@ -6,7 +7,8 @@ import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Slider } from '@/components/ui/slider';
-import { formatINR, formatNumber, formatPct } from '@/lib/format';
+import { formatExactINR, formatNumber, formatPct } from '@/lib/format';
+import { budgetLimitMessage } from '@/components/command-center/budget';
 import {
   budgetToSlider,
   sliderToBudget,
@@ -48,11 +50,11 @@ export function OptimizerControls({
         <div>
           <Label htmlFor="optimizer-budget">Maximum budget (₹)</Label>
           <p className="my-2 font-mono text-xl font-semibold">
-            {formatINR(request.budget)}
+            {<Amount value={request.budget} />}
           </p>
           <Slider
             aria-label="Maximum budget"
-            aria-valuetext={formatINR(request.budget, { compact: false })}
+            aria-valuetext={formatExactINR(request.budget)}
             min={0}
             max={1000}
             step={1}
@@ -66,8 +68,8 @@ export function OptimizerControls({
             }}
           />
           <div className="mt-1 mb-3 flex justify-between text-xs text-subtle">
-            <span>{formatINR(MIN_BUDGET)}</span>
-            <span>{formatINR(MAX_BUDGET)}</span>
+            <span>{<Amount value={MIN_BUDGET} />}</span>
+            <span>{<Amount value={MAX_BUDGET} />}</span>
           </div>
           <Input
             id="optimizer-budget"
@@ -102,7 +104,7 @@ export function OptimizerControls({
             }
           >
             {budgetInvalid
-              ? 'Enter a budget between ₹50 L and ₹25 Cr.'
+              ? budgetLimitMessage
               : (fieldErrors.budget ?? 'Rupees · logarithmic slider')}
           </p>
         </div>

@@ -1,5 +1,6 @@
 import { useAssistantInventory } from '@/components/assistant/inventory-context';
-import { useRef } from 'react';
+import { Amount } from '@/components/ui/amount';
+import { useRef, type ReactNode } from 'react';
 import { format, parseISO } from 'date-fns';
 import { GlossaryLabel } from '@/components/ui/glossary';
 import type { PlanLine } from '@/api/types';
@@ -16,7 +17,7 @@ import {
   LockOffer,
   type OfferEdits,
 } from './offer-controls';
-import { formatINR, formatNumber, formatPct } from '@/lib/format';
+import { formatNumber, formatPct } from '@/lib/format';
 
 export function LineDetails({
   line,
@@ -33,7 +34,7 @@ export function LineDetails({
     line?.travel_week,
     line?.product_name,
   );
-  const fields: [string, string][] = line
+  const fields: [string, ReactNode][] = line
     ? [
         ['Destination', line.destination_name],
         ['Product', line.product_name],
@@ -43,11 +44,20 @@ export function LineDetails({
         ['Buy by', format(parseISO(line.buy_by), 'dd MMM yyyy')],
         ['Quantity', formatNumber(line.quantity)],
         ['Lot size', formatNumber(line.lot_size)],
-        ['Unit cost', formatINR(line.unit_cost, { compact: false })],
-        ['Sell price', formatINR(line.selling_price, { compact: false })],
-        ['Salvage value', formatINR(line.salvage_value, { compact: false })],
-        ['Spend', formatINR(line.spend)],
-        ['Expected profit', formatINR(line.expected_profit)],
+        [
+          'Unit cost',
+          <Amount value={line.unit_cost} options={{ compact: false }} />,
+        ],
+        [
+          'Sell price',
+          <Amount value={line.selling_price} options={{ compact: false }} />,
+        ],
+        [
+          'Salvage value',
+          <Amount value={line.salvage_value} options={{ compact: false }} />,
+        ],
+        ['Spend', <Amount value={line.spend} />],
+        ['Expected profit', <Amount value={line.expected_profit} />],
         ['Expected sales', formatNumber(line.expected_sales, 1)],
         ['Sell-through probability', formatPct(line.sell_through_probability)],
         ['Critical ratio', formatPct(line.critical_ratio)],

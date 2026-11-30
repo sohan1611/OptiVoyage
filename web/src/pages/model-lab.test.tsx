@@ -1,4 +1,4 @@
-﻿import { render, screen, within } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { describe, expect, it, vi } from 'vitest';
@@ -104,10 +104,14 @@ describe('Model Lab', () => {
     );
     openLab();
     expect(
-      await screen.findByText('No calibration observations available.'),
+      await screen.findByText(
+        'No calibration observations available. Review the overall metrics or inspect a product forecast in Demand Explorer.',
+      ),
     ).toBeInTheDocument();
     expect(
-      screen.getAllByText('No segment observations available.'),
+      screen.getAllByText(
+        'No segment observations available. Review the overall forecast metrics or inspect a product in Demand Explorer.',
+      ),
     ).toHaveLength(2);
   });
 });

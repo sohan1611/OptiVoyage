@@ -1,4 +1,6 @@
+import { Amount } from '@/components/ui/amount';
 import { useEffect, useRef, useState } from 'react';
+import { alertSnoozePrefix, demoResetEvent } from '@/lib/storage';
 import { z } from 'zod';
 import type { SimActionResult, SimAlert } from '@/api/types';
 import { Badge } from '@/components/ui/badge';
@@ -12,11 +14,11 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from '@/components/ui/tooltip';
-import { formatINR, formatNumber, formatSignedINR } from '@/lib/format';
+import { formatNumber } from '@/lib/format';
 import { AlertActions, type ActionChoice } from './alert-actions';
 
 const snoozeSchema = z.object({ week: z.string(), ids: z.array(z.string()) });
-const snoozeKey = (id: string) => `optivoyage-alert-snoozes:${id}`;
+const snoozeKey = (id: string) => alertSnoozePrefix + id;
 
 function readSnoozes(sessionId: string) {
   try {
@@ -64,6 +66,11 @@ export function AlertInbox({
   const [order, setOrder] = useState('priority');
   const [severity, setSeverity] = useState('');
   const [snoozes, setSnoozes] = useState(() => readSnoozes(sessionId));
+  useEffect(() => {
+    const clear = () => setSnoozes(undefined);
+    window.addEventListener(demoResetEvent, clear);
+    return () => window.removeEventListener(demoResetEvent, clear);
+  }, []);
   const statusControl = useRef<HTMLSelectElement>(null);
   const snoozed = new Set(snoozes?.week === week ? snoozes.ids : []);
   useEffect(() => {
@@ -215,15 +222,17 @@ export function AlertInbox({
                   <p className="mt-2 text-sm text-subtle">
                     Recommended: {alert.recommended_action.replaceAll('_', ' ')}{' '}
                     · Expected profit impact{' '}
-                    {formatSignedINR(alert.expected_impact)}
+                    {<Amount value={alert.expected_impact} signed />}
                   </p>
                   <dl className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-sm">
                     <div>
                       <dt className="text-subtle">Exposure</dt>
                       <dd>
-                        {alert.exposure == null
-                          ? 'Unknown'
-                          : formatINR(alert.exposure)}
+                        {alert.exposure == null ? (
+                          'Unknown'
+                        ) : (
+                          <Amount value={alert.exposure} />
+                        )}
                       </dd>
                     </div>
                     <div>

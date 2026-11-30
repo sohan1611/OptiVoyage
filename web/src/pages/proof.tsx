@@ -1,10 +1,10 @@
+import { Amount } from '@/components/ui/amount';
 import { useEffect } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useMeta } from '@/api/hooks';
 import { usePlanningStore, useSelectedPlan } from '@/api/planning-store';
 import { useJob } from '@/api/optimizer-hooks';
 import { useJobSession } from '@/api/job-session';
-import { formatINR } from '@/lib/format';
 import { temporaryStorage } from '@/lib/provenance';
 import {
   operationsKeys,
@@ -97,9 +97,9 @@ export default function Proof() {
         data.request.budget !== selectedBudget && (
           <Card className="flex flex-wrap items-center gap-3 border-info/30 bg-info-tint p-3">
             <p role="status" className="min-w-0 text-sm text-ink">
-              Results are for a backtest with a {formatINR(data.request.budget)}{' '}
-              budget. Recompute for the selected plan’s{' '}
-              {formatINR(selectedBudget)} budget.
+              Results are for a backtest with a{' '}
+              {<Amount value={data.request.budget} />} budget. Recompute for the
+              selected plan’s {<Amount value={selectedBudget} />} budget.
             </p>
             <Button
               variant="outline"

@@ -2,7 +2,7 @@ import { format, parseISO } from 'date-fns';
 import './analysis-runtime';
 import type { BacktestReport, PickupSeries } from '@/api/types';
 import { seasonName, strategyNames } from '@/components/proof/summary';
-import { formatINR, formatNumber } from '@/lib/format';
+import { formatINR, formatINRWithExact, formatNumber } from '@/lib/format';
 import type { ChartOption } from './echarts';
 import type { demandColors } from './theme';
 
@@ -19,7 +19,8 @@ export function buildStrategyBarsOption(report: BacktestReport): ChartOption {
     tooltip: {
       trigger: 'axis',
       renderMode: 'richText',
-      valueFormatter: (value) => formatINR(Number(value)),
+      valueFormatter: (value) =>
+        value == null ? '—' : formatINRWithExact(Number(value)),
     },
     xAxis: {
       type: 'category',
@@ -70,7 +71,7 @@ export function buildNewsvendorScatterOption(
         const point = Array.isArray(params) ? params[0] : params;
         const value = point?.value;
         return Array.isArray(value)
-          ? `${point?.seriesName} · ${point?.name}\nUnsold cost: ${formatINR(Number(value[0]))}\nLost sales: ${formatNumber(Number(value[1]))} units`
+          ? `${point?.seriesName} · ${point?.name}\nUnsold cost: ${formatINRWithExact(Number(value[0]))}\nLost sales: ${formatNumber(Number(value[1]))} units`
           : '';
       },
     },

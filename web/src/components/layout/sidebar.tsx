@@ -7,7 +7,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from '@/components/ui/tooltip';
-import { navigation, settingsItem, type NavItem } from './navigation';
+import { navigation, type NavItem } from './navigation';
 import { cn } from '@/lib/utils';
 function NavLink({
   item,
@@ -99,11 +99,6 @@ export function Sidebar({
       <div
         className={cn('shrink-0 space-y-3 border-t p-4', collapsed && 'px-3')}
       >
-        <NavLink
-          item={settingsItem}
-          collapsed={collapsed}
-          onNavigate={onNavigate}
-        />
         {!mobile && (
           <Button
             variant="ghost"

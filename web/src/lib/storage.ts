@@ -6,6 +6,19 @@ export function readPreference(key: string): string | null {
     return null;
   }
 }
+export function removePreference(key: string): boolean {
+  try {
+    window.localStorage.removeItem(key);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export const demoResetEvent = 'optivoyage-demo-reset';
+export const assistantStorageKey = 'optivoyage-assistant-conversation';
+export const alertSnoozePrefix = 'optivoyage-alert-snoozes:';
+
 export function writePreference(key: string, value: string): boolean {
   try {
     window.localStorage.setItem(key, value);

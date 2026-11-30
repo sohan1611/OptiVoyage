@@ -2,7 +2,7 @@ import { Amount } from '@/components/ui/amount';
 import { Link } from '@tanstack/react-router';
 import { format, isValid, parseISO } from 'date-fns';
 import type { PlanLine, PlanResponse } from '@/api/types';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { buttonVariants } from '@/components/ui/button-variants';
 import { Skeleton } from '@/components/ui/skeleton';
 import { formatNumber, formatPct } from '@/lib/format';
 
@@ -78,19 +78,15 @@ export function DecisionSummary({
     plan?.constraints?.filter((constraint) => constraint.binding) ?? [];
   const singleDueLine = data?.due.length === 1 ? data.due[0] : undefined;
   return (
-    <Card
-      role="region"
-      aria-labelledby="decision-summary-title"
-      className="mb-6"
-    >
-      <CardHeader>
-        <CardTitle id="decision-summary-title">What to do next</CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-4 text-sm">
+    <section aria-labelledby="decision-summary-title" className="min-w-0">
+      <h2 id="decision-summary-title" className="mb-3 text-lg font-semibold">
+        What to do next
+      </h2>
+      <div className="space-y-3 rounded-md border bg-parchment p-4 text-sm">
         {data ? (
           <>
             {data.deadline ? (
-              <p className="font-semibold">
+              <h3 className="font-editorial text-2xl leading-tight">
                 <Link
                   to="/app/command-center"
                   search={{ ...search, line: singleDueLine?.line_id }}
@@ -107,7 +103,7 @@ export function DecisionSummary({
                     — <Amount value={data.dueSpend} />
                   </>
                 )}
-              </p>
+              </h3>
             ) : (
               <p className="text-subtle">
                 {plan?.lines.length
@@ -129,7 +125,7 @@ export function DecisionSummary({
                 {binding.map(({ name }) => constraintNames[name]).join(', ')}
               </p>
             )}
-            <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <dl className="grid grid-cols-2 gap-3">
               <div>
                 <dt className="font-medium">
                   {plan?.lines.length ? (
@@ -223,7 +219,7 @@ export function DecisionSummary({
             {data.top.length > 0 && (
               <div className="border-t pt-3">
                 <h3 className="font-semibold">Top lines by expected profit</h3>
-                <ol className="mt-2 grid gap-2">
+                <ol className="mt-2 grid gap-1">
                   {data.top.map((line) => (
                     <li
                       key={line.line_id}
@@ -256,6 +252,23 @@ export function DecisionSummary({
                 </ol>
               </div>
             )}
+            <div className="flex flex-wrap gap-2 border-t pt-3">
+              <Link
+                to="/app/pricing"
+                search={search}
+                className={buttonVariants({ variant: 'outline', size: 'sm' })}
+              >
+                Pricing &amp; Timing
+              </Link>
+              <Link
+                to="/app/command-center"
+                search={search}
+                hash="plan-diagnostics"
+                className={buttonVariants({ variant: 'outline', size: 'sm' })}
+              >
+                Plan diagnostics
+              </Link>
+            </div>
           </>
         ) : loading ? (
           <div role="status" aria-label="Loading decision summary">
@@ -266,7 +279,7 @@ export function DecisionSummary({
             Choose a plan to see the next purchase decision.
           </p>
         )}
-      </CardContent>
-    </Card>
+      </div>
+    </section>
   );
 }

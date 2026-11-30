@@ -55,6 +55,14 @@ describe('demand option builders', () => {
           data: item.forecast.map((p) => [Date.parse(p.stay_week), p.q50]),
         }),
         expect.objectContaining({
+          name: 'P10',
+          data: item.forecast.map((p) => [Date.parse(p.stay_week), p.q10]),
+        }),
+        expect.objectContaining({
+          name: 'P90',
+          data: item.forecast.map((p) => [Date.parse(p.stay_week), p.q90]),
+        }),
+        expect.objectContaining({
           name: 'Sold out',
           itemStyle: { color: colors.red },
           data: item.history

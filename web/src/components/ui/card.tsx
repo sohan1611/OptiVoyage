@@ -1,10 +1,16 @@
 import type { ComponentProps } from 'react';
 import { cn } from '@/lib/utils';
-export function Card({ className, ...props }: ComponentProps<'div'>) {
+export function Card({
+  className,
+  appearance = 'card',
+  ...props
+}: ComponentProps<'div'> & { appearance?: 'card' | 'section' }) {
   return (
     <div
       className={cn(
-        'max-w-full min-w-0 rounded-xl border bg-card text-card-foreground shadow-soft',
+        appearance === 'section'
+          ? 'workspace-section max-w-full min-w-0 border-t pt-4'
+          : 'max-w-full min-w-0 rounded-xl border bg-card text-card-foreground shadow-soft',
         className,
       )}
       {...props}
@@ -13,7 +19,11 @@ export function Card({ className, ...props }: ComponentProps<'div'>) {
 }
 export function CardHeader({ className, ...props }: ComponentProps<'div'>) {
   return (
-    <div className={cn('flex flex-col gap-2 p-6', className)} {...props} />
+    <div
+      data-card-header
+      className={cn('flex flex-col gap-2 p-6', className)}
+      {...props}
+    />
   );
 }
 export function CardTitle({
@@ -39,7 +49,9 @@ export function CardDescription({ className, ...props }: ComponentProps<'p'>) {
   );
 }
 export function CardContent({ className, ...props }: ComponentProps<'div'>) {
-  return <div className={cn('p-6 pt-0', className)} {...props} />;
+  return (
+    <div data-card-content className={cn('p-6 pt-0', className)} {...props} />
+  );
 }
 export function CardFooter({ className, ...props }: ComponentProps<'div'>) {
   return (

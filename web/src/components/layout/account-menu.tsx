@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   isRole,
   roleLabel,
@@ -42,13 +42,26 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 
-/** The round account control: workspace links and appearance. */
+export const openAccountEvent = 'optivoyage:open-account';
+
+/** Opens workspace identity, help and appearance controls. */
 export function AccountMenu() {
   const { theme, setTheme } = useTheme();
   const { data: me, error, refetch } = useMe();
   const mode = useIdentity((state) => state.mode);
   const signIn = useIdentity((state) => state.signIn);
   const [open, setOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuReturn = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const showMenu = () => {
+      if (document.activeElement instanceof HTMLElement)
+        menuReturn.current = document.activeElement;
+      setMenuOpen(true);
+    };
+    window.addEventListener(openAccountEvent, showMenu);
+    return () => window.removeEventListener(openAccountEvent, showMenu);
+  }, []);
   const [draft, setDraft] = useState('');
   const account = useRef<HTMLButtonElement>(null);
   const prompt = useRef<HTMLButtonElement>(null);
@@ -64,23 +77,29 @@ export function AccountMenu() {
           type="button"
           size="sm"
           variant="outline"
-          className="rounded-full"
           onClick={() => showDialog(true)}
         >
           {signIn === 'expired' ? 'Sign in again' : 'Sign in'}
         </Button>
       )}
-      <DropdownMenu>
+      <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
         <DropdownMenuTrigger
           ref={account}
           aria-label="Account and appearance"
-          className="inline-flex size-10 shrink-0 items-center justify-center rounded-full bg-coral-deep text-white shadow-soft transition hover:brightness-110"
+          className="inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-md border border-input px-2 text-xs font-medium hover:bg-linen"
         >
-          <UserRound className="size-[18px]" aria-hidden="true" />
+          <UserRound className="size-4 max-[379px]:hidden" aria-hidden="true" />
+          Account
         </DropdownMenuTrigger>
         <DropdownMenuContent
           align="end"
           className="max-w-[calc(100vw-2rem)] min-w-56"
+          onCloseAutoFocus={(event) => {
+            if (!menuReturn.current) return;
+            event.preventDefault();
+            menuReturn.current.focus();
+            menuReturn.current = null;
+          }}
         >
           {me ? (
             <DropdownMenuLabel className="space-y-1 break-words">
@@ -140,14 +159,26 @@ export function AccountMenu() {
             ))}
           <DropdownMenuSeparator />
           <DropdownMenuItem
-            onSelect={() => window.dispatchEvent(new Event(openSwitcherEvent))}
+            onSelect={() =>
+              window.dispatchEvent(
+                new CustomEvent(openSwitcherEvent, {
+                  detail: menuReturn.current ?? account.current,
+                }),
+              )
+            }
           >
             <Search className="size-4" aria-hidden="true" />
             Switch page
             <span className="ml-auto text-xs text-subtle">Ctrl+K</span>
           </DropdownMenuItem>
           <DropdownMenuItem
-            onSelect={() => window.dispatchEvent(new Event(openHelpEvent))}
+            onSelect={() =>
+              window.dispatchEvent(
+                new CustomEvent(openHelpEvent, {
+                  detail: menuReturn.current ?? account.current,
+                }),
+              )
+            }
           >
             <CircleHelp className="size-4" aria-hidden="true" />
             Help &amp; methodology

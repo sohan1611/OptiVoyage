@@ -4,7 +4,6 @@ import { PageHeader } from '@/components/layout/page-header';
 import { AnalysisState } from '@/components/plan/analysis-state';
 import { PlanPicker } from '@/components/plan/plan-picker';
 import { RiskSimulation } from '@/components/risk/simulation';
-import { Card } from '@/components/ui/card';
 
 export default function Risk() {
   const source = useAnalysisPlans();
@@ -16,13 +15,13 @@ export default function Risk() {
         title="Risk Lab"
         description="Stress-test pre-buy commitments against weak demand, price shocks and unsold inventory."
       />
-      <Card className="p-5">
+      <div className="max-w-md">
         <PlanPicker
           plans={source.plans}
           value={plan?.plan_id ?? ''}
           onChange={source.select}
         />
-      </Card>
+      </div>
       {!plan && source.planCreationBlocked ? (
         <EmptyState
           title="Select a plan to review risk"

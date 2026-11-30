@@ -11,6 +11,7 @@ import {
 } from '@/components/charts/analysis-options';
 import { demandColors } from '@/components/charts/theme';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { MetricStrip } from '@/components/ui/metric-strip';
 import {
   Table,
   TableBody,
@@ -24,21 +25,45 @@ import { formatINRWithExact, formatNumber, formatPct } from '@/lib/format';
 export function RiskResults({
   report,
   plan,
+  stressResults,
 }: {
   report: RiskReport;
   plan: PlanResponse;
+  stressResults: ReactNode;
 }) {
   const { resolvedTheme } = useTheme();
   const colors = demandColors(resolvedTheme);
-  const kpis: [string, ReactNode][] = [
-    ['Expected profit', <Amount value={report.expected_profit} />],
-    ['σ · Profit volatility', <Amount value={report.std} />],
-    ['VaR₉₅', <Amount value={report.var_95} />],
-    ['CVaR₉₅', <Amount value={report.cvar_95} />],
-    ['P(loss)', formatPct(report.prob_loss)],
-    ['Sell-through', formatPct(report.expected_sell_through)],
-    ['Unsold cost', <Amount value={report.expected_unsold_cost} />],
-    ['Lost sales', formatNumber(report.expected_lost_sales_units) + ' units'],
+  const metric = (label: string, value: ReactNode, detail?: ReactNode) => ({
+    label,
+    term: <GlossaryLabel label={label} />,
+    value: <span className="tabular-nums">{value}</span>,
+    detail,
+  });
+  const primary = [
+    metric('Expected profit', <Amount value={report.expected_profit} />, 'INR'),
+    metric(
+      'CVaR₉₅',
+      <Amount value={report.cvar_95} />,
+      'Worst 5% average loss',
+    ),
+    metric(
+      'P(loss)',
+      <span className={report.prob_loss > 0 ? 'text-destructive' : undefined}>
+        {formatPct(report.prob_loss)}
+      </span>,
+      'Simulated',
+    ),
+    metric('Scenarios', formatNumber(report.n_scenarios), 'Baseline sample'),
+  ];
+  const secondary = [
+    metric('σ · Profit volatility', <Amount value={report.std} />),
+    metric('VaR₉₅', <Amount value={report.var_95} />),
+    metric('Sell-through', formatPct(report.expected_sell_through)),
+    metric('Unsold cost', <Amount value={report.expected_unsold_cost} />),
+    metric(
+      'Lost sales',
+      formatNumber(report.expected_lost_sales_units) + ' units',
+    ),
   ];
   const concentration = [
     [
@@ -53,20 +78,64 @@ export function RiskResults({
     ],
   ] as const;
   return (
-    <div className="space-y-5">
-      <dl className="grid gap-3 sm:grid-cols-2 2xl:grid-cols-4">
-        {kpis.map(([label, value]) => (
-          <Card key={label} className="p-4" role="region" aria-label={label}>
-            <dt className="text-xs text-subtle">
-              <GlossaryLabel label={label} />
-            </dt>
-            <dd className="mt-2 font-display text-xl font-semibold tabular-nums">
-              {value}
-            </dd>
-          </Card>
-        ))}
-      </dl>
-      <Card className="p-5">
+    <div className="space-y-8">
+      <MetricStrip
+        label="Risk summary"
+        metrics={primary}
+        className="lg:grid-cols-4 [&>section>div:nth-child(2)]:text-3xl"
+      />
+      <div className="grid min-w-0 items-start gap-6 lg:grid-cols-2">
+        <Card appearance="section" className="overflow-hidden">
+          <CardHeader>
+            <CardTitle>P&L distribution</CardTitle>
+            <p className="text-xs text-subtle">
+              {formatNumber(report.n_scenarios)} baseline scenarios · VaR is the
+              95% loss threshold; CVaR is the worst 5% average loss. Positive
+              values mean a loss; negative values mean a profit even in the
+              tail.
+            </p>
+          </CardHeader>
+          <CardContent>
+            {report.histogram.length ? (
+              <EChart
+                option={buildRiskDistributionOption(report, colors)}
+                height={360}
+                ariaLabel="P&L distribution with VaR 95, shaded CVaR tail and expected profit"
+                summary={
+                  'Across ' +
+                  formatNumber(report.n_scenarios) +
+                  ' scenarios, expected profit ' +
+                  formatINRWithExact(report.expected_profit) +
+                  ', VaR ' +
+                  formatINRWithExact(report.var_95) +
+                  ', CVaR ' +
+                  formatINRWithExact(report.cvar_95) +
+                  ', probability of loss ' +
+                  formatPct(report.prob_loss) +
+                  '.'
+                }
+              />
+            ) : (
+              <EmptyState
+                title="No data available"
+                description="No scenario distribution is available for this plan. Choose a plan with buy lines and run the simulation again."
+              />
+            )}
+            <p className="mt-3 text-xs text-subtle">
+              Expected unsold inventory:{' '}
+              {formatNumber(report.expected_unsold_units)} units.
+            </p>
+          </CardContent>
+        </Card>
+
+        <div className="min-w-0 lg:border-l lg:pl-5">{stressResults}</div>
+      </div>
+      <MetricStrip
+        label="Risk detail"
+        metrics={secondary}
+        className="lg:grid-cols-5"
+      />
+      <Card appearance="section">
         <CardTitle>Spend concentration</CardTitle>
         <p className="mt-2 text-sm text-subtle">
           Concentration is a share of actual spend. Plan caps apply to the
@@ -80,8 +149,8 @@ export function RiskResults({
                 key={label}
                 className={
                   above
-                    ? 'rounded-md border border-warning/30 bg-warning/10 p-3'
-                    : 'rounded-md border p-3'
+                    ? 'border-l-2 border-warning py-1 pl-3'
+                    : 'border-l py-1 pl-3'
                 }
               >
                 <dt className="text-sm font-medium">{label}</dt>
@@ -101,48 +170,7 @@ export function RiskResults({
           })}
         </dl>
       </Card>
-      <Card className="min-w-0 overflow-hidden">
-        <CardHeader>
-          <CardTitle>P&L distribution</CardTitle>
-          <p className="text-xs text-subtle">
-            {formatNumber(report.n_scenarios)} baseline scenarios · VaR is the
-            95% loss threshold; CVaR is the worst 5% average loss. Positive
-            values mean a loss; negative values mean a profit even in the tail.
-          </p>
-        </CardHeader>
-        <CardContent>
-          {report.histogram.length ? (
-            <EChart
-              option={buildRiskDistributionOption(report, colors)}
-              height={360}
-              ariaLabel="P&L distribution with VaR 95, shaded CVaR tail and expected profit"
-              summary={
-                'Across ' +
-                formatNumber(report.n_scenarios) +
-                ' scenarios, expected profit ' +
-                formatINRWithExact(report.expected_profit) +
-                ', VaR ' +
-                formatINRWithExact(report.var_95) +
-                ', CVaR ' +
-                formatINRWithExact(report.cvar_95) +
-                ', probability of loss ' +
-                formatPct(report.prob_loss) +
-                '.'
-              }
-            />
-          ) : (
-            <EmptyState
-              title="No data available"
-              description="No scenario distribution is available for this plan. Choose a plan with buy lines and run the simulation again."
-            />
-          )}
-          <p className="mt-3 text-xs text-subtle">
-            Expected unsold inventory:{' '}
-            {formatNumber(report.expected_unsold_units)} units.
-          </p>
-        </CardContent>
-      </Card>
-      <Card className="min-w-0 overflow-hidden">
+      <Card appearance="section" className="overflow-hidden">
         <CardHeader>
           <CardTitle>Risk contributions</CardTitle>
           <p className="text-xs text-subtle">
@@ -181,7 +209,7 @@ export function RiskResults({
           )}
         </CardContent>
       </Card>
-      <Card className="min-w-0 overflow-hidden">
+      <Card appearance="section" className="overflow-hidden">
         <CardHeader>
           <CardTitle>Risk by destination</CardTitle>
         </CardHeader>

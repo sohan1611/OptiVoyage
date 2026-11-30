@@ -35,7 +35,7 @@ async function workspace(path: string) {
 
 async function openPanel() {
   await userEvent.click(
-    await screen.findByRole('button', { name: 'Ask OptiVoyage' }),
+    await screen.findByRole('button', { name: 'Assistant' }),
   );
   return within(await screen.findByRole('dialog', { name: 'Assistant' }));
 }
@@ -81,7 +81,7 @@ describe('Assistant', () => {
   it('opens by shortcut, traps focus and returns focus to its top bar button', async () => {
     await workspace('/app/settings');
     const trigger = await screen.findByRole('button', {
-      name: 'Ask OptiVoyage',
+      name: 'Assistant',
     });
     expect(trigger).toHaveAttribute('aria-keyshortcuts', 'Control+/ Meta+/');
     await userEvent.hover(trigger);

@@ -210,8 +210,8 @@ export default function Proof() {
           description="Run a backtest to compare equal-budget strategies against realized demand."
         />
       )}
-      <Card className="p-5">
-        <h2 className="font-display text-xl font-bold">How we test</h2>
+      <Card appearance="section">
+        <h2 className="text-lg font-semibold tracking-tight">How we test</h2>
         <div className="mt-4 grid gap-5 text-sm leading-relaxed text-subtle md:grid-cols-3">
           <p>
             <strong className="text-foreground">Rolling origins.</strong>{' '}

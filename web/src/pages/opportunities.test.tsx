@@ -44,7 +44,11 @@ describe('Opportunities', () => {
         opportunities[0]!.item_id,
       );
       const summary = screen.getByLabelText('Opportunity summary');
-      expect(summary).toHaveTextContent('Opportunities60');
+      expect(
+        within(summary).getByRole('region', {
+          name: 'Opportunities',
+        }),
+      ).toHaveTextContent('Page opportunities60');
     },
   );
   it('filters destination, kind and minimum score together, then resets', async () => {
@@ -100,7 +104,13 @@ describe('Opportunities', () => {
     openOpportunities();
     await screen.findByRole('table', { name: 'Opportunities' });
     const summary = screen.getByLabelText('Opportunity summary');
-    expect(summary).toHaveTextContent('Opportunities3');
+    expect(summary).toHaveTextContent('Page opportunities3');
+    expect(
+      within(summary).getByRole('region', { name: 'Average score' }),
+    ).toHaveTextContent('0.83');
+    expect(
+      within(summary).getByRole('region', { name: 'Average discount' }),
+    ).toHaveTextContent(formatPct(0.25));
     expect(summary).toHaveTextContent(
       'Total P50 demand' +
         formatNumber(items.reduce((sum, item) => sum + item.demand_p50, 0)),
@@ -121,6 +131,12 @@ describe('Opportunities', () => {
       items[2]!.item_id,
       items[1]!.item_id,
     ]);
+    await user.selectOptions(
+      screen.getByRole('combobox', { name: 'Sort' }),
+      'Largest discount first',
+    );
+    expect(rows()[0]).toHaveAttribute('data-item-id', items[1]!.item_id);
+    await user.click(screen.getByRole('button', { name: 'Discount (%)' }));
     await user.click(rows()[0]!);
     const sheet = screen.getByRole('dialog', { name: items[0]!.product_name });
     expect(sheet).toHaveTextContent(items[0]!.reasons[0]!.label);
@@ -208,7 +224,11 @@ describe('Opportunities', () => {
     expect(
       await screen.findByRole('heading', { name: 'No opportunities match' }),
     ).toBeInTheDocument();
-    expect(screen.getByText('—')).toBeInTheDocument();
+    expect(
+      within(screen.getByRole('region', { name: 'Average score' })).getByText(
+        '—',
+      ),
+    ).toBeInTheDocument();
   });
   it('pages through large results and resets the page when kind changes', async () => {
     vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(620);

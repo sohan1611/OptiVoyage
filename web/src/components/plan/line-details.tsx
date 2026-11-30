@@ -104,15 +104,15 @@ export function LineDetails({
           </SheetDescription>
         </SheetHeader>
         {line && (
-          <div className="px-6 pb-8">
+          <div className="px-4 pb-6 sm:px-6">
             <h3 className="mb-3 text-sm font-semibold">
               Why buy this inventory
             </h3>
-            <div className="mb-6 flex flex-wrap gap-2">
+            <div className="mb-6 flex flex-wrap gap-2 rounded-md bg-parchment p-3">
               {line.reasons.map((reason, index) => (
                 <Badge
                   key={`${reason.code}-${index}`}
-                  variant="info"
+                  variant="outline"
                   className="leading-relaxed whitespace-normal"
                   title={reason.code}
                 >

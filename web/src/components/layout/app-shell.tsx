@@ -6,6 +6,7 @@ import {
 } from '@/components/assistant/inventory-context';
 import { Sidebar } from './sidebar';
 import { Topbar } from './topbar';
+import { readPreference, writePreference } from '@/lib/storage';
 import { allNavItems } from './navigation';
 import {
   Sheet,
@@ -14,8 +15,17 @@ import {
   SheetDescription,
 } from '@/components/ui/sheet';
 
+const sidebarKey = 'optivoyage-sidebar';
+
 export default function AppShell() {
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [collapsed, setCollapsed] = useState(
+    () => readPreference(sidebarKey) === 'collapsed',
+  );
+  const toggleSidebar = () => {
+    setCollapsed(!collapsed);
+    writePreference(sidebarKey, collapsed ? 'expanded' : 'collapsed');
+  };
   const pathname = useLocation({ select: (location) => location.pathname });
   const page = allNavItems.find((item) => pathname === '/app/' + item.slug);
   const [view, setView] = useState<AssistantInventory>();
@@ -29,7 +39,7 @@ export default function AppShell() {
     [pathname],
   );
   useEffect(() => {
-    const media = window.matchMedia('(min-width: 1280px)');
+    const media = window.matchMedia('(min-width: 1024px)');
     const close = (event: MediaQueryListEvent) => {
       if (event.matches) setMobileOpen(false);
     };
@@ -45,27 +55,32 @@ export default function AppShell() {
         >
           Skip to content
         </a>
-        <div className="flex min-h-dvh w-full min-w-0 flex-col">
-          <Topbar />
-          <main
-            id="main-content"
-            tabIndex={-1}
-            className="mx-auto w-full max-w-[1600px] min-w-0 flex-1 px-4 py-8 outline-none sm:px-7 sm:py-10 xl:px-12"
-          >
-            <Outlet />
-          </main>
-          <footer className="bg-canvas-strip">
-            <div className="mx-auto flex w-full max-w-[1600px] flex-wrap items-center justify-between gap-2 px-4 py-6 text-sm text-subtle sm:px-7 xl:px-12">
-              <span>© 2026 OptiVoyage. All rights reserved.</span>
-              <span>
-                {page?.title ?? 'Console'}
-                <span aria-hidden="true"> • </span>
-                Inventory intelligence for TBO.com
-              </span>
-            </div>
-          </footer>
+        <div className="app-shell flex min-h-dvh min-w-0">
+          <aside className="sticky top-0 hidden h-dvh shrink-0 border-r lg:block">
+            <Sidebar collapsed={collapsed} onCollapse={toggleSidebar} />
+          </aside>
+          <div className="app-content flex min-w-0 flex-1 flex-col">
+            <Topbar />
+            <main
+              id="main-content"
+              tabIndex={-1}
+              className="mx-auto w-full max-w-[1600px] min-w-0 flex-1 px-4 py-8 outline-none sm:px-8"
+            >
+              <Outlet />
+            </main>
+            <footer className="border-t">
+              <div className="mx-auto flex w-full max-w-[1600px] flex-wrap items-center justify-between gap-2 px-4 py-6 text-sm text-subtle sm:px-8">
+                <span>© 2026 OptiVoyage. All rights reserved.</span>
+                <span>
+                  {page?.title ?? 'Console'}
+                  <span aria-hidden="true"> • </span>
+                  Inventory intelligence for TBO.com
+                </span>
+              </div>
+            </footer>
+          </div>
         </div>
-        <SheetContent side="left">
+        <SheetContent side="left" className="border-y-0 border-l-0 bg-sidebar">
           <SheetTitle className="sr-only">Console navigation</SheetTitle>
           <SheetDescription className="sr-only">
             Explore the OptiVoyage planning, demand and control workspaces.

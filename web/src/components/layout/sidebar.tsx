@@ -1,57 +1,159 @@
 import { Link } from '@tanstack/react-router';
+import { PanelLeftClose, PanelLeftOpen, Search } from 'lucide-react';
 import { Logo } from '@/components/brand/Logo';
-import { navigation, type NavItem } from './navigation';
+import { Button } from '@/components/ui/button';
+import { cn } from '@/lib/utils';
+import { openAccountEvent } from './account-menu';
+import { navigation } from './navigation';
+import { openSwitcherEvent } from './page-switcher';
 
-function NavLink({
-  item,
+export function Sidebar({
+  collapsed = false,
+  onCollapse,
   onNavigate,
 }: {
-  item: NavItem;
+  collapsed?: boolean;
+  onCollapse?: () => void;
   onNavigate?: () => void;
 }) {
-  const Icon = item.icon;
+  const open = (eventName: string) => {
+    if (onNavigate) {
+      onNavigate();
+      requestAnimationFrame(() => window.dispatchEvent(new Event(eventName)));
+    } else {
+      window.dispatchEvent(new Event(eventName));
+    }
+  };
   return (
-    <Link
-      to={'/app/' + item.slug}
-      onClick={onNavigate}
-      aria-label={item.title}
-      activeOptions={{ exact: true, includeSearch: false }}
-      className="group relative flex h-10 items-center gap-3 rounded-full px-4 text-sm font-medium text-subtle transition-colors hover:bg-secondary hover:text-foreground"
-      activeProps={{
-        className: 'bg-primary !text-primary-foreground font-semibold',
-        'aria-current': 'page',
-      }}
+    <div
+      className={cn(
+        'flex h-full min-h-0 flex-col bg-sidebar',
+        onCollapse && (collapsed ? 'w-16' : 'w-60'),
+      )}
     >
-      <Icon className="size-[18px] shrink-0" aria-hidden="true" />
-      <span>{item.title}</span>
-    </Link>
-  );
-}
-
-/** Every page grouped by business lifecycle; used by the narrow-screen drawer. */
-export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
-  return (
-    <div className="flex h-full min-h-0 flex-col">
-      <div className="flex h-[72px] shrink-0 items-center border-b px-6 pr-12">
-        <Link to="/" aria-label="OptiVoyage home" onClick={onNavigate}>
-          <Logo size={34} />
+      <div
+        className={cn(
+          'relative flex shrink-0 px-4 pt-5 pb-4',
+          collapsed && 'flex-col items-center gap-2 px-2',
+        )}
+      >
+        <Link
+          to="/"
+          aria-label="OptiVoyage home"
+          onClick={onNavigate}
+          className="inline-flex min-w-0 items-center gap-2"
+        >
+          <Logo markOnly size={32} />
+          {!collapsed && (
+            <span className="grid">
+              <span className="leading-tight font-semibold">OptiVoyage</span>
+              <span className="text-[11px] text-subtle">
+                Inventory intelligence
+              </span>
+            </span>
+          )}
         </Link>
+        {onCollapse && (
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            className={cn(!collapsed && 'absolute top-5 right-2')}
+            onClick={onCollapse}
+            aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+          >
+            {collapsed ? <PanelLeftOpen /> : <PanelLeftClose />}
+          </Button>
+        )}
+      </div>
+      <div className={cn('px-4 pb-3', collapsed && 'px-2')}>
+        <Button
+          variant="outline"
+          size="sm"
+          aria-label="Search or jump to a page"
+          aria-keyshortcuts="Control+K Meta+K"
+          title="Search or jump to a page (Ctrl+K)"
+          className={cn(
+            'w-full gap-2 bg-transparent text-subtle',
+            collapsed ? 'px-0' : 'justify-start px-2',
+          )}
+          onClick={() => open(openSwitcherEvent)}
+        >
+          <Search aria-hidden="true" />
+          {!collapsed && (
+            <>
+              <span>Search / jump to…</span>
+              <kbd className="ml-auto text-[11px]">Ctrl K</kbd>
+            </>
+          )}
+        </Button>
       </div>
       <nav
-        aria-label="All pages"
-        className="min-h-0 flex-1 space-y-5 overflow-y-auto px-4 py-6"
+        aria-label={onCollapse ? 'Main navigation' : 'All pages'}
+        className={cn(
+          'min-h-0 flex-1 space-y-3 overflow-y-auto px-3 py-1',
+          collapsed && 'px-2',
+        )}
       >
         {navigation.map((group) => (
           <section key={group.group} aria-label={group.group}>
-            <h2 className="eyebrow mb-2 px-4">{group.group}</h2>
-            <div className="space-y-1">
-              {group.items.map((item) => (
-                <NavLink key={item.slug} item={item} onNavigate={onNavigate} />
-              ))}
-            </div>
+            <h2
+              className={cn('eyebrow px-2 text-[10px]', collapsed && 'sr-only')}
+            >
+              {group.group}
+            </h2>
+            {group.items.map(({ slug, title, icon: Icon }) => (
+              <Link
+                key={slug}
+                to={'/app/' + slug}
+                onClick={onNavigate}
+                aria-label={title}
+                title={collapsed ? title : undefined}
+                activeOptions={{ exact: true, includeSearch: false }}
+                className={cn(
+                  'flex min-h-8 items-center gap-2 rounded-md border border-transparent px-2 text-sm text-subtle hover:bg-parchment hover:text-foreground focus-visible:outline-offset-0',
+                  collapsed && 'justify-center px-0',
+                )}
+                activeProps={{
+                  className:
+                    'border-line bg-parchment !text-foreground font-semibold',
+                  'aria-current': 'page',
+                }}
+              >
+                <Icon className="size-4 shrink-0" aria-hidden="true" />
+                {!collapsed && <span>{title}</span>}
+              </Link>
+            ))}
           </section>
         ))}
       </nav>
+      <div className={cn('shrink-0 border-t p-3', collapsed && 'px-2')}>
+        <button
+          type="button"
+          onClick={() => open(openAccountEvent)}
+          aria-label="Procurement workspace, Account / help"
+          title={
+            collapsed ? 'Procurement workspace, Account / help' : undefined
+          }
+          className={cn(
+            'flex w-full items-center gap-2 rounded-md p-1 text-left hover:bg-parchment',
+            collapsed && 'justify-center',
+          )}
+        >
+          <span
+            aria-hidden="true"
+            className="grid size-8 shrink-0 place-items-center rounded-full bg-line text-xs font-semibold text-foreground"
+          >
+            PW
+          </span>
+          {!collapsed && (
+            <span className="grid min-w-0">
+              <span className="text-sm font-medium">Procurement workspace</span>
+              <span className="text-xs text-subtle">Account / help</span>
+            </span>
+          )}
+        </button>
+      </div>
     </div>
   );
 }

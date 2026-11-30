@@ -8,9 +8,9 @@ export const buttonVariants = cva(
         coral: 'bg-primary text-primary-foreground hover:brightness-95',
         secondary: 'bg-secondary text-secondary-foreground hover:bg-line',
         outline:
-          'border border-line-2 bg-card text-foreground hover:bg-secondary',
+          'border border-input bg-card text-foreground hover:bg-secondary',
         ghost: 'text-subtle hover:bg-secondary hover:text-foreground',
-        ink: 'rounded-full bg-ink text-paper hover:opacity-90',
+        ink: 'bg-ink text-paper hover:opacity-90',
         link: 'text-info underline-offset-4 hover:underline',
       },
       size: {

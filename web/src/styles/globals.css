@@ -1,9 +1,17 @@
 @import 'tailwindcss';
 @custom-variant dark (&:where(.dark, .dark *));
 @theme inline {
-  --font-display: 'Manrope Variable', 'Inter Variable', sans-serif;
-  --font-sans: 'Manrope Variable', 'Inter Variable', sans-serif;
-  --font-mono: 'JetBrains Mono Variable', monospace;
+  --font-display: 'Geist Variable', sans-serif;
+  --font-sans: 'Geist Variable', sans-serif;
+  --font-mono: var(--font-sans);
+  --font-editorial: 'Instrument Serif', Georgia, serif;
+  --color-sidebar: var(--sidebar);
+  --color-scrim: var(--scrim);
+  --color-linen: var(--paper-2);
+  --color-parchment: var(--parchment);
+  --color-champagne: var(--champagne);
+  --color-accent-text: var(--accent-text);
+  --color-chart-muted: var(--chart-2);
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -66,154 +74,142 @@
   --color-chart-4: var(--chart-4);
   --color-chart-5: var(--chart-5);
   --color-chart-6: var(--chart-6);
-  --radius-sm: calc(var(--radius) - 6px);
-  --radius-md: calc(var(--radius) - 3px);
+  --radius-sm: var(--radius);
+  --radius-md: var(--radius);
   --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) + 6px);
-  --radius-2xl: calc(var(--radius) + 14px);
+  --radius-xl: var(--radius);
+  --radius-2xl: var(--radius);
   --shadow-soft: var(--shadow-1);
   --shadow-float: var(--shadow-2);
 }
 :root {
   color-scheme: light;
-  --ink: #1c2033;
-  --ink-2: #3a3f55;
-  --text-muted: #5c6176;
-  --muted-2: #868b9f;
-  --paper: #f6f7fb;
-  --paper-2: #eef0f8;
-  --card: #ffffff;
-  --line: #e6e8f1;
-  --line-2: #d8dbe9;
-  /* Brand: warm brown and amber on a lavender-grey canvas, with navy feature cards. */
-  --coral: #c8681a;
-  --coral-deep: #9a4a0d;
-  --coral-tint: #fde6cd;
-  --blue: #5662c9;
-  --blue-tint: #e3e7fb;
-  --green: #2e8a5a;
-  --green-soft: #8fd3b6;
-  --green-tint: #e4f3ea;
-  --rose: #e9566e;
-  --rose-tint: #fce6ea;
-  --amber: #f59e0b;
-  --amber-deep: #a35a06;
-  --amber-tint: #fff1dc;
-  --violet: #7a4fb0;
-  --navy: #1f2b45;
-  --navy-2: #2d3a58;
-  --navy-foreground: #f4f5fb;
-  --peach: #fcd9b6;
-  --lavender: #dde2fb;
-  --canvas-strip: #eceef7;
+  --paper: #fcfbf9;
+  --paper-2: #f3f1ec;
+  --sidebar: #f3f1ec;
+  --parchment: #f4f0e8;
+  --card: #fcfbf9;
+  --ink: #262521;
+  --ink-2: #423e36;
+  --text-muted: #68645d;
+  --muted-2: #68645d;
+  --champagne: #a58b65;
+  --accent-text: #796044;
+  --line: #ded8ce;
+  --line-2: #c5bbae;
+  --input: #918577;
+  --primary: #262521;
+  --primary-foreground: #fcfbf9;
+  --destructive: #a33240;
+  --destructive-foreground: #fcfbf9;
+  --success: #376548;
+  --success-foreground: #fcfbf9;
+  --warning: #805a33;
+  --warning-foreground: #fcfbf9;
+  --green-tint: #e7eee3;
+  --rose-tint: #f5e4e4;
+  --amber-tint: #f4ebdb;
+  --chart-2: #817a70;
+  --chart-3: #b8aca0;
+  --chart-4: #8e7151;
+  --chart-5: #50493f;
+  --chart-6: #c6ae88;
+  --chart-sequential-1: #f4f0e8;
+  --chart-sequential-2: #e1d5c2;
+  --chart-sequential-3: #c6ae88;
+  --chart-sequential-4: #a58b65;
+  --chart-sequential-5: #796044;
+  --chart-diverging-1: #635c53;
+  --chart-diverging-2: #b8aca0;
+  --chart-diverging-3: #f3f1ec;
+  --chart-diverging-4: #c6ae88;
+  --chart-diverging-5: #796044;
+  --shadow-1: 0 2px 6px #26252112;
+  --shadow-2: 0 8px 32px #26252124;
   --background: var(--paper);
   --foreground: var(--ink);
   --card-foreground: var(--ink);
   --popover: var(--card);
   --popover-foreground: var(--ink);
-  --primary: #9a4a0d;
-  --primary-foreground: #ffffff;
   --secondary: var(--paper-2);
   --secondary-foreground: var(--ink-2);
-  --accent: var(--blue-tint);
-  --accent-foreground: #3a44a3;
+  --accent: var(--parchment);
+  --accent-foreground: var(--accent-text);
   --muted: var(--paper-2);
   --muted-foreground: var(--text-muted);
-  --destructive: #be2845;
-  --destructive-foreground: #ffffff;
-  --success: #216d45;
-  --success-foreground: #ffffff;
-  --warning: #8a4b05;
-  --warning-foreground: #ffffff;
-  --info: #8f450c;
-  --info-foreground: #ffffff;
   --border: var(--line);
-  --input: var(--line-2);
-  --ring: #c8681a;
-  --chart-1: var(--amber);
-  --chart-2: var(--coral-deep);
-  --chart-3: #7f89e2;
-  --chart-4: #f2b67c;
-  --chart-5: var(--navy);
-  --chart-6: var(--rose);
-  --chart-sequential-1: #fff1dc;
-  --chart-sequential-2: #fcd9b6;
-  --chart-sequential-3: #f5a54a;
-  --chart-sequential-4: #c8681a;
-  --chart-sequential-5: #7d3a08;
-  --chart-diverging-1: #4b56b8;
-  --chart-diverging-2: #aab2ee;
-  --chart-diverging-3: #eef0f8;
-  --chart-diverging-4: #f5a54a;
-  --chart-diverging-5: #9a4a0d;
-  --radius: 16px;
-  --shadow-1: 0 6px 24px -12px #1f2b4524, 0 1px 3px #1f2b450a;
-  --shadow-2: 0 24px 64px -24px #1f2b453d, 0 4px 16px #1f2b4510;
-  --hero-glow: #f59e0b1a;
+  --ring: var(--accent-text);
+  --chart-1: var(--champagne);
+  --coral: var(--accent-text);
+  --coral-deep: var(--accent-text);
+  --coral-tint: var(--parchment);
+  --blue: var(--accent-text);
+  --blue-tint: var(--paper-2);
+  --green: var(--success);
+  --green-soft: var(--success);
+  --rose: var(--destructive);
+  --amber: var(--accent-text);
+  --amber-deep: var(--warning);
+  --violet: var(--text-muted);
+  --navy: var(--sidebar);
+  --navy-2: var(--paper-2);
+  --navy-foreground: var(--ink);
+  --peach: var(--parchment);
+  --lavender: var(--paper-2);
+  --canvas-strip: var(--paper-2);
+  --info: var(--accent-text);
+  --info-foreground: var(--primary-foreground);
+  --radius: 6px;
+  --scrim: #191817;
   --print-paper: #ffffff;
-  --print-ink: #1d1d21;
-  --print-line: #6e6e74;
+  --print-ink: #262521;
+  --print-line: #68645d;
+  --print-linen: #f3f1ec;
 }
 .dark {
   color-scheme: dark;
-  --ink: #eef0f8;
-  --ink-2: #d3d6e4;
-  --text-muted: #a9aec3;
-  --muted-2: #8d92a8;
-  --paper: #0f1424;
-  --paper-2: #1b2236;
-  --card: #161d30;
-  --line: #262f48;
-  --line-2: #36405d;
-  --coral: #f5a54a;
-  --coral-deep: #f7b86a;
-  --coral-tint: #3a2a1a;
-  --blue: #9aa4f0;
-  --blue-tint: #232b4a;
-  --green: #7ac99e;
-  --green-soft: #8fd3b6;
-  --green-tint: #17302a;
-  --rose: #f28fa1;
-  --rose-tint: #3a2130;
-  --amber: #f8b84e;
-  --amber-deep: #f8b84e;
-  --amber-tint: #382c18;
-  --violet: #b598dd;
-  --navy: #222c4c;
-  --navy-2: #323d62;
-  --navy-foreground: #f4f5fb;
-  --peach: #4a3420;
-  --lavender: #262f55;
-  --canvas-strip: #121a2c;
-  --primary: #f5a54a;
-  --primary-foreground: #24160a;
-  --accent-foreground: var(--blue);
-  --destructive: var(--rose);
-  --destructive-foreground: #30131c;
-  --success: var(--green);
-  --success-foreground: #10251a;
-  --warning: var(--amber);
-  --warning-foreground: #2b2006;
-  --info: #f7b86a;
-  --info-foreground: #24160a;
-  --input: var(--line-2);
-  --ring: #f5a54a;
-  --chart-3: #9aa4f0;
-  --chart-4: #c98a52;
-  --chart-5: #d3d6e4;
-  --chart-sequential-1: #2a2118;
-  --chart-sequential-2: #5a3d22;
-  --chart-sequential-3: #a8692c;
-  --chart-sequential-4: #f5a54a;
-  --chart-sequential-5: #fcd9b6;
-  --chart-diverging-1: #9aa4f0;
-  --chart-diverging-2: #3d467a;
-  --chart-diverging-3: #1b2236;
-  --chart-diverging-4: #a8692c;
-  --chart-diverging-5: #f5a54a;
-  --shadow-1: 0 6px 24px -12px #00000066, 0 1px 3px #00000030;
-  --shadow-2: 0 24px 64px -24px #00000099, 0 4px 16px #00000040;
-  --hero-glow: #f59e0b0d;
+  --paper: #211f1d;
+  --paper-2: #2d2823;
+  --sidebar: #191817;
+  --parchment: #2d2823;
+  --card: #2d2823;
+  --ink: #f1ebe2;
+  --ink-2: #ded4c5;
+  --text-muted: #beb6a9;
+  --muted-2: #beb6a9;
+  --champagne: #b89b6b;
+  --accent-text: #cbb18a;
+  --line: #493f36;
+  --line-2: #605245;
+  --input: #827565;
+  --primary: #d2b894;
+  --primary-foreground: #262521;
+  --destructive: #f3a0a7;
+  --destructive-foreground: #211f1d;
+  --success: #a8c6a6;
+  --success-foreground: #211f1d;
+  --warning: #dbb883;
+  --warning-foreground: #211f1d;
+  --green-tint: #29352a;
+  --rose-tint: #3c292b;
+  --amber-tint: #3b3024;
+  --chart-2: #a49a8d;
+  --chart-3: #7c7164;
+  --chart-4: #d2b894;
+  --chart-5: #ded4c5;
+  --chart-6: #8e7151;
+  --chart-sequential-1: #2d2823;
+  --chart-sequential-2: #594938;
+  --chart-sequential-3: #8e7151;
+  --chart-sequential-4: #b89b6b;
+  --chart-sequential-5: #e0c9a3;
+  --chart-diverging-1: #beb6a9;
+  --chart-diverging-2: #72695e;
+  --chart-diverging-3: #2d2823;
+  --chart-diverging-4: #8e7151;
+  --chart-diverging-5: #d2b894;
+  --shadow-1: 0 2px 6px #00000036;
+  --shadow-2: 0 8px 32px #00000060;
 }
 @layer base {
   * {
@@ -224,7 +220,7 @@
     background: var(--background);
   }
   body {
-    @apply m-0 bg-background font-sans text-base text-foreground antialiased;
+    @apply m-0 bg-background font-sans text-base text-foreground tabular-nums antialiased;
   }
   h1,
   h2,
@@ -250,21 +246,43 @@
     cursor: pointer;
   }
 }
+/* Section resets must beat the Card padding utilities, so they live in the utilities layer. */
+@layer utilities {
+  .workspace-section > [data-card-header] {
+    @apply px-0 pt-0 pb-3;
+  }
+  .workspace-section > [data-card-content] {
+    @apply px-0 pb-0;
+  }
+}
 @layer components {
   .display {
-    @apply font-display font-bold;
-    letter-spacing: -0.025em;
+    @apply font-editorial font-normal;
+    letter-spacing: -0.02em;
     line-height: 1.08;
   }
   .eyebrow {
-    @apply font-sans text-xs leading-relaxed font-semibold tracking-[0.12em] text-coral-deep uppercase;
+    @apply font-sans text-xs leading-relaxed font-semibold tracking-[0.12em] text-accent-text uppercase;
   }
-  .hero-paper {
-    background-image: radial-gradient(
-      ellipse at 78% 32%,
-      var(--hero-glow),
-      transparent 60%
-    );
+  .metric-strip {
+    @apply grid min-w-0 grid-cols-2 border-y;
+  }
+  .metric-strip > * {
+    @apply min-w-0 border-r border-b px-3 py-3 last:border-r-0 sm:px-5;
+  }
+  @media (width < 64rem) {
+    .metric-strip > :nth-child(even) {
+      @apply border-r-0;
+    }
+    .metric-strip > :nth-last-child(-n + 2):nth-child(odd),
+    .metric-strip > :last-child {
+      @apply border-b-0;
+    }
+  }
+  @media (width >= 64rem) {
+    .metric-strip > * {
+      @apply border-b-0;
+    }
   }
   .ui-popup {
     @apply z-50 rounded-lg border bg-popover p-1.5 text-popover-foreground shadow-float;
@@ -273,13 +291,19 @@
     @apply relative flex cursor-default items-center gap-2 rounded-md px-3 py-2 text-sm outline-none select-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[highlighted]:bg-accent data-[highlighted]:text-accent-foreground;
   }
 }
+@media (min-width: 1280px) {
+  body:has([data-assistant-dock][data-state='open']) .app-content {
+    margin-inline-end: 24rem;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
   *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+    transition: none !important;
     scroll-behavior: auto !important;
   }
 }
@@ -336,9 +360,12 @@
   .print-plan header {
     break-inside: avoid;
     margin-bottom: 6mm;
+    border-bottom: 0.3mm solid var(--print-line);
+    padding-bottom: 3mm;
   }
   .print-plan h1 {
-    font-size: 18pt;
+    font-family: var(--font-editorial);
+    font-size: 22pt;
     margin-bottom: 3mm;
   }
   .print-plan dl {
@@ -367,6 +394,8 @@
   }
   .print-plan thead {
     display: table-header-group;
+    background: var(--print-linen);
+    print-color-adjust: exact;
   }
   .print-plan tr {
     break-inside: avoid;

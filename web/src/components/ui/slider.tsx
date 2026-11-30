@@ -5,6 +5,9 @@ export function Slider({
   className,
   defaultValue,
   value,
+  'aria-label': label,
+  'aria-valuetext': valueText,
+  'aria-describedby': description,
   ...props
 }: ComponentProps<typeof Primitive.Root>) {
   const values = value ?? defaultValue ?? [0];
@@ -24,12 +27,13 @@ export function Slider({
       {values.map((_, index) => (
         <Primitive.Thumb
           key={index}
-          aria-valuetext={props['aria-valuetext']}
+          aria-valuetext={valueText}
+          aria-describedby={description}
           aria-label={
-            props['aria-label']
+            label
               ? values.length > 1
-                ? props['aria-label'] + ' ' + (index + 1).toString()
-                : props['aria-label']
+                ? label + ' ' + (index + 1).toString()
+                : label
               : 'Value ' + (index + 1).toString()
           }
           className="block size-5 rounded-full border-2 border-primary bg-card shadow-soft focus-visible:ring-2 focus-visible:ring-ring"

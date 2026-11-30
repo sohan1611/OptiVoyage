@@ -3,6 +3,7 @@ import { PermissionNotice } from '@/components/ui/permission-notice';
 import { SkeletonGrid } from '@/components/ui/skeleton-grid';
 import { EmptyState } from '@/components/ui/empty-state';
 import { useMemo, useState } from 'react';
+import type { SortingState } from '@tanstack/react-table';
 import { Link } from '@tanstack/react-router';
 import { useDestinations, useMeta, useOpportunities } from '@/api/hooks';
 import { QueryState } from '@/components/demand/query-state';
@@ -17,12 +18,14 @@ import { Button } from '@/components/ui/button';
 import { formatNumber } from '@/lib/format';
 
 const pageSize = 500;
+const defaultSort: SortingState = [{ id: 'score', desc: true }];
 export default function Opportunities() {
   const planWrite = usePermission('plan:write');
   const [destination, setDestination] = useState('');
   const [kind, setKind] = useState<KindFilter>('all');
   const [minScore, setMinScore] = useState(0);
   const [offset, setOffset] = useState(0);
+  const [sorting, setSorting] = useState(defaultSort);
   const [shortlist, setShortlist] = useState<string[]>([]);
   const toggleOffer = (offerId: string) =>
     setShortlist((previous) =>
@@ -46,6 +49,7 @@ export default function Opportunities() {
     setDestination('');
     setKind('all');
     setMinScore(0);
+    setSorting(defaultSort);
     setOffset(0);
   };
   return (
@@ -76,6 +80,8 @@ export default function Opportunities() {
             setOffset(0);
           }}
           onScore={setMinScore}
+          sorting={sorting}
+          onSort={setSorting}
           onReset={reset}
         />
       )}
@@ -96,20 +102,23 @@ export default function Opportunities() {
         </QueryState>
       ) : (
         <>
-          <OpportunitySummary items={items} />
-          <p className="text-sm text-subtle">
-            Ranked by opportunity score. Select an item for details.
-            {query.data.total > pageSize &&
-              ' Summary, minimum score and sorting apply to the current page.'}
-          </p>
+          <OpportunitySummary items={items} shortlisted={shortlist.length} />
+          <div>
+            <h2 className="text-lg font-semibold tracking-tight">
+              Ranked opportunities
+            </h2>
+            <p className="mt-1 text-sm text-subtle">
+              Ranked by opportunity score. Select an item for details.
+              {query.data.total > pageSize &&
+                ' Summary, minimum score and sorting apply to the current page.'}
+            </p>
+          </div>
           {items.length ? (
             <OpportunitiesTable
               key={destination + kind + offset}
               items={items}
-              maxScore={Math.max(
-                0,
-                ...query.data.items.map((item) => item.score),
-              )}
+              sorting={sorting}
+              onSortingChange={setSorting}
               offset={offset}
               shortlist={shortlist}
               onToggleOffer={toggleOffer}
@@ -157,7 +166,11 @@ export default function Opportunities() {
         </>
       )}
       {shortlist.length > 0 && (
-        <div className="sticky bottom-3 z-20 flex flex-wrap justify-end gap-2 rounded-xl border bg-card p-3 shadow-soft">
+        <div className="sticky bottom-3 z-20 flex flex-wrap items-center justify-between gap-2 rounded-md border bg-parchment p-3 shadow-soft">
+          <p className="mr-auto text-sm font-semibold" role="status">
+            {formatNumber(shortlist.length)}{' '}
+            {shortlist.length === 1 ? 'offer' : 'offers'} selected
+          </p>
           <Button variant="outline" onClick={() => setShortlist([])}>
             Clear selection
           </Button>

@@ -32,7 +32,7 @@ export function DemandProvenancePanels({
   const rate = item.pickup_curve.cancellation_rate;
   return (
     <>
-      <Card className="min-w-0">
+      <Card appearance="section">
         <CardHeader>
           <CardTitle>Demand provenance</CardTitle>
           <p className="text-sm text-subtle">
@@ -86,7 +86,7 @@ export function DemandProvenancePanels({
           </details>
         </CardContent>
       </Card>
-      <Card className="min-w-0">
+      <Card appearance="section">
         <CardHeader>
           <CardTitle>Booking pickup by lead time</CardTitle>
           <p className="text-sm text-subtle">

@@ -9,13 +9,8 @@ import { SupplierScorecardDetails } from '@/components/suppliers/scorecard';
 import { Card } from '@/components/ui/card';
 import { EmptyState } from '@/components/ui/empty-state';
 import { QueryState } from '@/components/ui/query-state';
-import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
-} from '@/components/ui/sheet';
+import { ResponsiveDetail } from '@/components/ui/responsive-detail';
+import { usePlanLibrary } from '@/lib/plan-library';
 import {
   Table,
   TableBody,
@@ -47,7 +42,7 @@ const columns = [
 ] as const;
 
 const selectStyle =
-  'h-10 min-w-0 w-full rounded-md border bg-card px-3 text-sm';
+  'h-10 min-w-0 w-full rounded-md border border-input bg-linen px-3 text-sm';
 const kinds = ['hotel_room', 'flight_block'] as const;
 
 export default function Suppliers() {
@@ -65,6 +60,16 @@ export default function Suppliers() {
     plan_id: plan,
   });
   const detail = useSupplier(supplier, plan);
+  const library = usePlanLibrary((store) => store.entries);
+  const close = () =>
+    void navigate({
+      search: (search) => ({ ...search, supplier: undefined }),
+      replace: true,
+    });
+  const restoreFocus = () => {
+    if (opener.current?.isConnected) opener.current.focus();
+    else filter.current?.focus();
+  };
   const value = columns.find((column) => column.title === sort.column)!.value;
   const rows = (list.data ?? []).toSorted((a, b) => {
     const left = value(a);
@@ -84,8 +89,8 @@ export default function Suppliers() {
         title="Suppliers"
         description="Review open inventory, commercial terms, and supplier concentration in the selected plan."
       />
-      <Card className="min-w-0 space-y-4 p-5">
-        <div className="grid gap-3 sm:grid-cols-2">
+      <div className="space-y-4">
+        <div className="grid max-w-4xl gap-3 sm:grid-cols-3">
           <label className="grid gap-2 text-sm font-medium">
             Destination
             <select
@@ -121,6 +126,29 @@ export default function Suppliers() {
               ))}
             </select>
           </label>
+          <label className="grid min-w-0 gap-2 text-sm font-medium">
+            Selected plan
+            <select
+              className={selectStyle}
+              value={plan ?? ''}
+              onChange={(event) => {
+                const id = event.target.value || undefined;
+                void navigate({
+                  search: (search) => ({ ...search, plan: id }),
+                });
+              }}
+            >
+              <option value="">No plan selected</option>
+              {plan && !library.some((entry) => entry.id === plan) && (
+                <option value={plan}>{plan}</option>
+              )}
+              {library.map(({ id, label }) => (
+                <option key={id} value={id}>
+                  {label || id}
+                </option>
+              ))}
+            </select>
+          </label>
         </div>
         {destinations.error && (
           <QueryState
@@ -135,145 +163,140 @@ export default function Suppliers() {
             ? 'Spend share and line count are measured against the full selected plan.'
             : 'Select a saved plan in Command Center to see supplier spend share and line counts.'}
         </p>
-        {list.error || !list.data ? (
-          <QueryState
-            label="suppliers"
-            error={list.error}
-            retry={() => void list.refetch()}
-          />
-        ) : !rows.length ? (
-          <EmptyState
-            title="No suppliers match these filters"
-            description="Change the destination or inventory kind to see other scorecards."
-          />
-        ) : (
-          <Table aria-label="Supplier scorecards">
-            <TableHeader>
-              <TableRow>
-                {columns.map(({ title }) => (
-                  <TableHead
-                    key={title}
-                    scope="col"
-                    aria-sort={
-                      sort.column === title
-                        ? sort.ascending
-                          ? 'ascending'
-                          : 'descending'
-                        : 'none'
-                    }
-                    className="whitespace-nowrap"
-                  >
-                    <button
-                      type="button"
-                      className="py-3"
-                      onClick={() =>
-                        setSort({
-                          column: title,
-                          ascending: sort.column !== title || !sort.ascending,
-                        })
+      </div>
+      <div className="grid min-w-0 items-start gap-6 lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)]">
+        <Card appearance="section" className="space-y-3">
+          <h2 className="text-lg font-semibold">Supplier scorecards</h2>
+          {list.error || !list.data ? (
+            <QueryState
+              label="suppliers"
+              error={list.error}
+              retry={() => void list.refetch()}
+            />
+          ) : !rows.length ? (
+            <EmptyState
+              title="No suppliers match these filters"
+              description="Change the destination or inventory kind to see other scorecards."
+            />
+          ) : (
+            <Table aria-label="Supplier scorecards">
+              <TableHeader>
+                <TableRow>
+                  {columns.map(({ title }) => (
+                    <TableHead
+                      key={title}
+                      scope="col"
+                      aria-sort={
+                        sort.column === title
+                          ? sort.ascending
+                            ? 'ascending'
+                            : 'descending'
+                          : 'none'
                       }
+                      className="text-left"
                     >
-                      {title}
-                      <span className="ml-1" aria-hidden="true">
-                        {sort.column !== title
-                          ? '↕'
-                          : sort.ascending
-                            ? '↑'
-                            : '↓'}
-                      </span>
-                    </button>
-                  </TableHead>
-                ))}
-                <TableHead scope="col">Available inventory</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {rows.map((row) => (
-                <TableRow key={row.supplier_id}>
-                  <TableHead scope="row" className="min-w-36">
-                    <Link
-                      to="/app/suppliers"
-                      search={{ supplier: row.supplier_id }}
-                      onClick={(event) => {
-                        opener.current = event.currentTarget;
-                      }}
-                      className="text-info underline underline-offset-4"
-                    >
-                      {row.name}
-                    </Link>
-                  </TableHead>
-                  <TableCell>{formatNumber(row.open_offer_count)}</TableCell>
-                  <TableCell>
-                    {row.median_discount == null
-                      ? (row.discount_reason ?? '—')
-                      : formatPct(row.median_discount)}
-                  </TableCell>
-                  <TableCell className="min-w-28">
-                    {row.plan_exposure?.spend_share == null
-                      ? plan
-                        ? (row.plan_exposure?.spend_share_reason ??
-                          row.plan_exposure_reason ??
-                          '—')
-                        : '—'
-                      : formatPct(row.plan_exposure.spend_share)}
-                  </TableCell>
-                  <TableCell>
-                    {row.plan_exposure
-                      ? formatNumber(row.plan_exposure.line_count)
-                      : '—'}
-                  </TableCell>
-                  <TableCell className="min-w-36">
-                    {availableUnits(row.available_units) ||
-                      row.offer_statistics_reason ||
-                      '—'}
-                  </TableCell>
+                      <button
+                        type="button"
+                        className="py-3"
+                        onClick={() =>
+                          setSort({
+                            column: title,
+                            ascending: sort.column !== title || !sort.ascending,
+                          })
+                        }
+                      >
+                        {title}
+                        <span className="ml-1" aria-hidden="true">
+                          {sort.column !== title
+                            ? '↕'
+                            : sort.ascending
+                              ? '↑'
+                              : '↓'}
+                        </span>
+                      </button>
+                    </TableHead>
+                  ))}
+                  <TableHead scope="col">Available inventory</TableHead>
                 </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        )}
-      </Card>
-      <Sheet
-        open={Boolean(supplier)}
-        onOpenChange={(open) => {
-          if (!open)
-            void navigate({
-              search: (search) => ({ ...search, supplier: undefined }),
-              replace: true,
-            });
-        }}
-      >
-        <SheetContent
-          className="w-[min(30rem,calc(100vw-2rem))]"
+              </TableHeader>
+              <TableBody>
+                {rows.map((row) => (
+                  <TableRow
+                    key={row.supplier_id}
+                    data-state={
+                      supplier === row.supplier_id ? 'selected' : undefined
+                    }
+                  >
+                    <TableHead scope="row" className="min-w-28">
+                      <Link
+                        to="/app/suppliers"
+                        search={{ supplier: row.supplier_id }}
+                        aria-current={
+                          supplier === row.supplier_id ? 'true' : undefined
+                        }
+                        onClick={(event) => {
+                          opener.current = event.currentTarget;
+                        }}
+                        className="text-info underline underline-offset-4"
+                      >
+                        {row.name}
+                      </Link>
+                    </TableHead>
+                    <TableCell>{formatNumber(row.open_offer_count)}</TableCell>
+                    <TableCell>
+                      {row.median_discount == null
+                        ? (row.discount_reason ?? '—')
+                        : formatPct(row.median_discount)}
+                    </TableCell>
+                    <TableCell className="min-w-28">
+                      {row.plan_exposure?.spend_share == null
+                        ? plan
+                          ? (row.plan_exposure?.spend_share_reason ??
+                            row.plan_exposure_reason ??
+                            '—')
+                          : '—'
+                        : formatPct(row.plan_exposure.spend_share)}
+                    </TableCell>
+                    <TableCell>
+                      {row.plan_exposure
+                        ? formatNumber(row.plan_exposure.line_count)
+                        : '—'}
+                    </TableCell>
+                    <TableCell className="min-w-28">
+                      {availableUnits(row.available_units) ||
+                        row.offer_statistics_reason ||
+                        '—'}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
+        </Card>
+        <ResponsiveDetail
+          open={Boolean(supplier)}
+          label="Selected supplier"
+          title={detail.data?.name ?? 'Supplier scorecard'}
+          description="Open offers, recorded terms and exposure in the selected plan."
           closeLabel="Close supplier scorecard"
-          onCloseAutoFocus={(event) => {
-            event.preventDefault();
-            if (opener.current?.isConnected) opener.current.focus();
-            else filter.current?.focus();
-          }}
+          empty="Choose a supplier to review inventory and recorded terms."
+          onClose={close}
+          restoreFocus={restoreFocus}
         >
-          <SheetHeader>
-            <SheetTitle>{detail.data?.name ?? 'Supplier scorecard'}</SheetTitle>
-            <SheetDescription>
-              Open offers, recorded terms and exposure in the selected plan.
-            </SheetDescription>
-          </SheetHeader>
           {detail.data ? (
             <SupplierScorecardDetails
               supplier={detail.data}
               destinations={destinations.data?.items ?? []}
             />
           ) : (
-            <div className="px-6 pb-6">
-              <QueryState
-                label="supplier scorecard"
-                error={detail.error}
-                retry={() => void detail.refetch()}
-              />
-            </div>
+            <QueryState
+              label="supplier scorecard"
+              error={detail.error}
+              retry={() => void detail.refetch()}
+            />
           )}
-        </SheetContent>
-      </Sheet>
+        </ResponsiveDetail>
+      </div>
     </div>
   );
 }

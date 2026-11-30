@@ -1,25 +1,33 @@
 import { PageMetadata } from './page-metadata';
 import type { ReactNode } from 'react';
+import { cn } from '@/lib/utils';
 export function PageHeader({
   eyebrow,
   title,
   description,
   actions,
+  className,
 }: {
   eyebrow: string;
   title: string;
   description: string;
   actions?: ReactNode;
+  className?: string;
 }) {
   return (
-    <div className="mb-8 flex flex-col justify-between gap-5 xl:flex-row xl:items-end">
+    <div
+      className={cn(
+        'mb-6 flex flex-col justify-between gap-3 border-b pb-4 sm:flex-row sm:items-center',
+        className,
+      )}
+    >
       <PageMetadata title={title} description={description} />
       <div className="max-w-3xl min-w-0">
-        <p className="eyebrow mb-3">{eyebrow}</p>
-        <h1 className="display text-[clamp(2.25rem,4vw,3.5rem)] break-words">
+        <p className="eyebrow mb-2">{eyebrow}</p>
+        <h1 className="display text-[clamp(2.25rem,4vw,3rem)] break-words">
           {title}
         </h1>
-        <p className="mt-4 max-w-2xl text-base leading-relaxed text-subtle">
+        <p className="mt-2 max-w-2xl text-base leading-relaxed text-subtle">
           {description}
         </p>
       </div>

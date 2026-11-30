@@ -21,7 +21,7 @@ async function openLanding() {
   );
   await screen.findByRole('heading', {
     level: 1,
-    name: /Right inventory\.\s*Right time\.\s*Right budget\./,
+    name: /Inventory decisions,\s*with conviction\./,
   });
   return view;
 }
@@ -43,13 +43,15 @@ describe('landing page', () => {
     await openLanding();
     expect(mediaMock).toHaveBeenCalledWith('(prefers-reduced-motion)');
     const hero = screen.getByRole('region', {
-      name: /Right inventory\.\s*Right time\.\s*Right budget\./,
+      name: /Inventory decisions,\s*with conviction\./,
     });
     for (const element of hero.querySelectorAll<HTMLElement>('[style]')) {
       expect(element.style.transform).not.toMatch(/translate/);
       expect(element.style.opacity).not.toBe('0');
     }
-    expect(screen.getByText('Illustrative')).toBeInTheDocument();
+    expect(
+      screen.getByText(/example recommendation \/ simulated market/i),
+    ).toBeInTheDocument();
   });
 
   it.each(['light', 'dark'])(
@@ -101,7 +103,7 @@ describe('landing page', () => {
 
   it('links all three console calls to action to the command center', async () => {
     await openLanding();
-    const links = screen.getAllByRole('link', { name: 'Open the console' });
+    const links = screen.getAllByRole('link', { name: 'Open workspace' });
     expect(links).toHaveLength(3);
     for (const link of links)
       expect(link).toHaveAttribute('href', '/app/command-center');
@@ -141,7 +143,7 @@ describe('landing page', () => {
     const navigation = screen.getByRole('navigation', {
       name: 'Landing navigation',
     });
-    expect(within(navigation).getAllByRole('link')).toHaveLength(4);
+    expect(within(navigation).getAllByRole('link')).toHaveLength(5);
     for (const link of container.querySelectorAll<HTMLAnchorElement>(
       'a[href^="#"]',
     )) {
@@ -151,7 +153,7 @@ describe('landing page', () => {
         expect(target).toHaveAttribute('aria-labelledby');
     }
     const howLink = within(navigation).getByRole('link', {
-      name: 'How it works',
+      name: 'Problem',
     });
     howLink.focus();
     expect(howLink).toHaveFocus();
@@ -159,33 +161,31 @@ describe('landing page', () => {
     expect(
       within(navigation).getByRole('link', { name: 'Decisions' }),
     ).toHaveFocus();
-    expect(
-      screen.getByRole('link', { name: 'See how it decides' }),
-    ).toHaveAttribute('href', '#how-it-works');
+    expect(screen.getByRole('link', { name: 'View proof' })).toHaveAttribute(
+      'href',
+      '/app/proof',
+    );
   });
 
-  it('shows all seven pipeline steps and the pickup feedback loop', async () => {
+  it('shows all four pipeline steps and the pickup feedback loop', async () => {
     await openLanding();
     const pipeline = screen.getByRole('list', { name: 'Decision pipeline' });
-    expect(within(pipeline).getAllByRole('listitem')).toHaveLength(7);
+    expect(within(pipeline).getAllByRole('listitem')).toHaveLength(4);
     expect(
       within(pipeline)
         .getAllByRole('heading', { level: 3 })
-        .map((heading) => heading.textContent),
+        .map((heading) => heading.lastChild?.textContent),
     ).toEqual([
-      'Signals',
-      'Unconstrain',
-      'Forecast',
-      'Scenarios',
-      'Optimize',
-      'Price & time',
-      'Live ops',
+      'Market Twin',
+      'Demand intelligence',
+      'Risk-aware allocation',
+      'Live re-planning',
     ]);
     expect(
-      screen.getByText('re-forecast from simulated pickup'),
+      screen.getByText(/re-forecast from simulated pickup/i),
     ).toBeInTheDocument();
-    expect(screen.getByText('₹1.35 L')).toBeInTheDocument();
-    expect(screen.getByText('6%')).toBeInTheDocument();
+    expect(screen.getByText('₹4.2 Cr')).toBeInTheDocument();
+    expect(screen.getByText('88%')).toBeInTheDocument();
     expect(screen.getByText(/Illustrative decision/)).toBeInTheDocument();
   });
 

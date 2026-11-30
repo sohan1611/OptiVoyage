@@ -9,7 +9,6 @@ import { PlanContextWarning } from '@/components/plan/plan-context-warning';
 import { QueryState } from '@/components/ui/query-state';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Button } from '@/components/ui/button';
-import { Card } from '@/components/ui/card';
 
 export default function LiveOps() {
   const { session: sessionId = '' } = useSearch({ from: '/app/live-ops' });
@@ -30,6 +29,21 @@ export default function LiveOps() {
   const restoring = Boolean(sessionId && !restored.data);
   const plans = source.plans;
 
+  const planPicker = (
+    <PlanPicker
+      plans={plans}
+      value={id ?? plan?.plan_id ?? ''}
+      onChange={(value) =>
+        void navigate({ search: { plan: value, session: undefined } })
+      }
+    />
+  );
+  const ready =
+    !mismatch &&
+    !restoring &&
+    plan &&
+    (!sessionId || id) &&
+    plan.lines.length > 0;
   return (
     <div className="min-w-0 space-y-5">
       <PageHeader
@@ -37,15 +51,7 @@ export default function LiveOps() {
         title="Live Ops"
         description="Simulated market — track pickup, act on inventory alerts and compare profit with the untouched plan."
       />
-      <Card className="space-y-3 p-5">
-        <PlanPicker
-          plans={plans}
-          value={id ?? plan?.plan_id ?? ''}
-          onChange={(value) =>
-            void navigate({ search: { plan: value, session: undefined } })
-          }
-        />
-      </Card>
+      {!ready && planPicker}
       {mismatch && sessionPlanId ? (
         <PlanContextWarning
           planId={sessionPlanId}
@@ -77,6 +83,7 @@ export default function LiveOps() {
         <LiveSession
           key={plan.plan_id}
           plan={plan}
+          planPicker={planPicker}
           sessionId={sessionId}
           onSession={setSession}
         />

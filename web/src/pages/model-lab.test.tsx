@@ -38,24 +38,25 @@ describe('Model Lab', () => {
       expect(document.documentElement.classList.contains('dark')).toBe(
         mode === 'dark',
       );
-      expect(screen.getAllByRole('img')).toHaveLength(4);
+      expect(screen.getAllByRole('img')).toHaveLength(2);
       expect(screen.getByText(/97%/)).toHaveTextContent(
         'of censored demand recovered',
       );
-      expect(screen.getByText('8.0%')).toBeInTheDocument();
-      expect(screen.getByText('21.0%')).toBeInTheDocument();
+      expect(
+        screen.getByText('Reconstruction WAPE').nextElementSibling,
+      ).toHaveTextContent('8.0%');
+      expect(
+        screen.getByText('Raw bookings WAPE').nextElementSibling,
+      ).toHaveTextContent('21.0%');
       expect(screen.getByText(modelMetrics.model.name)).toBeInTheDocument();
       expect(screen.getByText('19 Nov 2026')).toBeInTheDocument();
       expect(screen.getByRole('note')).toHaveTextContent('Simulated data');
-      await userEvent.click(
+      expect(
         screen.getByRole('radio', { name: 'Table: By decision lead' }),
-      );
+      ).toHaveAttribute('aria-checked', 'true');
       const table = screen.getByRole('table', { name: 'By decision lead' });
       expect(within(table).getAllByRole('row')).toHaveLength(4);
       expect(within(table).getAllByText('81.0%')).toHaveLength(3);
-      await userEvent.click(
-        screen.getByRole('radio', { name: 'Table: By destination type' }),
-      );
       expect(
         within(
           screen.getByRole('table', { name: 'By destination type' }),
@@ -67,6 +68,9 @@ describe('Model Lab', () => {
       expect(
         screen.queryByRole('table', { name: 'By decision lead' }),
       ).not.toBeInTheDocument();
+      expect(
+        screen.getByRole('img', { name: /By decision lead: WAPE/ }),
+      ).toBeVisible();
     },
   );
   it('shows loading, error and retry states', async () => {

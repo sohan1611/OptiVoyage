@@ -12,10 +12,7 @@ export function DialogOverlay({
 }: ComponentProps<typeof Primitive.Overlay>) {
   return (
     <Primitive.Overlay
-      className={cn(
-        'fixed inset-0 z-50 bg-ink/35 backdrop-blur-sm dark:bg-paper/75',
-        className,
-      )}
+      className={cn('fixed inset-0 z-50 bg-scrim/55', className)}
       {...props}
     />
   );
@@ -30,14 +27,14 @@ export function DialogContent({
       <DialogOverlay />
       <Primitive.Content
         className={cn(
-          'fixed top-1/2 left-1/2 z-50 grid max-h-[90dvh] w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 gap-4 overflow-y-auto rounded-xl border bg-card p-6 text-card-foreground shadow-float',
+          'fixed top-1/2 left-1/2 z-50 grid max-h-[90dvh] w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 gap-4 overflow-y-auto overscroll-contain rounded-md border bg-card p-5 text-card-foreground shadow-float sm:p-6',
           className,
         )}
         {...props}
       >
         {children}
         <Primitive.Close
-          className="absolute top-4 right-4 rounded-md p-1 text-subtle hover:text-foreground"
+          className="absolute top-3 right-3 grid size-8 place-items-center rounded-md text-subtle hover:bg-linen hover:text-foreground"
           aria-label="Close dialog"
         >
           <X className="size-4" />
@@ -55,7 +52,7 @@ export function DialogFooter({ className, ...props }: ComponentProps<'div'>) {
   return (
     <div
       className={cn(
-        'flex flex-col-reverse gap-2 sm:flex-row sm:justify-end',
+        'flex flex-col-reverse gap-2 border-t pt-4 sm:flex-row sm:justify-end',
         className,
       )}
       {...props}
@@ -68,7 +65,7 @@ export function DialogTitle({
 }: ComponentProps<typeof Primitive.Title>) {
   return (
     <Primitive.Title
-      className={cn('text-lg font-semibold', className)}
+      className={cn('pr-9 text-lg font-semibold wrap-anywhere', className)}
       {...props}
     />
   );

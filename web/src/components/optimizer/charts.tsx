@@ -1,3 +1,12 @@
+import { Amount } from '@/components/ui/amount';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table';
 import { formatINRWithExact, formatNumber } from '@/lib/format';
 import '@/components/charts/optimizer-runtime';
 import { useTheme } from '@/app/theme-context';
@@ -16,11 +25,47 @@ export function AllocationCharts({ plan }: { plan: PlanResponse }) {
   const colors = demandColors(resolvedTheme);
   return (
     <div className="grid min-w-0 gap-5 2xl:grid-cols-2">
-      <Card className="min-h-[450px] min-w-0 overflow-hidden">
+      <div className="min-w-0 2xl:col-span-2">
+        <Table aria-label="Allocation by destination">
+          <TableHeader>
+            <TableRow>
+              {['Destination', 'Units', 'Spend', 'Expected profit'].map(
+                (heading) => (
+                  <TableHead key={heading} scope="col">
+                    {heading}
+                  </TableHead>
+                ),
+              )}
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {plan.allocation.by_destination.map((row) => (
+              <TableRow key={row.key}>
+                <TableHead scope="row">{row.label}</TableHead>
+                <TableCell>{formatNumber(row.units)}</TableCell>
+                <TableCell>
+                  <Amount value={row.spend} />
+                </TableCell>
+                <TableCell>
+                  <Amount value={row.expected_profit} />
+                </TableCell>
+              </TableRow>
+            ))}
+            {!plan.allocation.by_destination.length && (
+              <TableRow>
+                <TableCell colSpan={4}>
+                  No destination allocation was reported.
+                </TableCell>
+              </TableRow>
+            )}
+          </TableBody>
+        </Table>
+      </div>
+      <Card appearance="section" className="overflow-hidden">
         <CardHeader>
           <CardTitle>Allocation treemap</CardTitle>
           <p className="text-xs text-subtle">
-            Size: spend · Colour: expected ROI, blue low → coral high
+            Size: spend · Colour: expected ROI, warm grey low to champagne high
           </p>
         </CardHeader>
         <CardContent>
@@ -42,7 +87,7 @@ export function AllocationCharts({ plan }: { plan: PlanResponse }) {
           />
         </CardContent>
       </Card>
-      <Card className="min-h-[450px] min-w-0 overflow-hidden">
+      <Card appearance="section" className="overflow-hidden">
         <CardHeader>
           <CardTitle>Budget flow</CardTitle>
           <p className="text-xs text-subtle">

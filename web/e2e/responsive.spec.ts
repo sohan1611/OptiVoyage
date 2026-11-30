@@ -72,9 +72,15 @@ for (const width of [360, 768, 1440]) {
           });
           await expect(table).toBeVisible();
           await checkWidth(page, path + ' scorecards');
-          await table.getByRole('link').first().click();
-          await expect(page.getByRole('dialog')).toContainText('Not modelled');
-          await checkWidth(page, path + ' detail sheet');
+          const link = table.getByRole('link').first();
+          const supplier = await link.innerText();
+          await link.click();
+          const detail = page.getByRole(width >= 1024 ? 'region' : 'dialog', {
+            name: supplier,
+            exact: true,
+          });
+          await expect(detail).toContainText('Not modelled');
+          await checkWidth(page, path + ' supplier detail');
         }
         if (path === '/app/orders') {
           await page
@@ -85,9 +91,15 @@ for (const width of [360, 768, 1440]) {
           });
           await expect(orders).toBeVisible();
           await checkWidth(page, path + ' order list');
-          await orders.getByRole('link').first().click();
+          const order = orders.getByRole('link').first();
+          const supplier = await order.innerText();
+          await order.click();
+          const detail = page.getByRole(width >= 1024 ? 'region' : 'dialog', {
+            name: supplier,
+            exact: true,
+          });
           await expect(
-            page.getByRole('table', { name: 'Procurement order lines' }),
+            detail.getByRole('table', { name: 'Procurement order lines' }),
           ).toBeVisible();
           await checkWidth(page, path + ' order detail');
         }

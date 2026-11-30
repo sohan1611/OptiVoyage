@@ -69,12 +69,3 @@ export type NavItem = { slug: string; title: string; icon: LucideIcon };
 export const allNavItems = navigation.flatMap(({ group, items }) =>
   [...items].map((item) => ({ ...item, group })),
 );
-/** Pages shown directly in the desktop top bar, in display order; others sit under More. */
-export const primaryNavSlugs: readonly string[] = [
-  'command-center',
-  'opportunities',
-  'optimizer',
-  'demand',
-  'risk',
-  'live-ops',
-];

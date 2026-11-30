@@ -29,7 +29,7 @@ export function TimingCard({ timing }: { timing: TimingAnalysis }) {
             (untilExpiry === 1 ? ' week' : ' weeks');
   const buyNow = timing.recommendation === 'buy_now';
   return (
-    <Card className="min-w-0 overflow-hidden">
+    <Card appearance="section" className="overflow-hidden">
       <CardHeader>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <CardTitle>
@@ -37,13 +37,23 @@ export function TimingCard({ timing }: { timing: TimingAnalysis }) {
           </CardTitle>
           <Badge
             aria-label="Purchase recommendation"
-            variant={!expired && buyNow ? 'success' : 'warning'}
+            variant={expired ? 'warning' : 'outline'}
           >
             {expired ? 'Offer expired' : buyNow ? 'Buy now' : 'Wait'}
           </Badge>
         </div>
       </CardHeader>
       <CardContent className="space-y-5">
+        <div className="rounded-md border bg-parchment p-4">
+          <p className="eyebrow mb-1">Decision note</p>
+          <p className="font-editorial text-2xl leading-tight">
+            {expired
+              ? 'Review the expired quote'
+              : buyNow
+                ? 'Buy before the quote expires'
+                : 'Wait for the recommended purchase window'}
+          </p>
+        </div>
         {expired && (
           <p className="text-sm text-warning">
             {buyNow
@@ -51,7 +61,7 @@ export function TimingCard({ timing }: { timing: TimingAnalysis }) {
               : 'Purchase recommendation for this offer: Wait.'}
           </p>
         )}
-        <dl className="grid gap-4 text-sm sm:grid-cols-3">
+        <dl className="grid gap-4 text-sm sm:grid-cols-3 lg:grid-cols-2">
           <div>
             <dt className="text-xs text-subtle">Offer expiry</dt>
             <dd className="mt-1 font-medium">

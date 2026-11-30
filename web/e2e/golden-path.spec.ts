@@ -7,9 +7,9 @@ test('builds and exports a plan, explores demand and operates the inventory', as
 }) => {
   await test.step('Open the console from the landing hero', async () => {
     await page.goto('/');
-    const hero = page.getByRole('region', { name: /Right inventory/ });
+    const hero = page.getByRole('region', { name: /Inventory decisions/ });
     await expect(hero.getByRole('heading', { level: 1 })).toBeVisible();
-    await hero.getByRole('link', { name: 'Open the console' }).click();
+    await hero.getByRole('link', { name: 'Open workspace' }).click();
     await waitForPlan(page);
   });
 
@@ -17,7 +17,9 @@ test('builds and exports a plan, explores demand and operates the inventory', as
     await page
       .getByRole('textbox', { name: 'Maximum buy budget' })
       .fill('2.5 Cr');
-    await page.getByRole('button', { name: 'Optimize', exact: true }).click();
+    await page
+      .getByRole('button', { name: 'Optimize plan', exact: true })
+      .click();
     await waitForPlan(page);
     await expect(
       page.getByRole('region', { name: 'Budget used', exact: true }),
@@ -73,7 +75,7 @@ test('builds and exports a plan, explores demand and operates the inventory', as
   });
 
   await test.step('Ask the Assistant about the current plan', async () => {
-    const trigger = page.getByRole('button', { name: 'Ask OptiVoyage' });
+    const trigger = page.getByRole('button', { name: 'Assistant' });
     await trigger.click();
     const panel = page.getByRole('dialog', { name: 'Assistant' });
     await expect(panel.getByRole('textbox', { name: 'Message' })).toBeFocused();
@@ -84,6 +86,10 @@ test('builds and exports a plan, explores demand and operates the inventory', as
     await expect(
       panel.getByRole('link', { name: 'Open purchase plan' }),
     ).toBeVisible();
+    const budget = page.getByRole('textbox', { name: 'Maximum buy budget' });
+    await budget.click();
+    await expect(budget).toBeFocused();
+    await expect(panel).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(panel).toBeHidden();
     await expect(trigger).toBeFocused();
@@ -170,7 +176,7 @@ test('builds and exports a plan, explores demand and operates the inventory', as
       .selectOption({ label: 'Hotel rooms' });
     const scorecards = page.getByRole('table', { name: 'Supplier scorecards' });
     await scorecards.getByRole('link', { name: 'Goa Hospitality' }).click();
-    const details = page.getByRole('dialog', { name: 'Goa Hospitality' });
+    const details = page.getByRole('region', { name: 'Goa Hospitality' });
     await expect(details).toContainText('Share of plan spend');
     await expect(
       details.getByRole('region', { name: 'Not modelled' }),
@@ -250,7 +256,7 @@ test('builds and exports a plan, explores demand and operates the inventory', as
     await expect(link).toBeVisible();
     const supplier = await link.innerText();
     await link.click();
-    const detail = page.getByRole('dialog', { name: supplier });
+    const detail = page.getByRole('region', { name: supplier });
     await detail.getByRole('button', { name: 'Submit', exact: true }).click();
     await expect(
       detail.getByText('Pending approval', { exact: true }),

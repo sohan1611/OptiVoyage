@@ -41,8 +41,8 @@ export function DestinationMap({
   );
   const bubbles = query.data ? destinationBubbles(query.data) : [];
   return (
-    <Card className="h-full min-w-0 rounded-[28px] border-transparent bg-canvas-strip shadow-none">
-      <CardHeader className="p-6 pb-4 sm:p-7 sm:pb-4">
+    <Card className="h-full min-w-0 rounded-none border-0 bg-transparent shadow-none">
+      <CardHeader className="px-0 pt-0 pb-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <CardTitle className="text-xl">Destination Demand Map</CardTitle>
@@ -55,7 +55,6 @@ export function DestinationMap({
             <Button
               variant="outline"
               size="sm"
-              className="rounded-full"
               onClick={() => setReset((value) => value + 1)}
             >
               Fit all
@@ -63,7 +62,7 @@ export function DestinationMap({
           </div>
         </div>
       </CardHeader>
-      <CardContent className="px-6 pb-6 sm:px-7 sm:pb-7">
+      <CardContent className="px-0 pb-0">
         {query.data && (!query.data.cells.length || !bubbles.length) ? (
           <EmptyState
             title="No destination demand"

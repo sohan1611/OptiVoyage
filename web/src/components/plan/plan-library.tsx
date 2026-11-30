@@ -133,7 +133,10 @@ export function PlanLibrary({
       aria-labelledby="plan-library-title"
       className="p-5 text-sm"
     >
-      <h2 id="plan-library-title" className="font-display text-xl font-bold">
+      <h2
+        id="plan-library-title"
+        className="text-lg font-semibold tracking-tight"
+      >
         Plan library
       </h2>
       <p className="mt-2 text-subtle">

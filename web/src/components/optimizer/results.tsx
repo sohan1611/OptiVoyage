@@ -3,6 +3,7 @@ import { GlossaryLabel } from '@/components/ui/glossary';
 import type { PlanResponse } from '@/api/types';
 import { Card } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
+import { MetricStrip } from '@/components/ui/metric-strip';
 import {
   Tooltip,
   TooltipContent,
@@ -42,59 +43,46 @@ export function OptimizerKpis({
 }) {
   const metrics = plan?.metrics;
   const values = [
-    ['Spend / budget', metrics ? <Amount value={metrics.spend} /> : '—'],
     [
       'Expected profit',
       metrics ? <Amount value={metrics.expected_profit} /> : '—',
     ],
-    ['Expected ROI', metrics ? formatPct(metrics.expected_roi) : '—'],
-    ['Sell-through', metrics ? formatPct(metrics.expected_sell_through) : '—'],
     [
       'CVaR₉₅',
       metrics?.cvar_95 != null ? <Amount value={metrics.cvar_95} /> : null,
     ],
+    ['Spend / budget', metrics ? <Amount value={metrics.spend} /> : '—'],
+    ['Expected ROI', metrics ? formatPct(metrics.expected_roi) : '—'],
+    ['Sell-through', metrics ? formatPct(metrics.expected_sell_through) : '—'],
     [
       'P(loss)',
       metrics?.prob_loss != null ? formatPct(metrics.prob_loss) : null,
     ],
   ] as const;
   return (
-    <div
-      className="grid min-w-0 gap-3 sm:grid-cols-2 2xl:grid-cols-3"
-      aria-label="Optimizer KPIs"
-      aria-busy={loading}
-    >
-      {values.map(([label, value], index) => (
-        <Card
-          key={label}
-          role="region"
-          aria-label={label ?? ''}
-          className="min-h-[124px] min-w-0 p-4"
-        >
-          <h2 className="text-xs font-medium text-subtle">
-            <GlossaryLabel label={label ?? ''} />
-          </h2>
-          {loading ? (
-            <Skeleton className="optimizer-shimmer mt-3 h-8 w-3/4" />
-          ) : (
-            <div className="mt-3 font-display text-xl font-bold tabular-nums">
-              {value ?? <RiskUnavailable />}
-            </div>
-          )}
-          {index === 4 && (
-            <p className="mt-2 text-xs text-subtle">
-              Worst 5% average loss. Negative means tail profit.
-            </p>
-          )}
-          {index === 0 && metrics && (
-            <p className="mt-2 text-xs text-subtle">
+    <MetricStrip
+      label="Optimizer KPIs"
+      busy={loading}
+      className="lg:grid-cols-3 lg:[&>section:nth-child(-n+3)]:border-b"
+      metrics={values.map(([label, value]) => ({
+        label,
+        term: <GlossaryLabel label={label} />,
+        value: loading ? (
+          <Skeleton className="optimizer-shimmer h-8 w-3/4" />
+        ) : (
+          <span className="tabular-nums">{value ?? <RiskUnavailable />}</span>
+        ),
+        detail:
+          label === 'CVaR₉₅' ? (
+            'Worst 5% average loss. Negative means tail profit.'
+          ) : label === 'Spend / budget' && metrics ? (
+            <>
               of {<Amount value={metrics.budget} />} ·{' '}
               {formatPct(metrics.budget_utilization)}
-            </p>
-          )}
-        </Card>
-      ))}
-    </div>
+            </>
+          ) : undefined,
+      }))}
+    />
   );
 }
 export function PlanDelta({
@@ -110,7 +98,7 @@ export function PlanDelta({
     <Card
       role="region"
       aria-label="Exact plan changes"
-      className="border-success/30 bg-success-tint p-4"
+      className="rounded-md border bg-parchment p-4"
     >
       <p className="mb-3 text-xs font-medium text-subtle">
         Compared with the fast estimate at the same settings

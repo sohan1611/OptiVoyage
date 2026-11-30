@@ -111,6 +111,23 @@ export function buildFanChartOption(
       },
     },
   );
+  for (const [name, quantile, type] of [
+    ['P10', 'q10', 'dashed'],
+    ['P90', 'q90', 'dotted'],
+  ] as const) {
+    series.push({
+      name,
+      type: 'line',
+      symbol: 'none',
+      smooth: false,
+      lineStyle: { color: colors.blue, type, width: 1.5 },
+      itemStyle: { color: colors.blue },
+      data: item.forecast.map((point) => [
+        timestamp(point.stay_week),
+        point[quantile],
+      ]),
+    });
+  }
   return {
     grid: { left: 8, right: 16, top: 70, bottom: 76, containLabel: true },
     legend: {
@@ -118,7 +135,9 @@ export function buildFanChartOption(
         'Observed bookings',
         'Unconstrained demand',
         'Sold out',
+        'P10',
         'P50',
+        'P90',
         'P05–P95',
         'P25–P75',
       ],
@@ -153,7 +172,7 @@ export function buildFanChartOption(
         const forecast = item.forecast.find((p) => p.stay_week === week);
         const history = item.history.find((p) => p.stay_week === week);
         return forecast
-          ? `${week}\nP05 / P50 / P95: ${formatNumber(forecast.q05)} / ${formatNumber(forecast.q50)} / ${formatNumber(forecast.q95)}\nClick P50 to inspect drivers`
+          ? `${week}\nP10 / P50 / P90: ${formatNumber(forecast.q10)} / ${formatNumber(forecast.q50)} / ${formatNumber(forecast.q90)}\nP05 / P95: ${formatNumber(forecast.q05)} / ${formatNumber(forecast.q95)}\nClick P50 to inspect drivers`
           : history
             ? `${week}\nBookings: ${formatNumber(history.bookings)}\nUnconstrained: ${formatNumber(history.unconstrained)}${history.sold_out ? '\nSold out' : ''}`
             : week;

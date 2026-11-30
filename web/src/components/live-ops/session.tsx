@@ -3,7 +3,7 @@ import { PermissionNotice } from '@/components/ui/permission-notice';
 import { useAssistantInventory } from '@/components/assistant/inventory-context';
 import { downloadSnapshot } from '@/lib/download';
 import { useMeta } from '@/api/hooks';
-import { useCallback, useState } from 'react';
+import { useCallback, useState, type ReactNode } from 'react';
 import type { PlanResponse, SimActionInput, SimAlert } from '@/api/types';
 import { ApiError } from '@/api/client';
 import { newIdempotencyKey } from '@/api/idempotency';
@@ -29,10 +29,12 @@ import { usePlayback } from './playback';
 
 export function LiveSession({
   plan,
+  planPicker,
   sessionId,
   onSession,
 }: {
   plan: PlanResponse;
+  planPicker: ReactNode;
   sessionId: string;
   onSession: (id: string) => void;
 }) {
@@ -121,11 +123,31 @@ export function LiveSession({
   return (
     <div className="space-y-5">
       <PermissionNotice reason={ops.reason} />
-      {!sessionId && !current && !clock.isPending && (
-        <Button disabled={!ops.allowed} onClick={() => seek('start')}>
-          Start session
-        </Button>
-      )}
+      <div className="flex min-w-0 flex-wrap items-start gap-4">
+        <div className="w-full min-w-0 sm:max-w-64">{planPicker}</div>
+        <div className="max-w-full flex-1">
+          <p className="mb-2 text-sm font-medium">Session</p>
+          <p className="min-h-10 rounded-md border bg-linen px-3 py-2 text-sm wrap-anywhere text-subtle">
+            {sessionId || 'No active session'}
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2 sm:pt-7">
+          {!sessionId && !current && !clock.isPending && (
+            <Button disabled={!ops.allowed} onClick={() => seek('start')}>
+              Start session
+            </Button>
+          )}
+
+          {current && (
+            <Button
+              disabled={busy || current.status === 'finished'}
+              onClick={() => seek(step + 1)}
+            >
+              Advance 1 week
+            </Button>
+          )}
+        </div>
+      </div>
       {clock.error && (
         <ErrorCard
           error={clock.error}
@@ -149,9 +171,9 @@ export function LiveSession({
       )}
       {current && (
         <>
-          <Card className="space-y-4 p-5">
+          <Card appearance="section" className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <h2 className="font-display text-xl font-bold">
+              <h2 className="text-lg font-semibold tracking-tight">
                 Week {formatNumber(step + 1)} of {formatNumber(last + 1)} ·{' '}
                 {current.current_week}
               </h2>
@@ -210,12 +232,6 @@ export function LiveSession({
                 {playback.playing ? 'Pause' : 'Play'}
               </Button>
               <Button
-                disabled={busy || current.status === 'finished'}
-                onClick={() => seek(step + 1)}
-              >
-                Advance 1 week
-              </Button>
-              <Button
                 variant="outline"
                 disabled={busy || current.status === 'finished'}
                 onClick={() => seek(last)}
@@ -235,7 +251,6 @@ export function LiveSession({
               same plan and seed resumes its existing session.
             </p>
           </Card>
-          <LiveKpis session={current} />
           {stale ? (
             <p role="alert" className="text-sm text-warning">
               The session moved on; review the updated state before acting
@@ -271,16 +286,24 @@ export function LiveSession({
             </p>
           )}
           <Tabs defaultValue="operations" className="min-w-0">
-            <TabsList aria-label="Live Ops views">
+            <h2 className="mb-2 text-lg font-semibold">Simulation timeline</h2>
+            <TabsList aria-label="Live Ops views" className="mb-4">
               <TabsTrigger value="operations">Operations</TabsTrigger>
               <TabsTrigger value="ledger">Ledger</TabsTrigger>
             </TabsList>
+            <LiveKpis
+              session={current}
+              week={`${formatNumber(step + 1)} of ${formatNumber(last + 1)}`}
+            />
             <TabsContent value="ledger">
               <InventoryLedgerPanel session={current} plan={plan} />
             </TabsContent>
-            <TabsContent value="operations" className="space-y-5">
-              <Card className="min-w-0 p-5">
-                <h2 className="mb-4 font-display text-xl font-bold">
+            <TabsContent
+              value="operations"
+              className="grid min-w-0 items-start gap-6 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]"
+            >
+              <Card appearance="section">
+                <h2 className="mb-4 text-lg font-semibold tracking-tight">
                   Booking pickup
                 </h2>
                 <label className="grid gap-2 text-sm font-medium">
@@ -328,7 +351,7 @@ export function LiveSession({
                   />
                 )}
               </Card>
-              <div className="grid min-w-0 gap-5 xl:grid-cols-2">
+              <div className="min-w-0 space-y-5 lg:border-l lg:pl-6">
                 <AlertInbox
                   key={current.session_id}
                   sessionId={current.session_id}
@@ -350,8 +373,8 @@ export function LiveSession({
                     if (item) setSelected(item.line_id);
                   }}
                 />
-                <Card className="min-w-0 p-5">
-                  <h2 className="mb-4 font-display text-xl font-bold">
+                <Card appearance="section">
+                  <h2 className="mb-4 text-lg font-semibold tracking-tight">
                     Event timeline
                   </h2>
                   {timeline.data ? (
@@ -363,7 +386,7 @@ export function LiveSession({
                         {[...timeline.data].reverse().map((event, index) => (
                           <li
                             key={`${event.week}-${index}`}
-                            className="border-l-2 pl-4"
+                            className="border-b pb-3"
                           >
                             <p className="text-xs text-subtle">
                               {event.week} · {event.kind}

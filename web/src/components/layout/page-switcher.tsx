@@ -25,6 +25,7 @@ export function PageSwitcher({
   const [cursor, setCursor] = useState(0);
   const input = useRef<HTMLInputElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
+  const opener = useRef<HTMLElement>(null);
   const listId = useId();
   const navigate = useNavigate();
   const plans = usePlanLibrary((state) => state.entries);
@@ -51,6 +52,12 @@ export function PageSwitcher({
   const setVisibility = useCallback((show: boolean) => {
     setOpen(show);
     if (show) {
+      if (
+        document.activeElement instanceof HTMLElement &&
+        !document.activeElement.closest('[role="dialog"]')
+      ) {
+        opener.current = document.activeElement;
+      }
       setFilter('');
       setCursor(0);
     }
@@ -72,7 +79,12 @@ export function PageSwitcher({
     return () => window.removeEventListener('keydown', handle);
   }, [setVisibility]);
   useEffect(() => {
-    const show = () => setVisibility(true);
+    const show = (event: Event) => {
+      setVisibility(true);
+      if (event instanceof CustomEvent && event.detail instanceof HTMLElement) {
+        opener.current = event.detail;
+      }
+    };
     window.addEventListener(openSwitcherEvent, show);
     return () => window.removeEventListener(openSwitcherEvent, show);
   }, [setVisibility]);
@@ -115,7 +127,11 @@ export function PageSwitcher({
         }}
         onCloseAutoFocus={(event) => {
           event.preventDefault();
-          trigger.current?.focus();
+          (opener.current?.isConnected
+            ? opener.current
+            : trigger.current
+          )?.focus();
+          opener.current = null;
         }}
       >
         <DialogTitle className="pr-6">Switch page</DialogTitle>
@@ -160,7 +176,7 @@ export function PageSwitcher({
             id={listId}
             role="listbox"
             aria-label="Matching pages and plans"
-            className="max-h-[50dvh] overflow-auto rounded-md"
+            className="max-h-[50dvh] divide-y overflow-auto rounded-md border"
           >
             {entries.map(({ title, group, path, plan }, index) => (
               <li key={plan ?? path} role="presentation">
@@ -170,7 +186,7 @@ export function PageSwitcher({
                   tabIndex={-1}
                   id={`${listId}-${index}`}
                   aria-selected={selected === index}
-                  className="grid w-full gap-0.5 rounded-md px-3 py-2 text-left text-sm break-words aria-selected:bg-secondary"
+                  className="grid w-full gap-0.5 px-3 py-2 text-left text-sm break-words aria-selected:bg-parchment"
                   onClick={() => go(index)}
                 >
                   <span className="font-medium">{title}</span>

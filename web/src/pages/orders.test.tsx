@@ -294,7 +294,9 @@ describe('procurement workspace', () => {
     const create = vi.spyOn(api, 'fastPlan');
     await open('/app/command-center?plan=' + plan.plan_id);
     await screen.findByRole('table', { name: 'Buy plan' });
-    expect(screen.getByRole('button', { name: 'Optimize' })).toBeDisabled();
+    expect(
+      screen.getByRole('button', { name: 'Optimize plan' }),
+    ).toBeDisabled();
     await screen.findByText(
       'Your role does not have permission to create plans or run analyses.',
     );

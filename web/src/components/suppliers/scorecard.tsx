@@ -25,6 +25,30 @@ export function SupplierScorecardDetails({
   const noOffers = supplier.offer_statistics_reason;
   const exposure = supplier.plan_exposure;
   const fields = [
+    ['Open offers', formatNumber(supplier.open_offer_count)],
+    ['Available inventory', availableUnits(supplier.available_units), noOffers],
+    ['Selected plan', exposure?.plan_id, supplier.plan_exposure_reason],
+    [
+      'Share of plan spend',
+      exposure?.spend_share == null ? null : formatPct(exposure.spend_share),
+      exposure?.spend_share_reason ?? supplier.plan_exposure_reason,
+    ],
+    [
+      'Plan lines',
+      exposure ? formatNumber(exposure.line_count) : null,
+      supplier.plan_exposure_reason,
+    ],
+    ['Payment terms', supplier.payment_terms],
+    [
+      'Release window (days)',
+      range(supplier.release_days_range, formatNumber),
+      noOffers,
+    ],
+    [
+      'Refund share range',
+      range(supplier.refund_share_range, formatPct),
+      noOffers,
+    ],
     ['Supplier ID', supplier.supplier_id],
     ['As of', date(supplier.as_of)],
     [
@@ -40,8 +64,6 @@ export function SupplierScorecardDetails({
     ],
     ['Inventory kinds', supplier.kinds.map(kindLabel).join(', ')],
     ['Catalog products', formatNumber(supplier.product_count)],
-    ['Open offers', formatNumber(supplier.open_offer_count)],
-    ['Available inventory', availableUnits(supplier.available_units), noOffers],
     [
       'Median discount',
       supplier.median_discount == null
@@ -81,36 +103,16 @@ export function SupplierScorecardDetails({
         : formatPct(supplier.observed_reliability),
       supplier.reliability_reason,
     ],
-    ['Payment terms', supplier.payment_terms],
-    [
-      'Release window (days)',
-      range(supplier.release_days_range, formatNumber),
-      noOffers,
-    ],
-    [
-      'Refund share range',
-      range(supplier.refund_share_range, formatPct),
-      noOffers,
-    ],
-    ['Selected plan', exposure?.plan_id, supplier.plan_exposure_reason],
-    [
-      'Share of plan spend',
-      exposure?.spend_share == null ? null : formatPct(exposure.spend_share),
-      exposure?.spend_share_reason ?? supplier.plan_exposure_reason,
-    ],
-    [
-      'Plan lines',
-      exposure ? formatNumber(exposure.line_count) : null,
-      supplier.plan_exposure_reason,
-    ],
   ];
   return (
-    <div className="space-y-5 px-6 pb-6">
+    <div className="space-y-5">
       <dl className="space-y-3 text-sm">
         {fields.map(([label, value, reason]) => (
           <div key={label} className="grid grid-cols-2 gap-3 border-b pb-2">
             <dt className="text-subtle">{label}</dt>
-            <dd className="min-w-0 wrap-anywhere">{value || reason || '—'}</dd>
+            <dd className="min-w-0 text-right font-medium wrap-anywhere">
+              {value || reason || '—'}
+            </dd>
           </div>
         ))}
       </dl>

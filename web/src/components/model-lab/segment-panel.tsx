@@ -20,9 +20,9 @@ export function SegmentPanel({
   segments: ModelMetrics['by_lead'];
   colors: ModelColors;
 }) {
-  const [view, setView] = useState('chart');
+  const [view, setView] = useState('table');
   return (
-    <Card className="min-h-[480px] min-w-0">
+    <Card appearance="section">
       <CardHeader className="flex-row flex-wrap items-center justify-between gap-3">
         <CardTitle>{title}</CardTitle>
         <ToggleGroup
@@ -88,7 +88,7 @@ export function SegmentPanel({
               className="w-full text-left text-sm tabular-nums"
               aria-label={title}
             >
-              <thead>
+              <thead className="bg-linen">
                 <tr>
                   {['Segment', 'WAPE', 'Coverage', 'Rows'].map((label) => (
                     <th

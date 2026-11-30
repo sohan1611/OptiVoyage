@@ -43,13 +43,7 @@ const columns: ColumnDef<typeof features, PlanLine>[] = [
     accessorKey: 'kind',
     header: 'Kind',
     cell: ({ row }) => (
-      <span
-        className={
-          row.original.kind === 'hotel_room'
-            ? 'rounded-full bg-lavender px-2.5 py-1 text-xs font-semibold'
-            : 'rounded-full bg-peach px-2.5 py-1 text-xs font-semibold'
-        }
-      >
+      <span>
         {row.original.kind === 'hotel_room' ? 'Hotel room' : 'Flight block'}
       </span>
     ),
@@ -118,6 +112,8 @@ export function BuyPlanTable({
   linkedLineId,
   onCloseLinkedLine,
   actions,
+  editorial = false,
+  onPrint,
 }: {
   plan: PlanResponse;
   meta?: MetaResponse;
@@ -126,6 +122,8 @@ export function BuyPlanTable({
   linkedLineId?: string;
   onCloseLinkedLine?: () => void;
   actions?: ReactNode;
+  editorial?: boolean;
+  onPrint?: () => void;
 }) {
   const [selected, setSelected] = useState<PlanLine | null>(null);
   const linkedLine = linkedLineId
@@ -163,8 +161,21 @@ export function BuyPlanTable({
       : 0;
   return (
     <>
-      <Card id="buy-plan" className="min-w-0 overflow-hidden rounded-[28px]">
-        <CardHeader className="flex-row flex-wrap items-start justify-between gap-3 p-6 sm:p-7">
+      <Card
+        id="buy-plan"
+        className={
+          editorial
+            ? 'min-w-0 scroll-mt-24 overflow-hidden rounded-none border-x-0 border-b-0 bg-transparent shadow-none'
+            : 'min-w-0 overflow-hidden'
+        }
+      >
+        <CardHeader
+          className={
+            editorial
+              ? 'flex-row flex-wrap items-start justify-between gap-3 px-0 py-4'
+              : 'flex-row flex-wrap items-start justify-between gap-3 p-6 sm:p-7'
+          }
+        >
           <div>
             <CardTitle className="text-xl">
               Buy Plan ({formatNumber(plan.lines.length)} recommendations)
@@ -185,29 +196,43 @@ export function BuyPlanTable({
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {actions}
-            <Button
-              variant="outline"
-              size="sm"
-              className="h-9 rounded-full border-transparent bg-canvas-strip px-4"
-              disabled={!exportAllowed}
-              onClick={() => downloadPlanCsv(plan.lines, plan.plan_id, meta)}
+            <div
+              role="group"
+              aria-label={onPrint ? 'Download / print' : 'Download buy plan'}
+              className="flex flex-wrap gap-2"
             >
-              <Download aria-hidden="true" />
-              Export CSV
-            </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={!exportAllowed}
+                onClick={() => downloadPlanCsv(plan.lines, plan.plan_id, meta)}
+              >
+                <Download aria-hidden="true" />
+                Export CSV
+              </Button>
+              {onPrint && (
+                <Button variant="outline" size="sm" onClick={onPrint}>
+                  Print plan
+                </Button>
+              )}
+            </div>
           </div>
         </CardHeader>
         {/* eslint-disable jsx-a11y/no-noninteractive-tabindex -- Keyboard users need to focus the horizontal and vertical scroll region. */}
         <div
           ref={scroll}
-          className="max-h-[620px] w-full overflow-auto px-4 pb-4 sm:px-6 sm:pb-6"
+          className={
+            editorial
+              ? 'max-h-[620px] w-full overflow-auto border-y'
+              : 'max-h-[620px] w-full overflow-auto px-4 pb-4 sm:px-6 sm:pb-6'
+          }
           style={virtualized ? { height: 620 } : undefined}
           role="region"
           aria-label="Buy plan rows"
           tabIndex={0}
         >
           <table
-            className="w-full min-w-[1350px] border-collapse text-left text-sm tabular-nums"
+            className="w-full min-w-[1120px] border-collapse text-left text-sm tabular-nums"
             aria-label="Buy plan"
             aria-rowcount={rows.length + 1}
           >
@@ -218,7 +243,7 @@ export function BuyPlanTable({
                     <th
                       key={header.id}
                       scope="col"
-                      className="h-12 bg-canvas-strip px-4 text-[11px] font-semibold tracking-[0.1em] whitespace-nowrap text-ink-2 uppercase first:rounded-l-2xl last:rounded-r-2xl"
+                      className="h-12 bg-linen px-3 text-xs font-semibold whitespace-nowrap text-foreground"
                       aria-sort={
                         header.column.getIsSorted() === 'desc'
                           ? 'descending'
@@ -263,7 +288,7 @@ export function BuyPlanTable({
                   onClick={() => setSelected(row.original)}
                 >
                   {row.getAllCells().map((cell) => (
-                    <td key={cell.id} className="h-14 px-4 whitespace-nowrap">
+                    <td key={cell.id} className="h-14 px-3 whitespace-nowrap">
                       <table.FlexRender cell={cell} />
                     </td>
                   ))}

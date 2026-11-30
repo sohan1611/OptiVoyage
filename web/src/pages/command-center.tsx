@@ -8,7 +8,7 @@ import {
   useRouter,
   useSearch,
 } from '@tanstack/react-router';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { useCreatePlan, useMeta } from '@/api/hooks';
 import { planFieldErrors } from '@/api/plan-validation';
 import type { PlanInput } from '@/api/types';
@@ -29,6 +29,7 @@ import { PageHeader } from '@/components/layout/page-header';
 import { emptyPlanText } from '@/lib/solver';
 import { Skeleton } from '@/components/ui/skeleton';
 import { formatNumber } from '@/lib/format';
+import { usePlanLibrary } from '@/lib/plan-library';
 
 export default function CommandCenter() {
   const metadata = useMeta();
@@ -36,6 +37,7 @@ export default function CommandCenter() {
   const budget = usePlanningStore((state) => state.budget);
   const setBudget = usePlanningStore((state) => state.setBudget);
   const { id, query } = useSelectedPlan();
+  const recentPlans = usePlanLibrary((state) => state.entries);
   const { line } = useSearch({ from: '/app/command-center' });
   const navigate = useNavigate({ from: '/app/command-center' });
   const router = useRouter();
@@ -91,31 +93,62 @@ export default function CommandCenter() {
     else if (!isPending)
       submit(variables ?? { ...defaults, budget: defaults.budget }, !id);
   };
+  const heading = (action?: ReactNode) => (
+    <PageHeader
+      eyebrow="Inventory intelligence"
+      title="Command Center"
+      description="Review planned inventory, expected returns and the buying rationale before you commit."
+      actions={action}
+      className="mb-4 border-b pb-4 sm:flex-row sm:items-center sm:[&_h1]:text-5xl [&>div>p:last-child]:mt-2"
+    />
+  );
   return (
     <div className="min-w-0">
       {plan && metadata.data && <PrintPlan plan={plan} meta={metadata.data} />}
-      <PageHeader
-        eyebrow="Plan / your decision desk"
-        title="Command Center"
-        actions={
-          !metadata.data ? (
-            !metadata.error && (
-              <Skeleton className="h-[104px] w-full max-w-[560px] rounded-[28px] sm:h-[64px]" />
-            )
-          ) : (
-            <BudgetControl
-              key={id}
-              budget={plan?.request.budget ?? defaults.budget}
-              pending={isPending}
-              disabled={!planWrite.allowed}
-              onOptimize={optimize}
-              serverError={budgetError}
-              serverIssue={planError}
-            />
-          )
-        }
-        description="Put your budget to work. Review the inventory, expected returns and buying rationale before you commit."
-      />
+      {metadata.data ? (
+        <BudgetControl
+          key={id}
+          heading={heading}
+          planPicker={
+            <label className="grid w-full gap-2 text-sm font-medium sm:w-52">
+              Selected plan
+              <select
+                className="h-10 w-full rounded-md border border-input bg-linen px-2 text-sm"
+                value={id ?? ''}
+                disabled={!id && !recentPlans.length}
+                onChange={(event) =>
+                  void navigate({ search: { plan: event.target.value } })
+                }
+              >
+                {!id && (
+                  <option value="" disabled>
+                    No plan selected
+                  </option>
+                )}
+                {id && !recentPlans.some((entry) => entry.id === id) && (
+                  <option value={id}>{id}</option>
+                )}
+                {recentPlans.map(({ id, label }) => (
+                  <option key={id} value={id}>
+                    {label || id}
+                  </option>
+                ))}
+              </select>
+            </label>
+          }
+          budget={plan?.request.budget ?? defaults.budget}
+          pending={isPending}
+          disabled={!planWrite.allowed}
+          onOptimize={optimize}
+          serverError={budgetError}
+          serverIssue={planError}
+        />
+      ) : (
+        <>
+          {heading()}
+          {!metadata.error && <Skeleton className="h-16 max-w-2xl" />}
+        </>
+      )}
       <PermissionNotice reason={planWrite.reason} />
       {!plan && !loading && planWrite.reason && (
         <p className="mb-4 text-sm text-subtle">
@@ -139,92 +172,25 @@ export default function CommandCenter() {
       )}
       {(!error || plan) && (
         <>
-          {(plan || loading) && <PlanKpis plan={plan} loading={loading} />}
-          <div className="mb-8 grid min-w-0 gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)]">
-            {loading ? (
-              <Skeleton className="h-[460px] rounded-[28px]" />
-            ) : plan?.lines.length ? (
-              <div id="plan-allocation" className="min-w-0">
+          <div className="mt-8">
+            {(plan || loading) && <PlanKpis plan={plan} loading={loading} />}
+          </div>
+          <div className="my-8 grid min-w-0 gap-y-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
+            <div className="min-w-0 lg:pr-8">
+              {loading ? (
+                <Skeleton className="h-52" />
+              ) : plan ? (
                 <AllocationChart allocation={plan.allocation} />
-              </div>
-            ) : null}
-            <div
-              className={
-                plan?.lines.length || loading
-                  ? 'min-w-0'
-                  : 'min-w-0 lg:col-span-2'
-              }
-            >
-              <DestinationMap
-                badge={
-                  plan &&
-                  !loading && (
-                    <span className="inline-flex items-center gap-1.5 rounded-full bg-peach px-3 py-1 text-xs font-semibold">
-                      <span
-                        aria-hidden="true"
-                        className="size-1.5 rounded-full bg-coral-deep"
-                      />
-                      {plan.lines.length ? 'Plan ready' : 'No purchases'}
-                    </span>
-                  )
-                }
-                footer={
-                  plan &&
-                  !loading && (
-                    <div className="mt-4 grid gap-4 rounded-[22px] bg-card p-5">
-                      <dl
-                        aria-label="Plan summary"
-                        className="grid gap-4 sm:grid-cols-3"
-                      >
-                        {[
-                          [
-                            'Method',
-                            plan.metrics.method === 'greedy_lagrangian'
-                              ? 'Fast · Greedy Lagrangian'
-                              : 'Exact · MILP CVaR',
-                          ],
-                          [
-                            'Candidates',
-                            formatNumber(plan.metrics.candidates_considered),
-                          ],
-                          [
-                            'Solve time',
-                            `${formatNumber(plan.metrics.solve_ms)} ms`,
-                          ],
-                        ].map(([label, value], index) => (
-                          <div key={label} className="min-w-0">
-                            <dt className="text-[11px] font-semibold tracking-[0.12em] text-subtle uppercase">
-                              {label}
-                            </dt>
-                            <dd
-                              className={
-                                index === 2
-                                  ? 'mt-1 font-semibold text-coral-deep'
-                                  : 'mt-1 font-semibold'
-                              }
-                            >
-                              {value}
-                            </dd>
-                          </div>
-                        ))}
-                      </dl>
-                      <p className="text-xs text-subtle">
-                        Plan {plan.plan_id} · Expected outcomes are estimates;
-                        review the demand range and salvage terms for each line.
-                      </p>
-                    </div>
-                  )
-                }
-              />
+              ) : null}
+            </div>
+            <div className="min-w-0 border-t pt-6 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-8">
+              <DecisionSummary plan={plan} loading={loading} />
             </div>
           </div>
           {loading ? (
-            <div className="space-y-6">
-              <LoadingState label="buy plan" retry={retry}>
-                <Skeleton className="h-80 rounded-[28px]" />
-              </LoadingState>
-              <DecisionSummary plan={plan} loading={loading} />
-            </div>
+            <LoadingState label="buy plan" retry={retry}>
+              <Skeleton className="h-80" />
+            </LoadingState>
           ) : (
             plan && (
               <div className="space-y-6">
@@ -235,11 +201,13 @@ export default function CommandCenter() {
                     meta={metadata.data}
                     offerEdits={offerEdits}
                     linkedLineId={line}
+                    editorial
+                    onPrint={() => window.print()}
                     actions={
                       <Link
                         to="/app/compare"
                         search={{ a: plan.plan_id }}
-                        className="inline-flex h-9 items-center rounded-full px-3 text-sm font-medium text-info underline-offset-4 hover:underline"
+                        className="inline-flex min-h-8 items-center rounded-md px-2 text-sm font-medium text-info underline-offset-4 hover:underline"
                       >
                         Compare
                       </Link>
@@ -261,7 +229,6 @@ export default function CommandCenter() {
                     }
                   />
                 )}
-                <DecisionSummary plan={plan} loading={loading} />
                 <PlanDownloads plan={plan} meta={metadata.data} />
                 {offerEdits && (
                   <>
@@ -272,6 +239,52 @@ export default function CommandCenter() {
               </div>
             )
           )}
+          <div className="mt-8 border-t pt-6">
+            <DestinationMap
+              badge={
+                plan &&
+                !loading && (
+                  <span className="text-xs font-medium text-accent-text">
+                    {plan.lines.length ? 'Plan ready' : 'No purchases'}
+                  </span>
+                )
+              }
+              footer={
+                plan &&
+                !loading && (
+                  <div className="mt-4 border-t pt-4">
+                    <dl
+                      aria-label="Plan summary"
+                      className="grid gap-3 text-sm sm:grid-cols-3"
+                    >
+                      <div>
+                        <dt className="text-subtle">Method</dt>
+                        <dd>
+                          {plan.metrics.method === 'greedy_lagrangian'
+                            ? 'Fast · Greedy Lagrangian'
+                            : 'Exact · MILP CVaR'}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-subtle">Candidates</dt>
+                        <dd>
+                          {formatNumber(plan.metrics.candidates_considered)}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-subtle">Solve time</dt>
+                        <dd>{formatNumber(plan.metrics.solve_ms)} ms</dd>
+                      </div>
+                    </dl>
+                    <p className="mt-2 text-xs text-subtle">
+                      Plan {plan.plan_id} · Expected outcomes are estimates.
+                      Review the demand range and salvage terms for each line.
+                    </p>
+                  </div>
+                )
+              }
+            />
+          </div>
         </>
       )}
     </div>

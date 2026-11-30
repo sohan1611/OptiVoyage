@@ -23,7 +23,7 @@ export function LoadingState({
 
   if (watch.timedOut)
     return (
-      <div className="space-y-3 rounded-md border p-4">
+      <div className="space-y-3 rounded-md border bg-linen p-4">
         <p role="status" className="text-sm">
           Loading {label} is taking longer than expected.
         </p>
@@ -43,7 +43,11 @@ export function LoadingState({
     );
 
   return (
-    <div role="status" aria-label={'Loading ' + label} className="space-y-3">
+    <div
+      role="status"
+      aria-label={'Loading ' + label}
+      className="space-y-3 border-y py-3"
+    >
       {children ?? (
         <>
           <Skeleton className="h-8 w-48 max-w-full" />
@@ -53,7 +57,9 @@ export function LoadingState({
           />
         </>
       )}
-      <span className="sr-only">Loading {label}...</span>
+      <span className={children ? 'sr-only' : 'block text-xs text-subtle'}>
+        Loading {label}...
+      </span>
     </div>
   );
 }

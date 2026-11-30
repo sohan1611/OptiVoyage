@@ -99,6 +99,8 @@ export function buildRiskDistributionOption(
         markArea: {
           silent: true,
           itemStyle: { color: colors.red, opacity: 0.16 },
+          // Anchor the label at the tail and let it run right, so it never clips at the left edge.
+          label: { position: 'top', align: 'left' },
           data: [
             [
               {

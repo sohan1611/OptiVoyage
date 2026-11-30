@@ -44,9 +44,9 @@ function ComparisonTable({
   children: ReactNode;
 }) {
   return (
-    <Card className="p-5">
-      <h2 className="mb-3 font-display text-xl font-bold">{title}</h2>
-      <Table className="text-left" aria-label={title}>
+    <Card appearance="section">
+      <h2 className="mb-3 text-lg font-semibold tracking-tight">{title}</h2>
+      <Table className="min-w-max text-left" aria-label={title}>
         <TableHeader>
           <TableRow>
             {headers.map((label) => (
@@ -74,7 +74,7 @@ function NumericTable({
   return (
     <ComparisonTable
       title={title}
-      headers={[rowHeading, 'Plan A', 'Plan B', 'B minus A']}
+      headers={[rowHeading, 'Plan A', 'Plan B', 'Delta (B minus A)']}
     >
       <TableBody>
         {rows.map((row) => (
@@ -119,125 +119,127 @@ export function ComparisonResults({
           </ul>
         </Card>
       )}
-      <ComparisonTable
-        title="Request settings"
-        headers={['Setting', 'Plan A', 'Plan B', 'Status']}
-      >
-        <TableBody>
-          {settings.map((row) => (
-            <TableRow
-              key={row.label}
-              className={row.a !== row.b ? 'bg-info-tint' : undefined}
-            >
-              <TableHead scope="row">{row.label}</TableHead>
-              <TableCell>{formatValue(row.a, row.format)}</TableCell>
-              <TableCell>{formatValue(row.b, row.format)}</TableCell>
-              <TableCell>{row.a !== row.b ? 'Different' : '—'}</TableCell>
-            </TableRow>
-          ))}
-        </TableBody>
-      </ComparisonTable>
       <NumericTable
         title="Expected results"
         rowHeading="Metric"
         rows={metrics}
       />
+      <div className="grid min-w-0 items-start gap-6 lg:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)]">
+        <ComparisonTable
+          title="Request settings"
+          headers={['Setting', 'Plan A', 'Plan B', 'Status']}
+        >
+          <TableBody>
+            {settings.map((row) => (
+              <TableRow
+                key={row.label}
+                className={row.a !== row.b ? 'bg-parchment' : undefined}
+              >
+                <TableHead scope="row">{row.label}</TableHead>
+                <TableCell>{formatValue(row.a, row.format)}</TableCell>
+                <TableCell>{formatValue(row.b, row.format)}</TableCell>
+                <TableCell>{row.a !== row.b ? 'Different' : '—'}</TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </ComparisonTable>
+        <ComparisonTable
+          title="Buy line differences"
+          headers={[
+            'Buy line',
+            'Change',
+            'A quantity',
+            'B quantity',
+            'A spend',
+            'B spend',
+            'B minus A',
+          ]}
+        >
+          <TableBody>
+            {lines.changed.map(
+              ({
+                key,
+                line,
+                status,
+                aQuantity,
+                bQuantity,
+                aSpend,
+                bSpend,
+                delta,
+              }) => (
+                <TableRow key={key}>
+                  <TableHead scope="row">
+                    {line.product_name}
+                    <span className="block font-normal text-subtle">
+                      {line.supplier_name} · {line.travel_week}
+                    </span>
+                  </TableHead>
+                  <TableCell>{status}</TableCell>
+                  <TableCell>{formatNumber(aQuantity)}</TableCell>
+                  <TableCell>{formatNumber(bQuantity)}</TableCell>
+                  <TableCell>
+                    {<Amount value={aSpend} options={inrOptions} />}
+                  </TableCell>
+                  <TableCell>
+                    {<Amount value={bSpend} options={inrOptions} />}
+                  </TableCell>
+                  <TableCell>{formatDelta(delta, 'money')}</TableCell>
+                </TableRow>
+              ),
+            )}
+            {lines.changed.length === 0 && (
+              <TableRow>
+                <TableCell colSpan={7}>
+                  No buy lines changed. Review the request settings for other
+                  differences.
+                </TableCell>
+              </TableRow>
+            )}
+            <TableRow>
+              <TableHead scope="row" colSpan={4}>
+                Unchanged lines subtotal ({formatNumber(lines.unchangedCount)})
+              </TableHead>
+              <TableCell>
+                {<Amount value={lines.unchanged} options={inrOptions} />}
+              </TableCell>
+              <TableCell>
+                {<Amount value={lines.unchanged} options={inrOptions} />}
+              </TableCell>
+              <TableCell>{formatDelta(0, 'money')}</TableCell>
+            </TableRow>
+          </TableBody>
+          <TableFooter>
+            <TableRow>
+              <TableHead scope="row" colSpan={4}>
+                Total line spend
+              </TableHead>
+              <TableCell>
+                {<Amount value={lines.totalA} options={inrOptions} />}
+              </TableCell>
+              <TableCell>
+                {<Amount value={lines.totalB} options={inrOptions} />}
+              </TableCell>
+              <TableCell>{formatDelta(lines.delta, 'money')}</TableCell>
+            </TableRow>
+            {(lines.differenceA !== 0 || lines.differenceB !== 0) && (
+              <TableRow className="text-warning">
+                <TableHead scope="row" colSpan={4}>
+                  Plan spend less line spend
+                </TableHead>
+                <TableCell>{formatDelta(lines.differenceA, 'money')}</TableCell>
+                <TableCell>{formatDelta(lines.differenceB, 'money')}</TableCell>
+                <TableCell>—</TableCell>
+              </TableRow>
+            )}
+          </TableFooter>
+        </ComparisonTable>
+      </div>
       <NumericTable
         title="Spend by destination"
         rowHeading="Destination"
         rows={destinations}
       />
       <NumericTable title="Spend by kind" rowHeading="Kind" rows={kinds} />
-      <ComparisonTable
-        title="Buy line differences"
-        headers={[
-          'Buy line',
-          'Change',
-          'A quantity',
-          'B quantity',
-          'A spend',
-          'B spend',
-          'B minus A',
-        ]}
-      >
-        <TableBody>
-          {lines.changed.map(
-            ({
-              key,
-              line,
-              status,
-              aQuantity,
-              bQuantity,
-              aSpend,
-              bSpend,
-              delta,
-            }) => (
-              <TableRow key={key}>
-                <TableHead scope="row">
-                  {line.product_name}
-                  <span className="block font-normal text-subtle">
-                    {line.supplier_name} · {line.travel_week}
-                  </span>
-                </TableHead>
-                <TableCell>{status}</TableCell>
-                <TableCell>{formatNumber(aQuantity)}</TableCell>
-                <TableCell>{formatNumber(bQuantity)}</TableCell>
-                <TableCell>
-                  {<Amount value={aSpend} options={inrOptions} />}
-                </TableCell>
-                <TableCell>
-                  {<Amount value={bSpend} options={inrOptions} />}
-                </TableCell>
-                <TableCell>{formatDelta(delta, 'money')}</TableCell>
-              </TableRow>
-            ),
-          )}
-          {lines.changed.length === 0 && (
-            <TableRow>
-              <TableCell colSpan={7}>
-                No buy lines changed. Review the request settings for other
-                differences.
-              </TableCell>
-            </TableRow>
-          )}
-          <TableRow>
-            <TableHead scope="row" colSpan={4}>
-              Unchanged lines subtotal ({formatNumber(lines.unchangedCount)})
-            </TableHead>
-            <TableCell>
-              {<Amount value={lines.unchanged} options={inrOptions} />}
-            </TableCell>
-            <TableCell>
-              {<Amount value={lines.unchanged} options={inrOptions} />}
-            </TableCell>
-            <TableCell>{formatDelta(0, 'money')}</TableCell>
-          </TableRow>
-        </TableBody>
-        <TableFooter>
-          <TableRow>
-            <TableHead scope="row" colSpan={4}>
-              Total line spend
-            </TableHead>
-            <TableCell>
-              {<Amount value={lines.totalA} options={inrOptions} />}
-            </TableCell>
-            <TableCell>
-              {<Amount value={lines.totalB} options={inrOptions} />}
-            </TableCell>
-            <TableCell>{formatDelta(lines.delta, 'money')}</TableCell>
-          </TableRow>
-          {(lines.differenceA !== 0 || lines.differenceB !== 0) && (
-            <TableRow className="text-warning">
-              <TableHead scope="row" colSpan={4}>
-                Plan spend less line spend
-              </TableHead>
-              <TableCell>{formatDelta(lines.differenceA, 'money')}</TableCell>
-              <TableCell>{formatDelta(lines.differenceB, 'money')}</TableCell>
-              <TableCell>—</TableCell>
-            </TableRow>
-          )}
-        </TableFooter>
-      </ComparisonTable>
     </div>
   );
 }

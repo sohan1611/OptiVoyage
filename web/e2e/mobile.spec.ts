@@ -13,14 +13,20 @@ test('landing fits mobile and its navigation opens the console', async ({
   const navigation = page.getByRole('navigation', {
     name: 'Landing navigation',
   });
-  for (const name of ['How it works', 'Decisions', 'Proof', 'Team']) {
+  for (const name of [
+    'Problem',
+    'Decisions',
+    'How it works',
+    'Proof',
+    'Team',
+  ]) {
     await expect(
       navigation.getByRole('link', { name, exact: true }),
     ).toBeInViewport();
   }
   await page
     .getByRole('banner')
-    .getByRole('link', { name: 'Open the console' })
+    .getByRole('link', { name: 'Open workspace' })
     .click();
   await waitForPlan(page);
 });

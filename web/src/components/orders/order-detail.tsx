@@ -134,8 +134,8 @@ function OrderActions({ order }: { order: PurchaseOrder }) {
 export function OrderDetail({ order }: { order: PurchaseOrder }) {
   const revision = useIdentity((state) => state.revision);
   return (
-    <div className="min-w-0 space-y-5 px-6 pb-6">
-      <p className="rounded-xl bg-lavender p-3 text-sm text-ink">
+    <div className="min-w-0 space-y-5">
+      <p className="rounded-md bg-parchment p-3 text-sm text-ink">
         {order.supplier_submission}
       </p>
       <div className="flex flex-wrap items-center gap-2">
@@ -258,7 +258,7 @@ export function OrderDetail({ order }: { order: PurchaseOrder }) {
       </section>
       {order.decision_note && (
         <section className="border-t pt-4">
-          <h3 className="font-semibold">Recorded decision note</h3>
+          <h3 className="font-editorial text-2xl">Recorded decision note</h3>
           <p className="mt-1 text-sm wrap-anywhere whitespace-pre-wrap">
             {order.decision_note}
           </p>

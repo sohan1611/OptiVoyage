@@ -133,9 +133,11 @@ export function InventoryLedgerPanel({
   };
 
   return (
-    <Card className="min-w-0 space-y-4 p-5">
+    <Card appearance="section" className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="font-display text-xl font-bold">Inventory ledger</h2>
+        <h2 className="text-lg font-semibold tracking-tight">
+          Inventory ledger
+        </h2>
         <Button
           type="button"
           variant="outline"

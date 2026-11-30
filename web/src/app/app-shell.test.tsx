@@ -14,16 +14,13 @@ import {
   savePlanningPreferences,
   builtInPreferences,
 } from '@/lib/planning-preferences';
-import { allNavItems, primaryNavSlugs } from '@/components/layout/navigation';
+import { allNavItems } from '@/components/layout/navigation';
 
 async function visit(user: ReturnType<typeof userEvent.setup>, title: string) {
   const nav = within(
     screen.getByRole('navigation', { name: 'Main navigation' }),
   );
-  const direct = nav.queryByRole('link', { name: title });
-  if (direct) return user.click(direct);
-  await user.click(nav.getByRole('button', { name: 'More pages' }));
-  await user.click(await screen.findByRole('menuitem', { name: title }));
+  await user.click(nav.getByRole('link', { name: title }));
 }
 vi.mock('@/components/charts/EChart', () => ({
   EChart: ({ ariaLabel }: { ariaLabel: string }) => (
@@ -161,27 +158,15 @@ describe('console shell', () => {
   it('groups pages by lifecycle and shows the current breadcrumb', async () => {
     const user = userEvent.setup();
     await openRoute('/app/risk');
-    const top = within(
-      await screen.findByRole('navigation', { name: 'Main navigation' }),
-    );
+    const desktop = await screen.findByRole('navigation', {
+      name: 'Main navigation',
+    });
     expect(
-      top.getAllByRole('link').map((link) => link.getAttribute('aria-label')),
-    ).toEqual(
-      primaryNavSlugs.map(
-        (slug) => allNavItems.find((i) => i.slug === slug)?.title,
-      ),
-    );
-    expect(top.getByRole('link', { name: 'Risk Lab' })).toHaveAttribute(
-      'aria-current',
-      'page',
-    );
+      within(desktop).getByRole('link', { name: 'Risk Lab' }),
+    ).toHaveAttribute('aria-current', 'page');
     expect(
       screen.getByRole('navigation', { name: 'Breadcrumb' }),
-    ).toHaveTextContent(/Plan ›\s*Risk Lab/);
-    await user.click(screen.getByRole('button', { name: 'Open navigation' }));
-    const nav = within(
-      await screen.findByRole('navigation', { name: 'All pages' }),
-    );
+    ).toHaveTextContent(/Workspace\s*\/\s*Risk Lab/);
     const groups = [
       ['Overview', ['Command Center']],
       ['Discover', ['Opportunities', 'Demand Explorer', 'Suppliers']],
@@ -193,14 +178,42 @@ describe('console shell', () => {
       ['Evaluate', ['Proof', 'Model Lab']],
       ['Admin', ['Data sources', 'Settings']],
     ] as const;
-    for (const [label, names] of groups) {
-      const region = within(nav.getByRole('region', { name: label }));
-      expect(
-        region
-          .getAllByRole('link')
-          .map((link) => link.getAttribute('aria-label')),
-      ).toEqual(names);
-    }
+    const checkGroups = (nav: HTMLElement) => {
+      for (const [label, names] of groups) {
+        const region = within(within(nav).getByRole('region', { name: label }));
+        expect(
+          region
+            .getAllByRole('link')
+            .map((link) => link.getAttribute('aria-label')),
+        ).toEqual(names);
+      }
+    };
+    checkGroups(desktop);
+    await user.click(screen.getByRole('button', { name: 'Open navigation' }));
+    checkGroups(await screen.findByRole('navigation', { name: 'All pages' }));
+  });
+
+  it('restores the sidebar collapse preference and opens Account from its footer', async () => {
+    const first = await openRoute('/app/risk');
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Collapse sidebar' }),
+    );
+    expect(window.localStorage.getItem('optivoyage-sidebar')).toBe('collapsed');
+    first.unmount();
+    await openRoute('/app/risk');
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Expand sidebar' }),
+    );
+    expect(window.localStorage.getItem('optivoyage-sidebar')).toBe('expanded');
+    const workspace = screen.getByRole('button', {
+      name: 'Procurement workspace, Account / help',
+    });
+    await userEvent.click(workspace);
+    expect(
+      await screen.findByRole('menuitem', { name: 'Help & methodology' }),
+    ).toBeVisible();
+    await userEvent.keyboard('{Escape}');
+    expect(workspace).toHaveFocus();
   });
 
   it('switches pages with Ctrl+K and retains the plan, then opens a recent plan by label', async () => {
@@ -226,7 +239,9 @@ describe('console shell', () => {
     ).toBeVisible();
     expect(router.state.location.search.plan).toBe(current.plan_id);
 
-    await userEvent.click(screen.getByRole('button', { name: 'Switch page' }));
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Search or jump to a page' }),
+    );
     const again = within(
       await screen.findByRole('dialog', { name: 'Switch page' }),
     );
@@ -250,10 +265,13 @@ describe('console shell', () => {
     sessionStorage.setItem(alertSnoozePrefix + 'session', 'fixture');
     sessionStorage.setItem('unrelated-session-key', 'keep');
     await openRoute('/app/settings');
-    const topHelp = within(screen.getByRole('banner')).getByRole('button', {
-      name: 'Help & methodology',
+    const account = screen.getByRole('button', {
+      name: 'Account and appearance',
     });
-    await userEvent.click(topHelp);
+    await userEvent.click(account);
+    await userEvent.click(
+      await screen.findByRole('menuitem', { name: 'Help & methodology' }),
+    );
     let help = within(
       await screen.findByRole('dialog', { name: 'Help & methodology' }),
     );
@@ -264,7 +282,7 @@ describe('console shell', () => {
     );
     expect(help.getByText(/inventory is simulated/i)).toBeVisible();
     await userEvent.keyboard('{Escape}');
-    expect(topHelp).toHaveFocus();
+    expect(account).toHaveFocus();
 
     await userEvent.click(
       within(screen.getByRole('main')).getByRole('button', {
@@ -308,22 +326,8 @@ describe('console shell', () => {
     const nav = within(
       screen.getByRole('navigation', { name: 'Main navigation' }),
     );
-    const links = new Map(
-      allNavItems
-        .filter((item) => primaryNavSlugs.includes(item.slug))
-        .map((item) => [
-          item.slug,
-          nav.getByRole('link', { name: item.title }),
-        ]),
-    );
-    await userEvent
-      .setup()
-      .click(nav.getByRole('button', { name: 'More pages' }));
-    const menu = within(await screen.findByRole('menu'));
     for (const item of allNavItems) {
-      const link =
-        links.get(item.slug) ??
-        menu.getByRole('menuitem', { name: item.title });
+      const link = nav.getByRole('link', { name: item.title });
       expect(
         new URL(link.getAttribute('href')!, window.location.href).pathname,
       ).toBe('/app/' + item.slug);
@@ -408,7 +412,7 @@ describe('console shell', () => {
     await openRoute('/app/settings');
     await userEvent.click(
       await screen.findByRole('button', {
-        name: 'Simulated data · small · as of 20 Nov 2026',
+        name: 'Simulated market',
       }),
     );
     const panel = screen.getByRole('dialog', { name: 'Dataset provenance' });
@@ -488,7 +492,7 @@ describe('console shell', () => {
       ),
     );
     const consoleLinks = await screen.findAllByRole('link', {
-      name: 'Open the console',
+      name: 'Open workspace',
     });
     expect(consoleLinks).toHaveLength(3);
     for (const link of consoleLinks) {

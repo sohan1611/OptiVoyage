@@ -14,6 +14,7 @@ import {
   builtInPreferences,
   savePlanningPreferences,
 } from '@/lib/planning-preferences';
+import { rememberPlan } from '@/lib/plan-library';
 import { formatINR, formatPct } from '@/lib/format';
 import { BuyPlanTable } from '@/components/plan/buy-plan-table';
 import { buildPlanCsv } from '@/components/plan/csv';
@@ -45,6 +46,9 @@ describe('Command Center', () => {
   it('loads the URL-selected plan without recreating it and applies preferences only to a new request', async () => {
     const original = mockPlan({ budget: 40_000_000 });
     plans.set(original.plan_id, original);
+    const recent = mockPlan({ budget: 30_000_000 });
+    plans.set(recent.plan_id, recent);
+    rememberPlan(recent.plan_id);
     savePlanningPreferences({
       ...builtInPreferences,
       budget: 25_000_000,
@@ -72,6 +76,15 @@ describe('Command Center', () => {
         name: 'Download draft purchase manifest (CSV)',
       }),
     ).toBeEnabled();
+    await userEvent.selectOptions(
+      screen.getByRole('combobox', { name: 'Selected plan' }),
+      recent.plan_id,
+    );
+    await ready();
+    expect(
+      screen.getByRole('textbox', { name: 'Maximum buy budget' }),
+    ).toHaveValue('₹3,00,00,000.00');
+    expect(create).not.toHaveBeenCalled();
     existing.unmount();
     openDesk();
     await ready();
@@ -108,14 +121,18 @@ describe('Command Center', () => {
     );
     const input = screen.getByRole('textbox', { name: 'Maximum buy budget' });
     fireEvent.change(input, { target: { value: '3 Cr' } });
-    await userEvent.click(screen.getByRole('button', { name: 'Optimize' }));
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Optimize plan' }),
+    );
     await screen.findByText('The budget exceeds the available limit.');
     expect(input).toHaveAttribute('aria-invalid', 'true');
-    expect(screen.getByRole('button', { name: 'Optimize' })).toBeDisabled();
+    expect(
+      screen.getByRole('button', { name: 'Optimize plan' }),
+    ).toBeDisabled();
     expect(screen.getByRole('table', { name: 'Buy plan' })).toBe(table);
     expect(usePlanningStore.getState().budget).toBe(50_000_000);
     fireEvent.change(input, { target: { value: '2 Cr' } });
-    expect(screen.getByRole('button', { name: 'Optimize' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Optimize plan' })).toBeEnabled();
   });
   it('includes a print-only header and full plan table', async () => {
     openDesk();
@@ -192,7 +209,7 @@ describe('Command Center', () => {
     const input = screen.getByRole('textbox', { name: 'Maximum buy budget' });
     await user.clear(input);
     await user.type(input, '2.5 Cr');
-    await user.click(screen.getByRole('button', { name: 'Optimize' }));
+    await user.click(screen.getByRole('button', { name: 'Optimize plan' }));
     await waitFor(() => expect(requests.at(-1)?.budget).toBe(25_000_000));
     await ready();
     expect(
@@ -279,14 +296,16 @@ describe('Command Center', () => {
     const input = screen.getByRole('textbox', { name: 'Maximum buy budget' });
     await user.clear(input);
     await user.type(input, '49 L');
-    expect(screen.getByRole('button', { name: 'Optimize' })).toBeDisabled();
+    expect(
+      screen.getByRole('button', { name: 'Optimize plan' }),
+    ).toBeDisabled();
     expect(screen.getByRole('alert')).toHaveTextContent(
       'between ₹50 L (₹50,00,000) and ₹25 Cr (₹25,00,00,000)',
     );
     expect(usePlanningStore.getState().budget).toBe(50_000_000);
     await user.click(screen.getByRole('button', { name: '₹1.00 Cr' }));
     expect(input).toHaveValue('₹1,00,00,000.00');
-    await user.click(screen.getByRole('button', { name: 'Optimize' }));
+    await user.click(screen.getByRole('button', { name: 'Apply budget' }));
     await ready();
     expect(usePlanningStore.getState().budget).toBe(10_000_000);
   });

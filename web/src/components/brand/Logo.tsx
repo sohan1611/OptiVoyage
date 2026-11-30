@@ -12,30 +12,15 @@ export function Logo({
     <span
       className={cn('inline-flex shrink-0 items-center gap-2.5', className)}
     >
-      <svg
+      <img
+        src="/brand/logo-mark.png"
+        srcSet="/brand/logo-mark.png 1x, /brand/logo-mark@2x.png 2x"
         width={size}
         height={size}
-        viewBox="0 0 48 48"
-        fill="none"
-        role="img"
-        aria-label={markOnly ? 'OptiVoyage' : 'OptiVoyage mark'}
-        className="shrink-0"
-      >
-        <circle cx="24" cy="24" r="23" className="fill-coral-deep" />
-        <circle
-          cx="24"
-          cy="24"
-          r="11"
-          className="stroke-white"
-          strokeWidth="2.5"
-        />
-        <path
-          d="M28.5 19.5 26 26l-6.5 2.5L22 22z"
-          className="fill-white stroke-white"
-          strokeWidth="1.5"
-          strokeLinejoin="round"
-        />
-      </svg>
+        alt={markOnly ? 'OptiVoyage' : 'OptiVoyage mark'}
+        decoding="async"
+        className="shrink-0 object-contain"
+      />
       {!markOnly && (
         <span className="font-display text-xl font-bold tracking-[-0.02em]">
           OptiVoyage

@@ -119,8 +119,8 @@ export function AlertInbox({
   ).length;
 
   return (
-    <Card className="min-w-0 p-5">
-      <h2 className="mb-4 font-display text-xl font-bold">
+    <Card appearance="section">
+      <h2 className="mb-4 text-lg font-semibold tracking-tight">
         Operational alerts
       </h2>
       <div className="mb-4 flex flex-wrap gap-3 text-sm">
@@ -178,7 +178,7 @@ export function AlertInbox({
                   key={alert.alert_id}
                   data-alert-id={alert.alert_id}
                   hidden={!matches(alert)}
-                  className="rounded-lg border p-4"
+                  className="border-b py-4"
                 >
                   <div className="flex flex-wrap items-center gap-2">
                     <Badge

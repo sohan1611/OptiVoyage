@@ -2,10 +2,8 @@ import { GlossaryLabel } from '@/components/ui/glossary';
 import { PageMetadata } from '@/components/layout/page-metadata';
 import { Link } from '@tanstack/react-router';
 import { motion, useReducedMotion } from 'motion/react';
-import { PackageOpen, TicketX } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card } from '@/components/ui/card';
 import { LandingHeader } from '@/components/landing/landing-header';
 import { Recommendation } from '@/components/landing/recommendation';
 import { Pipeline } from '@/components/landing/pipeline';
@@ -16,8 +14,9 @@ import {
   team,
 } from '@/components/landing/content';
 
-const sectionClass = 'mx-auto w-full max-w-7xl px-6 py-16 sm:px-10 lg:py-24';
-const headingClass = 'display text-4xl sm:text-5xl lg:text-6xl';
+const sectionClass =
+  'mx-auto w-full max-w-[96rem] px-5 py-8 sm:px-8 lg:px-12 lg:py-10';
+const headingClass = 'display text-4xl lg:text-5xl';
 
 export default function Landing() {
   const reducedMotion = useReducedMotion();
@@ -31,9 +30,9 @@ export default function Landing() {
       />
       <LandingHeader />
       <main id="main-content">
-        <section aria-labelledby="hero-heading" className="hero-paper border-b">
+        <section aria-labelledby="hero-heading" className="border-b">
           <div
-            className={`${sectionClass} grid items-center gap-10 pt-12 lg:grid-cols-[1.1fr_1fr] lg:gap-8 lg:pt-20`}
+            className={`${sectionClass} grid items-center gap-8 lg:grid-cols-[1.1fr_1fr] lg:gap-12 lg:py-14`}
           >
             <motion.div
               initial={entrance}
@@ -41,18 +40,14 @@ export default function Landing() {
               transition={{ duration: reducedMotion ? 0 : 0.55 }}
             >
               <p className="eyebrow mb-7 max-w-md">
-                TBO.COM VOYAGEHACK 4.0 · TEAM CODESAGEX
+                Inventory intelligence for TBO.com
               </p>
-              <div className="mb-6 h-1 w-12 bg-coral" aria-hidden="true" />
               <h1
                 id="hero-heading"
-                className="display text-[clamp(3.25rem,5.8vw,6.25rem)]"
+                className="display text-[clamp(3rem,5.4vw,5.75rem)]"
               >
-                Right inventory.
-                <br />
-                Right time.
-                <br />
-                <span className="text-primary">Right budget.</span>
+                Inventory decisions,{' '}
+                <em className="block text-accent-text">with conviction.</em>
               </h1>
               <p className="mt-7 max-w-xl text-base leading-relaxed text-subtle sm:text-lg">
                 OptiVoyage recommends what to pre-buy, when, how much and at
@@ -62,7 +57,7 @@ export default function Landing() {
               <div className="mt-8 flex flex-wrap gap-3">
                 <ConsoleButton />
                 <Button asChild variant="outline" size="lg">
-                  <a href="#how-it-works">See how it decides</a>
+                  <Link to="/app/proof">View proof</Link>
                 </Button>
               </div>
               <p className="mt-8 border-t pt-5 font-mono text-xs leading-relaxed tracking-wider text-subtle uppercase">
@@ -84,89 +79,79 @@ export default function Landing() {
           </div>
         </section>
 
-        <section aria-labelledby="problem-heading" className={sectionClass}>
-          <p className="eyebrow mb-4">The inventory dilemma</p>
-          <h2 id="problem-heading" className={headingClass}>
-            Rooms and seats are perishable.
-          </h2>
-          <div className="mt-9 grid gap-4 md:grid-cols-2">
-            <Card className="flex items-start gap-5 border-info/20 bg-info-tint p-6 sm:p-8">
-              <TicketX
-                className="mt-1 size-7 shrink-0 text-info"
-                aria-hidden="true"
-              />
-              <div>
-                <h3 className="text-xl font-semibold">Buy too little</h3>
-                <p className="mt-2 leading-relaxed text-secondary-foreground">
-                  → lose bookings to sell-outs
-                </p>
-              </div>
-            </Card>
-            <Card className="flex items-start gap-5 border-primary/20 bg-coral-tint p-6 sm:p-8">
-              <PackageOpen
-                className="mt-1 size-7 shrink-0 text-primary"
-                aria-hidden="true"
-              />
-              <div>
-                <h3 className="text-xl font-semibold">Buy too much</h3>
-                <p className="mt-2 leading-relaxed text-secondary-foreground">
-                  → unsold stock burns margin
-                </p>
-              </div>
-            </Card>
-          </div>
-          <p className="mt-7 max-w-3xl text-lg leading-relaxed text-subtle">
-            With a fixed budget, weigh potential returns against the cost of
-            unsold rooms and seats.
-          </p>
-        </section>
-
         <section
-          id="decisions"
-          aria-labelledby="decisions-heading"
-          className="scroll-mt-40 border-y bg-secondary/50 md:scroll-mt-24"
+          id="problem"
+          aria-labelledby="problem-heading"
+          className="scroll-mt-32 border-b sm:scroll-mt-24"
         >
           <div className={sectionClass}>
-            <p className="eyebrow mb-4">From uncertainty to a buy list</p>
-            <h2 id="decisions-heading" className={headingClass}>
-              Five decisions. One plan.
+            <h2 id="problem-heading" className="sr-only">
+              Rooms and seats are perishable.
             </h2>
-            <ol className="mt-10 grid gap-4 md:grid-cols-6 xl:grid-cols-5">
-              {decisions.map(({ title, answer }, index) => (
-                <li
+            <div className="grid gap-5 md:grid-cols-3 md:gap-0 md:divide-x">
+              {[
+                [
+                  'Buy too little',
+                  'Miss demand and lose bookings to sell-outs.',
+                ],
+                ['Buy too much', 'Tie up capital and risk unsold stock.'],
+                [
+                  'Choose with evidence',
+                  'Forecast, optimize, price and monitor within budget.',
+                ],
+              ].map(([title, detail]) => (
+                <div
                   key={title}
-                  className="min-w-0 md:col-span-2 md:last:col-span-3 xl:col-span-1 xl:last:col-span-1"
+                  className="border-b pb-4 last:border-b-0 last:pb-0 md:border-b-0 md:px-6 md:pb-0 md:first:pl-0"
                 >
-                  <Card className="h-full p-6">
-                    <span
-                      className="font-mono text-sm text-info"
-                      aria-hidden="true"
-                    >
-                      0{index + 1}
-                    </span>
-                    <h3 className="mt-6 text-xl leading-snug font-semibold">
-                      {title}
-                    </h3>
-                    <p className="mt-4 leading-relaxed text-subtle">
-                      OptiVoyage answers with {answer}.
-                    </p>
-                  </Card>
-                </li>
+                  <h3 className="text-xl font-semibold">{title}</h3>
+                  <p className="mt-2 text-sm leading-relaxed text-subtle">
+                    {detail}
+                  </p>
+                </div>
               ))}
-            </ol>
+            </div>
           </div>
         </section>
 
         <section
           id="how-it-works"
           aria-labelledby="how-heading"
-          className={`${sectionClass} scroll-mt-40 md:scroll-mt-24`}
+          className={`${sectionClass} scroll-mt-32 border-b md:scroll-mt-24`}
         >
           <p className="eyebrow mb-4">How it works</p>
           <h2 id="how-heading" className={headingClass}>
             Signals in. Decisions out.
           </h2>
           <Pipeline />
+        </section>
+
+        <section
+          id="decisions"
+          aria-labelledby="decisions-heading"
+          className="scroll-mt-32 border-b md:scroll-mt-24"
+        >
+          <div className={sectionClass}>
+            <p className="eyebrow mb-4">From uncertainty to a buy list</p>
+            <h2 id="decisions-heading" className={headingClass}>
+              Five decisions. One plan.
+            </h2>
+            <ol className="mt-6 grid gap-5 md:grid-cols-6 xl:grid-cols-5">
+              {decisions.map(({ title, answer }) => (
+                <li
+                  key={title}
+                  className="min-w-0 md:col-span-2 md:last:col-span-3 xl:col-span-1 xl:last:col-span-1"
+                >
+                  <div className="border-t pt-4">
+                    <h3 className="text-lg font-semibold">{title}</h3>
+                    <p className="mt-2 text-sm leading-relaxed text-subtle">
+                      OptiVoyage answers with {answer}.
+                    </p>
+                  </div>
+                </li>
+              ))}
+            </ol>
+          </div>
         </section>
 
         <section
@@ -187,19 +172,19 @@ export default function Landing() {
               equal budget against “buy last year's volume”, a proportional
               rule, a risk-neutral newsvendor and a perfect-foresight oracle.
             </p>
-            <div className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="mt-6 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
               {proofMetrics.map(({ id, label, value }) => (
-                <Card key={id} className="bg-background p-6">
-                  <h3 className="min-h-12 text-base font-semibold">
+                <div key={id} className="border-t pt-4">
+                  <h3 className="text-base font-semibold">
                     <GlossaryLabel label={label} />
                   </h3>
                   <p
-                    className="mt-6 border-t pt-5 text-sm leading-relaxed text-subtle"
+                    className="mt-2 text-sm leading-relaxed text-subtle"
                     data-proof-value
                   >
                     {value}
                   </p>
-                </Card>
+                </div>
               ))}
             </div>
           </div>
@@ -252,15 +237,15 @@ export default function Landing() {
           <ul className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {team.map(({ name, initials }) => (
               <li key={name}>
-                <Card className="h-full p-6">
+                <div className="flex items-center gap-3 border-t pt-4">
                   <span
-                    className="inline-flex size-12 items-center justify-center rounded-full border border-info/20 bg-info-tint font-mono text-sm text-info"
+                    className="inline-flex size-12 items-center justify-center rounded-md bg-parchment text-sm text-accent-text"
                     aria-hidden="true"
                   >
                     {initials}
                   </span>
-                  <h3 className="mt-6 text-lg font-semibold">{name}</h3>
-                </Card>
+                  <h3 className="text-base font-semibold">{name}</h3>
+                </div>
               </li>
             ))}
           </ul>
@@ -268,7 +253,7 @@ export default function Landing() {
 
         <section
           aria-labelledby="cta-heading"
-          className="hero-paper border-y bg-secondary/50"
+          className="border-y bg-parchment"
         >
           <div
             className={`${sectionClass} flex flex-col items-start justify-between gap-8 sm:flex-row sm:items-center`}
@@ -293,8 +278,8 @@ export default function Landing() {
 
 function ConsoleButton() {
   return (
-    <Button asChild variant="coral" size="lg">
-      <Link to="/app/command-center">Open the console</Link>
+    <Button asChild size="lg">
+      <Link to="/app/command-center">Open workspace</Link>
     </Button>
   );
 }

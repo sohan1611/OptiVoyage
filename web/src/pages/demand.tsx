@@ -103,6 +103,7 @@ export default function DemandExplorer() {
       productId={productId}
       error={products.error}
       retry={() => void products.refetch()}
+      layout={mobile ? 'stack' : 'row'}
       onProduct={mobile ? () => setDrawer(false) : undefined}
     />
   );
@@ -113,7 +114,7 @@ export default function DemandExplorer() {
         title="Demand Explorer"
         description="See when and where room-nights and flight seats are likely to sell."
       />
-      <Card className="min-w-0">
+      <Card appearance="section" className="border-t-0 pt-0">
         <CardHeader>
           <CardTitle>Demand across the horizon</CardTitle>
           <p className="text-sm text-subtle">
@@ -133,7 +134,7 @@ export default function DemandExplorer() {
                 <div className="min-w-[640px]">
                   <EChart
                     option={heatmapOption}
-                    height={410}
+                    height={320}
                     ariaLabel="Destination by travel week demand heatmap"
                     summary={
                       formatNumber(heatmap.data.destinations.length) +
@@ -177,44 +178,63 @@ export default function DemandExplorer() {
               error={heatmap.error}
               retry={() => void heatmap.refetch()}
               label="heatmap"
-              height={410}
+              height={320}
             />
           )}
         </CardContent>
       </Card>
-      <div className="lg:hidden">
-        <Sheet open={drawer} onOpenChange={setDrawer}>
-          <SheetTrigger asChild>
-            <Button variant="outline">Choose destination and product</Button>
-          </SheetTrigger>
-          <SheetContent side="left">
-            <SheetHeader>
-              <SheetTitle>Explore demand</SheetTitle>
-              <SheetDescription>
-                Select a destination and product.
-              </SheetDescription>
-            </SheetHeader>
-            <div className="px-6 pb-6">{selector(true)}</div>
-          </SheetContent>
-        </Sheet>
-      </div>
-      <div className="grid min-w-0 items-start gap-6 lg:grid-cols-[250px_minmax(0,1fr)]">
-        <Card className="hidden lg:block">
-          <CardHeader>
-            <CardTitle>Explore inventory</CardTitle>
-          </CardHeader>
-          <CardContent>{selector()}</CardContent>
-        </Card>
+      <Card appearance="section">
+        <CardHeader>
+          <CardTitle>Explore inventory</CardTitle>
+        </CardHeader>
+        <CardContent className="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(10rem,15rem)]">
+          <div className="lg:hidden">
+            <Sheet open={drawer} onOpenChange={setDrawer}>
+              <SheetTrigger asChild>
+                <Button variant="outline">
+                  Choose destination and product
+                </Button>
+              </SheetTrigger>
+              <SheetContent side="left">
+                <SheetHeader>
+                  <SheetTitle>Explore demand</SheetTitle>
+                  <SheetDescription>
+                    Select a destination and product.
+                  </SheetDescription>
+                </SheetHeader>
+                <div className="px-6 pb-6">{selector(true)}</div>
+              </SheetContent>
+            </Sheet>
+          </div>
+
+          <div className="hidden min-w-0 lg:block">{selector()}</div>
+          {item && item.forecast.length > 0 && (
+            <div className="grid min-w-0 content-start gap-2">
+              <label className="text-sm font-medium" htmlFor="driver-week">
+                Inspect forecast week
+              </label>
+              <select
+                id="driver-week"
+                className="h-10 w-full rounded-md border border-input bg-linen px-2 text-sm"
+                value={item.driver_week}
+                onChange={(event) => selectWeek(event.target.value)}
+              >
+                {item.forecast.map((point) => (
+                  <option key={point.stay_week} value={point.stay_week}>
+                    {format(parseISO(point.stay_week), 'dd MMM yyyy')}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+      <div>
         <div className="min-w-0 space-y-6">
           {products.data && !products.data.items.length ? (
             <EmptyState
               title="No products in this destination"
               description="Choose another destination to explore demand forecasts."
-            />
-          ) : item && !item.forecast.length ? (
-            <EmptyState
-              title="No forecast observations"
-              description="Choose another product or forecast week to explore demand."
             />
           ) : item && !item.forecast.length ? (
             <EmptyState
@@ -233,79 +253,71 @@ export default function DemandExplorer() {
             />
           ) : (
             <>
-              <Card className="min-w-0">
-                <CardHeader>
-                  <CardTitle>{item.product.name}</CardTitle>
-                  <p className="text-sm text-subtle">
-                    Observed bookings, hidden demand and forecast uncertainty ·{' '}
-                    {item.product.kind === 'hotel_room'
-                      ? 'room-nights'
-                      : 'seats'}
-                  </p>
-                  <label
-                    className="mt-2 text-sm font-medium"
-                    htmlFor="driver-week"
-                  >
-                    Inspect forecast week
-                  </label>
-                  <select
-                    id="driver-week"
-                    className="max-w-full rounded-md border bg-card p-2 text-sm"
-                    value={item.driver_week}
-                    onChange={(event) => selectWeek(event.target.value)}
-                  >
-                    {item.forecast.map((point) => (
-                      <option key={point.stay_week} value={point.stay_week}>
-                        {format(parseISO(point.stay_week), 'dd MMM yyyy')}
-                      </option>
-                    ))}
-                  </select>
-                </CardHeader>
-                <CardContent>
-                  <EChart
-                    option={fanOption}
-                    height={400}
-                    ariaLabel="Item bookings and demand forecast with uncertainty bands"
-                    summary={
-                      formatNumber(item.history.length) +
-                      ' observed weeks. Horizon P50 ' +
-                      formatNumber(
-                        item.forecast.reduce(
-                          (sum, point) => sum + point.q50,
-                          0,
-                        ),
-                      ) +
-                      ' demand units.'
-                    }
-                    onEvents={{
-                      click: (params) => {
-                        const week = clickedWeek(params);
-                        if (
-                          week &&
-                          item.forecast.some(
-                            (point) => point.stay_week === week,
+              <div className="grid min-w-0 items-start gap-6 lg:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
+                <Card appearance="section">
+                  <CardHeader>
+                    <CardTitle>{item.product.name}</CardTitle>
+                    <p className="text-sm text-subtle">
+                      Observed bookings, hidden demand and forecast uncertainty
+                      ·{' '}
+                      {item.product.kind === 'hotel_room'
+                        ? 'room-nights'
+                        : 'seats'}
+                    </p>
+                  </CardHeader>
+                  <CardContent>
+                    <EChart
+                      option={fanOption}
+                      height={400}
+                      ariaLabel="Item bookings and demand forecast with uncertainty bands"
+                      summary={
+                        formatNumber(item.history.length) +
+                        ' observed weeks. Horizon P50 ' +
+                        formatNumber(
+                          item.forecast.reduce(
+                            (sum, point) => sum + point.q50,
+                            0,
+                          ),
+                        ) +
+                        ' demand units.'
+                      }
+                      onEvents={{
+                        click: (params) => {
+                          const week = clickedWeek(params);
+                          if (
+                            week &&
+                            item.forecast.some(
+                              (point) => point.stay_week === week,
+                            )
                           )
-                        )
-                          selectWeek(week);
-                      },
-                    }}
+                            selectWeek(week);
+                        },
+                      }}
+                    />
+                    <p className="sr-only">
+                      {formatNumber(item.history.length)} observed weeks.
+                      Horizon P50{' '}
+                      {formatNumber(
+                        item.forecast.reduce((sum, p) => sum + p.q50, 0),
+                      )}
+                      . First week P05 {formatNumber(item.forecast[0]!.q05)},
+                      P50 {formatNumber(item.forecast[0]!.q50)}, P95{' '}
+                      {formatNumber(item.forecast[0]!.q95)}.
+                    </p>
+                  </CardContent>
+                </Card>
+                <div className="min-w-0 space-y-4 lg:border-l lg:pl-5">
+                  <CapabilityNotice
+                    capability={explanations}
+                    feature="Explanations for items outside the precomputed set"
                   />
-                  <p className="sr-only">
-                    {formatNumber(item.history.length)} observed weeks. Horizon
-                    P50{' '}
-                    {formatNumber(
-                      item.forecast.reduce((sum, p) => sum + p.q50, 0),
-                    )}
-                    . First week P05 {formatNumber(item.forecast[0]!.q05)}, P50{' '}
-                    {formatNumber(item.forecast[0]!.q50)}, P95{' '}
-                    {formatNumber(item.forecast[0]!.q95)}.
-                  </p>
-                </CardContent>
-              </Card>
+                  <DriversPanel item={item} />
+                </div>
+              </div>
               <div
                 role="note"
                 aria-label="Hidden demand"
-                className="rounded-xl border border-primary/30 bg-primary/5 p-5"
+                className="rounded-md border bg-parchment p-4"
               >
                 <p className="font-medium">
                   ≈ {formatNumber(hiddenDemand(item))}{' '}
@@ -318,11 +330,6 @@ export default function DemandExplorer() {
                 </p>
               </div>
               <DemandProvenancePanels item={item} colors={colors} />
-              <CapabilityNotice
-                capability={explanations}
-                feature="Explanations for items outside the precomputed set"
-              />
-              <DriversPanel item={item} />
             </>
           )}
         </div>

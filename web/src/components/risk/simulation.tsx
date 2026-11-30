@@ -59,8 +59,8 @@ export function RiskSimulation({ plan }: { plan: PlanResponse }) {
     risk_aversion: String(plan.request.risk_aversion + 0.5),
   });
   return (
-    <div className="space-y-5">
-      <Card>
+    <div className="space-y-8">
+      <Card appearance="section">
         <CardHeader>
           <CardTitle>Stress tests</CardTitle>
           <p className="text-sm text-subtle">
@@ -77,7 +77,7 @@ export function RiskSimulation({ plan }: { plan: PlanResponse }) {
           {tests.data ? (
             tests.data.length ? (
               <fieldset
-                className="grid gap-3 lg:grid-cols-2"
+                className="flex flex-wrap gap-x-8 gap-y-4"
                 disabled={!planWrite.allowed || simulation.isPending}
               >
                 <legend className="sr-only">Scenario shocks</legend>
@@ -86,7 +86,7 @@ export function RiskSimulation({ plan }: { plan: PlanResponse }) {
                     key={test.stress_id}
                     htmlFor={`stress-${test.stress_id}`}
                     aria-label={test.label}
-                    className="flex cursor-pointer items-start gap-3 rounded-lg border p-3"
+                    className="flex max-w-xs cursor-pointer items-start gap-2.5"
                   >
                     <input
                       id={`stress-${test.stress_id}`}
@@ -173,53 +173,69 @@ export function RiskSimulation({ plan }: { plan: PlanResponse }) {
         />
       ) : report ? (
         <>
-          <RiskResults report={report} plan={plan} />
-          <Card className="min-w-0 overflow-hidden">
-            <CardHeader>
-              <CardTitle>Stress results</CardTitle>
-              <p className="text-xs text-subtle">
-                Each shock compared with the simulated baseline. The
-                distribution above shows the baseline. CVaR is the worst 5%
-                average loss; negative values mean tail profit.
-              </p>
-            </CardHeader>
-            <CardContent>
-              {report.stress_results.length ? (
-                <Table aria-label="Stress results">
-                  <TableHeader>
-                    <TableRow>
-                      {['Stress test', 'Δ profit', 'CVaR₉₅', 'P(loss)'].map(
-                        (label) => (
-                          <TableHead key={label} scope="col">
-                            <GlossaryLabel label={label} />
-                          </TableHead>
-                        ),
-                      )}
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {report.stress_results.map((result) => (
-                      <TableRow key={result.stress_id}>
-                        <TableCell>{result.label}</TableCell>
-                        <TableCell>
-                          {<Amount value={result.delta_profit} />}
-                        </TableCell>
-                        <TableCell>
-                          {<Amount value={result.cvar_95} />}
-                        </TableCell>
-                        <TableCell>{formatPct(result.prob_loss)}</TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              ) : (
-                <p className="text-sm text-subtle">
-                  Baseline simulation. Select stress tests and simulate again to
-                  compare downside.
-                </p>
-              )}
-            </CardContent>
-          </Card>
+          <RiskResults
+            report={report}
+            plan={plan}
+            stressResults={
+              <Card appearance="section" className="overflow-hidden">
+                <CardHeader>
+                  <CardTitle>Stress results</CardTitle>
+                  <p className="text-xs text-subtle">
+                    Each shock compared with the simulated baseline. The
+                    distribution shows the baseline. CVaR is the worst 5%
+                    average loss; negative values mean tail profit.
+                  </p>
+                </CardHeader>
+                <CardContent>
+                  {report.stress_results.length ? (
+                    <Table aria-label="Stress results">
+                      <TableHeader>
+                        <TableRow>
+                          {['Stress test', 'Δ profit', 'CVaR₉₅', 'P(loss)'].map(
+                            (label) => (
+                              <TableHead key={label} scope="col">
+                                <GlossaryLabel label={label} />
+                              </TableHead>
+                            ),
+                          )}
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {report.stress_results.map((result) => (
+                          <TableRow key={result.stress_id}>
+                            <TableCell className="font-medium">
+                              {result.label}
+                            </TableCell>
+                            <TableCell
+                              className={
+                                'tabular-nums' +
+                                (result.delta_profit < 0
+                                  ? ' text-destructive'
+                                  : '')
+                              }
+                            >
+                              {<Amount value={result.delta_profit} />}
+                            </TableCell>
+                            <TableCell className="tabular-nums">
+                              {<Amount value={result.cvar_95} />}
+                            </TableCell>
+                            <TableCell className="tabular-nums">
+                              {formatPct(result.prob_loss)}
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  ) : (
+                    <p className="text-sm text-subtle">
+                      Baseline simulation. Select stress tests and simulate
+                      again to compare downside.
+                    </p>
+                  )}
+                </CardContent>
+              </Card>
+            }
+          />
         </>
       ) : (
         !simulation.isPending &&

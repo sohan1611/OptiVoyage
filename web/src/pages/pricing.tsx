@@ -98,6 +98,17 @@ export default function Pricing() {
     void catalog.refetch();
     void metadata.refetch();
   };
+  const timingAnalysis = timing.data ? (
+    <TimingCard timing={timing.data} />
+  ) : (
+    <AnalysisState
+      label="purchase timing"
+      error={timing.error}
+      retry={() => {
+        void timing.refetch();
+      }}
+    />
+  );
   return (
     <div className="min-w-0 space-y-5">
       <PageHeader
@@ -127,8 +138,8 @@ export default function Pricing() {
         />
       ) : (
         <>
-          <Card className="grid gap-4 p-5 md:grid-cols-2">
-            <div className="md:col-span-2">
+          <Card appearance="section" className="grid gap-4 md:grid-cols-3">
+            <div className="min-w-0">
               <PlanPicker
                 plans={source.plans}
                 value={plan?.plan_id ?? ''}
@@ -183,7 +194,7 @@ export default function Pricing() {
             </p>
           </Card>
           {curve.data ? (
-            <PriceResponse curve={curve.data} />
+            <PriceResponse curve={curve.data} timing={timingAnalysis} />
           ) : (
             <AnalysisState
               label="price response"
@@ -193,17 +204,7 @@ export default function Pricing() {
               }}
             />
           )}
-          {timing.data ? (
-            <TimingCard timing={timing.data} />
-          ) : (
-            <AnalysisState
-              label="purchase timing"
-              error={timing.error}
-              retry={() => {
-                void timing.refetch();
-              }}
-            />
-          )}
+          {!curve.data && timingAnalysis}
         </>
       )}
     </div>

@@ -11,19 +11,19 @@ export function Table({ className, ...props }: ComponentProps<'table'>) {
       tabIndex={props['aria-label'] ? 0 : undefined}
     >
       <table
-        className={cn('w-full caption-bottom text-sm', className)}
+        className={cn('w-full caption-bottom text-sm tabular-nums', className)}
         {...props}
       />
     </div>
   );
 }
 export function TableHeader({ className, ...props }: ComponentProps<'thead'>) {
-  return <thead className={cn('[&_tr]:border-b', className)} {...props} />;
+  return (
+    <thead className={cn('bg-linen [&_tr]:border-b', className)} {...props} />
+  );
 }
 export function TableBody({ className, ...props }: ComponentProps<'tbody'>) {
-  return (
-    <tbody className={cn('[&_tr:last-child]:border-0', className)} {...props} />
-  );
+  return <tbody className={cn('border-b', className)} {...props} />;
 }
 export function TableFooter({ className, ...props }: ComponentProps<'tfoot'>) {
   return (
@@ -48,7 +48,7 @@ export function TableHead({ className, ...props }: ComponentProps<'th'>) {
   return (
     <th
       className={cn(
-        'h-12 px-4 text-left align-middle font-medium text-subtle',
+        'h-10 px-3 text-left align-middle font-medium text-subtle',
         className,
       )}
       {...props}
@@ -57,7 +57,10 @@ export function TableHead({ className, ...props }: ComponentProps<'th'>) {
 }
 export function TableCell({ className, ...props }: ComponentProps<'td'>) {
   return (
-    <td className={cn('p-4 align-middle tabular-nums', className)} {...props} />
+    <td
+      className={cn('px-3 py-2.5 align-middle tabular-nums', className)}
+      {...props}
+    />
   );
 }
 export function TableCaption({

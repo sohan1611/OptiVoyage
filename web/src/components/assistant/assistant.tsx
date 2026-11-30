@@ -30,6 +30,8 @@ import { ReplyText } from './reply-text';
 import { defaultStarterQuestions, starterQuestions } from './starters';
 import { useConversation } from './use-conversation';
 
+const desktopQuery = '(min-width: 1024px)';
+
 const unreportedCapability = {
   available: false,
   reason: 'This server does not report Assistant availability.',
@@ -42,6 +44,15 @@ const contextId = (value: unknown) =>
 
 export function Assistant({ pageTitle }: { pageTitle: string }) {
   const [open, setOpen] = useState(false);
+  const [docked, setDocked] = useState(
+    () => window.matchMedia(desktopQuery).matches,
+  );
+  useEffect(() => {
+    const media = window.matchMedia(desktopQuery);
+    const update = (event: MediaQueryListEvent) => setDocked(event.matches);
+    media.addEventListener('change', update);
+    return () => media.removeEventListener('change', update);
+  }, []);
   const [draft, setDraft] = useState('');
   const input = useRef<HTMLTextAreaElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -128,7 +139,7 @@ export function Assistant({ pageTitle }: { pageTitle: string }) {
       : chat.error;
 
   return (
-    <Sheet open={open} onOpenChange={setOpen}>
+    <Sheet open={open} onOpenChange={setOpen} modal={!docked}>
       <Tooltip>
         <TooltipTrigger asChild>
           <SheetTrigger asChild>
@@ -137,9 +148,13 @@ export function Assistant({ pageTitle }: { pageTitle: string }) {
               variant="outline"
               size="sm"
               aria-keyshortcuts="Control+/ Meta+/"
+              className="h-8 gap-1.5 px-2 text-xs"
             >
-              <MessageSquareText aria-hidden="true" />
-              <span className="xl:sr-only 2xl:not-sr-only">Ask OptiVoyage</span>
+              <MessageSquareText
+                className="max-[379px]:hidden"
+                aria-hidden="true"
+              />
+              Assistant
             </Button>
           </SheetTrigger>
         </TooltipTrigger>
@@ -147,7 +162,12 @@ export function Assistant({ pageTitle }: { pageTitle: string }) {
       </Tooltip>
       <SheetContent
         closeLabel="Close Assistant"
-        className="w-full overflow-hidden border-l-0 sm:w-[min(30rem,100vw)] sm:border-l"
+        withOverlay={!docked}
+        data-assistant-dock={docked ? '' : undefined}
+        className="w-full overflow-hidden border-y-0 border-r-0 border-l-0 bg-background sm:w-[min(30rem,100vw)] sm:border-l lg:top-16 lg:w-96 lg:bg-sidebar lg:shadow-none"
+        onInteractOutside={(event) => {
+          if (docked) event.preventDefault();
+        }}
         onOpenAutoFocus={(event) => {
           event.preventDefault();
           (input.current && !input.current.disabled
@@ -160,7 +180,7 @@ export function Assistant({ pageTitle }: { pageTitle: string }) {
           trigger.current?.focus();
         }}
       >
-        <div className="shrink-0 space-y-3 border-b p-4">
+        <div className="shrink-0 space-y-3 border-b bg-linen p-4">
           <div className="flex flex-wrap items-center justify-between gap-2 pr-9">
             <SheetTitle
               ref={heading}
@@ -184,6 +204,9 @@ export function Assistant({ pageTitle }: { pageTitle: string }) {
           <SheetDescription className="sr-only">
             Ask about your inventory decisions and the data behind them.
           </SheetDescription>
+          <p className="text-xs font-medium text-accent-text">
+            Read-only · Answers about workspace data
+          </p>
           <div className="flex flex-wrap items-center gap-x-2 text-xs text-subtle">
             <p className="min-w-0 break-words">
               {chat.shareContext
@@ -206,6 +229,9 @@ export function Assistant({ pageTitle }: { pageTitle: string }) {
           className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain p-4"
         >
           <CapabilityNotice capability={capability} feature="Assistant" />
+          {capability?.available && (
+            <p className="text-xs text-subtle">Assistant available</p>
+          )}
           {!capability &&
             (metadata.error ? (
               <ErrorCard
@@ -329,7 +355,7 @@ export function Assistant({ pageTitle }: { pageTitle: string }) {
             )}
         </div>
 
-        <div className="shrink-0 space-y-3 border-t bg-card p-4">
+        <div className="shrink-0 space-y-3 border-t bg-card p-4 lg:bg-sidebar">
           <form
             className="space-y-2"
             onSubmit={(event) => {
@@ -346,7 +372,7 @@ export function Assistant({ pageTitle }: { pageTitle: string }) {
             <textarea
               ref={input}
               id="assistant-message"
-              className="max-h-32 min-h-18 w-full resize-y rounded-md border bg-background p-2 text-sm focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-60"
+              className="max-h-32 min-h-18 w-full resize-y rounded-md border border-input bg-linen p-2 text-sm focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-60"
               value={draft}
               disabled={capability?.available !== true}
               rows={2}

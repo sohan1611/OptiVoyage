@@ -1,7 +1,7 @@
 import { expect, type Page } from '@playwright/test';
 
 export const routes = [
-  ['/', /Right inventory\. Right time\. Right budget\./],
+  ['/', /Inventory decisions,\s*with conviction\./],
   ['/app/command-center', 'Command Center'],
   ['/app/opportunities', 'Opportunities'],
   ['/app/optimizer', 'Optimizer Studio'],
@@ -23,7 +23,7 @@ export async function waitForPlan(page: Page) {
     page.getByRole('heading', { name: 'Command Center', exact: true }),
   ).toBeVisible();
   await expect(
-    page.getByRole('button', { name: 'Optimize', exact: true }),
+    page.getByRole('button', { name: 'Optimize plan', exact: true }),
   ).toBeEnabled();
   await expect(
     page.getByRole('table', { name: 'Buy plan', exact: true }),
@@ -36,16 +36,7 @@ export async function waitForPlan(page: Page) {
 export async function navigate(page: Page, name: string) {
   const navigation = page.getByRole('navigation', { name: 'Main navigation' });
   await expect(navigation).toBeVisible();
-  const link = navigation.getByRole('link', { name, exact: true });
-  if (await link.isVisible()) {
-    await link.click();
-  } else {
-    await navigation.getByRole('button', { name: 'More pages' }).click();
-    await page
-      .getByRole('menu')
-      .getByRole('menuitem', { name, exact: true })
-      .click();
-  }
+  await navigation.getByRole('link', { name, exact: true }).click();
   await expect(
     page.getByRole('heading', { name, exact: true, level: 1 }),
   ).toBeVisible();

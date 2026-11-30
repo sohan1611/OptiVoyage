@@ -15,7 +15,9 @@ test('fast plan on real data with CSV export', async ({ page }) => {
   await page.goto('/app/command-center');
   await waitForPlan(page);
   await page.getByRole('textbox', { name: 'Maximum buy budget' }).fill('2 Cr');
-  await page.getByRole('button', { name: 'Optimize', exact: true }).click();
+  await page
+    .getByRole('button', { name: 'Optimize plan', exact: true })
+    .click();
   await waitForPlan(page);
   await expect(
     page.getByRole('region', { name: 'Budget used', exact: true }),

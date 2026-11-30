@@ -1,9 +1,7 @@
 import { Amount } from '@/components/ui/amount';
-import { useState } from 'react';
-import { Zap } from 'lucide-react';
+import { useId, useState, type ReactNode } from 'react';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
-import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { formatExactINR, formatINR } from '@/lib/format';
@@ -16,6 +14,8 @@ const asInput = (value: number) =>
   formatINR(value, { compact: false, decimals: 2 });
 
 export function BudgetControl({
+  heading,
+  planPicker,
   budget,
   pending,
   disabled = false,
@@ -23,6 +23,8 @@ export function BudgetControl({
   serverError,
   serverIssue,
 }: {
+  heading: (action?: ReactNode) => ReactNode;
+  planPicker: ReactNode;
   budget: number;
   pending: boolean;
   disabled?: boolean;
@@ -30,6 +32,7 @@ export function BudgetControl({
   serverError?: string;
   serverIssue: Error | null;
 }) {
+  const formId = useId();
   const [draft, setDraft] = useState<string | null>(null);
   const [rejected, setRejected] = useState<Error | null>();
   const text = draft ?? asInput(budget);
@@ -41,47 +44,33 @@ export function BudgetControl({
     setRejected(serverIssue);
   };
   return (
-    <Card className="w-full max-w-[600px] rounded-[28px] p-3 sm:p-3.5">
+    <div>
+      {heading(
+        <Button
+          type="submit"
+          form={formId}
+          disabled={disabled || pending || Boolean(error)}
+        >
+          {pending ? 'Optimizing…' : 'Optimize plan'}
+        </Button>,
+      )}
       <form
+        id={formId}
         onSubmit={(event) => {
           event.preventDefault();
           if (disabled || pending || error || result.value === null) return;
           setDraft(asInput(result.value));
           onOptimize(result.value);
         }}
-        className="flex flex-col gap-3 sm:flex-row sm:items-center"
+        className="flex flex-wrap items-end gap-x-4 gap-y-3"
       >
-        <div
-          className="grid shrink-0 grid-cols-4 gap-2 sm:w-[244px] sm:grid-cols-3"
-          aria-label="Budget presets"
-        >
-          {presets.map((value) => (
-            <Button
-              key={value}
-              type="button"
-              size="sm"
-              variant="outline"
-              aria-pressed={value === budget}
-              title={formatExactINR(value)}
-              className={cn(
-                'group/amount-button h-8 rounded-full border-transparent bg-canvas-strip px-3 text-xs font-semibold',
-                value === budget &&
-                  'bg-navy text-navy-foreground hover:bg-navy',
-              )}
-              onClick={() => edit(asInput(value))}
-              disabled={pending || disabled}
-            >
-              {<Amount value={value} withinButton />}
-            </Button>
-          ))}
-        </div>
-        <div className="flex min-w-0 flex-1 items-center gap-2">
-          <Label htmlFor="plan-budget" className="sr-only">
-            Maximum buy budget
+        <div className="w-full sm:w-48">
+          <Label htmlFor="plan-budget" className="mb-2 block">
+            Maximum buy budget <span aria-hidden="true">(INR)</span>
           </Label>
           <Input
             id="plan-budget"
-            className="h-9 min-w-[150px] flex-1 rounded-full border-transparent bg-canvas-strip px-4 font-medium tabular-nums"
+            className="bg-linen"
             value={text}
             disabled={disabled}
             onChange={(event) => edit(event.target.value)}
@@ -92,15 +81,41 @@ export function BudgetControl({
             aria-describedby={error ? 'budget-error' : 'budget-help'}
             autoComplete="off"
           />
-          <Button
-            type="submit"
-            className="h-9 rounded-full px-4"
-            disabled={disabled || pending || Boolean(error)}
-          >
-            <Zap aria-hidden="true" />
-            {pending ? 'Optimizing…' : 'Optimize'}
-          </Button>
         </div>
+        <div>
+          <p id="budget-presets" className="mb-2 text-sm font-medium">
+            Budget presets
+          </p>
+          <div
+            role="group"
+            className="flex min-h-10 flex-wrap items-center gap-1"
+            aria-labelledby="budget-presets"
+          >
+            {presets.map((value) => (
+              <Button
+                key={value}
+                type="button"
+                size="sm"
+                variant="outline"
+                aria-pressed={value === result.value}
+                title={formatExactINR(value)}
+                className={cn(
+                  'group/amount-button h-10 bg-linen px-2 text-xs font-medium',
+                  value === result.value &&
+                    'border-ring bg-parchment text-accent-text',
+                )}
+                onClick={() => edit(asInput(value))}
+                disabled={pending || disabled}
+              >
+                {<Amount value={value} withinButton />}
+              </Button>
+            ))}
+          </div>
+        </div>
+        {planPicker}
+        <Button type="submit" disabled={disabled || pending || Boolean(error)}>
+          Apply budget
+        </Button>
       </form>
       <p id="budget-help" className="sr-only">
         <Amount value={MIN_BUDGET} options={limitFormat} /> –{' '}
@@ -116,6 +131,6 @@ export function BudgetControl({
           {error}
         </p>
       )}
-    </Card>
+    </div>
   );
 }

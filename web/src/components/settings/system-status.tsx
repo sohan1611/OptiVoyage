@@ -1,6 +1,5 @@
 import { useServerHealth } from '@/api/health';
 import type { MetaResponse } from '@/api/types';
-import { Card } from '@/components/ui/card';
 import { buildsDiffer, webBuildSha } from '@/lib/build-info';
 
 const short = (sha: string | null | undefined) =>
@@ -45,22 +44,27 @@ export function SystemStatus({
     ['API status', reachable],
   ];
   return (
-    <Card className="mt-6 p-5" role="region" aria-label="System status">
-      <h2 className="font-display text-xl font-bold">System status</h2>
+    <section
+      aria-label="System status"
+      className="min-w-0 border-t pt-6 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-8"
+    >
+      <h2 className="text-lg font-semibold tracking-tight">System status</h2>
       {buildsDiffer(webBuildSha, build?.git_sha) && (
         <p role="alert" className="mt-3 text-sm text-warning">
           The web app and the API come from different builds. Reload after the
           deployment finishes; if this persists, results may not match.
         </p>
       )}
-      <dl className="mt-4 grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-sm">
+      <dl className="mt-4 text-sm">
         {rows.map(([label, value]) => (
-          <div key={label} className="contents">
+          <div key={label} className="border-b py-3">
             <dt className="text-subtle">{label}</dt>
-            <dd className="font-mono break-all">{value}</dd>
+            <dd className="mt-1 text-right font-medium break-all tabular-nums">
+              {value}
+            </dd>
           </div>
         ))}
       </dl>
-    </Card>
+    </section>
   );
 }

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from '@tanstack/react-router';
 import { CircleHelp } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -78,9 +78,15 @@ export function HelpDialog({
 }) {
   const [status, setStatus] = useState('');
   const [open, setOpen] = useState(false);
+  const opener = useRef<HTMLElement>(null);
   useEffect(() => {
     if (!compact) return;
-    const show = () => setOpen(true);
+    const show = (event: Event) => {
+      if (event instanceof CustomEvent && event.detail instanceof HTMLElement) {
+        opener.current = event.detail;
+      }
+      setOpen(true);
+    };
     window.addEventListener(openHelpEvent, show);
     return () => window.removeEventListener(openHelpEvent, show);
   }, [compact]);
@@ -101,10 +107,18 @@ export function HelpDialog({
           <Button variant="outline">Help &amp; methodology</Button>
         )}
       </DialogTrigger>
-      <DialogContent className="max-w-2xl">
+      <DialogContent
+        className="max-w-2xl"
+        onCloseAutoFocus={(event) => {
+          if (!opener.current) return;
+          event.preventDefault();
+          opener.current.focus();
+          opener.current = null;
+        }}
+      >
         <DialogTitle className="pr-6">Help &amp; methodology</DialogTitle>
         <DialogDescription>{simulationDescription}</DialogDescription>
-        <section aria-labelledby="help-workflow">
+        <section aria-labelledby="help-workflow" className="border-t pt-4">
           <h3 id="help-workflow" className="mb-2 font-semibold">
             Decision workflow
           </h3>
@@ -126,11 +140,11 @@ export function HelpDialog({
             ))}
           </ol>
         </section>
-        <section aria-labelledby="help-glossary">
+        <section aria-labelledby="help-glossary" className="border-t pt-4">
           <h3 id="help-glossary" className="mb-2 font-semibold">
             Glossary
           </h3>
-          <dl className="grid gap-3 text-sm sm:grid-cols-2">
+          <dl className="grid gap-3 text-sm sm:grid-cols-2 [&>div]:border-b [&>div]:pb-2">
             {glossary.map(([term, , definition]) => (
               <div key={term}>
                 <dt className="font-medium">{term}</dt>

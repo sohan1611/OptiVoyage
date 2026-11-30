@@ -46,8 +46,10 @@ export function OptimizerControls({
     numericBudget < MIN_BUDGET ||
     numericBudget > MAX_BUDGET;
   return (
-    <Card className="min-w-0 self-start p-5">
-      <h2 className="mb-5 font-display text-lg font-bold">Planning controls</h2>
+    <Card appearance="section" className="self-start">
+      <h2 className="mb-5 text-lg font-semibold tracking-tight">
+        Planning controls
+      </h2>
       <fieldset className="space-y-6" disabled={readOnly}>
         <div>
           <Label htmlFor="optimizer-budget">Maximum budget (₹)</Label>

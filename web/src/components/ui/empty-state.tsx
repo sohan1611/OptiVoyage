@@ -17,17 +17,20 @@ export function EmptyState({
   icon?: LucideIcon;
 }) {
   return (
-    <Card role="status" className="relative min-w-0 overflow-hidden p-6 sm:p-8">
+    <Card
+      role="status"
+      className="relative min-w-0 overflow-hidden rounded-md border-dashed bg-transparent px-4 py-5 shadow-none sm:px-5"
+    >
       {panels.length > 0 && (
         <div className="mb-8 flex items-start justify-between gap-3">
-          <span className="flex size-12 items-center justify-center rounded-xl border bg-paper">
+          <span className="flex size-12 items-center justify-center rounded-md border bg-linen">
             <Icon className="size-5 text-subtle" aria-hidden="true" />
           </span>
           <Badge variant="outline">Coming next</Badge>
         </div>
       )}
-      <h2 className="font-display text-xl font-bold tracking-tight">{title}</h2>
-      <p className="mt-3 max-w-xl text-sm leading-relaxed text-subtle">
+      <h2 className="text-lg font-semibold">{title}</h2>
+      <p className="mt-2 max-w-xl text-sm leading-relaxed text-subtle">
         {description}
       </p>
       {children}

@@ -47,7 +47,7 @@ export function DriversPanel({ item }: { item: ItemForecast }) {
     };
   }, [item, resolvedTheme]);
   return (
-    <Card className="min-w-0">
+    <Card appearance="section">
       <CardHeader>
         <CardTitle>What drives this week?</CardTitle>
         <p className="text-sm text-subtle">

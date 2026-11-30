@@ -123,11 +123,11 @@ export function EChart({
     };
   }, [onEvents, resolvedTheme, showTable]);
   return (
-    <div className="chart-container min-w-0">
+    <div className="chart-container min-w-0 border-t pt-3">
       <Button
         size="sm"
         variant="outline"
-        className="mb-2"
+        className="mb-2 ml-auto flex bg-linen"
         aria-controls={tableId}
         aria-expanded={showTable}
         onClick={() => setShowTable((shown) => !shown)}

@@ -63,15 +63,13 @@ function Step({
   const heading = useId();
   return (
     <Card
+      appearance="section"
       aria-labelledby={heading}
       role="region"
-      className="min-w-0 space-y-4 p-5"
+      className="space-y-4"
     >
       <div>
-        <h2
-          id={heading}
-          className="font-display text-lg font-bold tracking-tight"
-        >
+        <h2 id={heading} className="text-lg font-semibold tracking-tight">
           <span className="mr-2 text-subtle">{number}.</span>
           {title}
         </h2>
@@ -107,10 +105,8 @@ function CurrentData() {
   const imported = useImportedDatasets();
   const dataset = meta.data?.dataset;
   return (
-    <Card className="min-w-0 space-y-4 p-5">
-      <h2 className="font-display text-lg font-bold tracking-tight">
-        Current data
-      </h2>
+    <Card appearance="section" className="space-y-4">
+      <h2 className="text-lg font-semibold tracking-tight">Current data</h2>
       {dataset && (
         <p className="text-sm">
           Planning on <span className="font-semibold">{dataset.preset}</span>,
@@ -363,8 +359,41 @@ function Wizard({ schema }: { schema: ImportSchema }) {
   const assigned = (table: string) =>
     previews.filter((item) => draft?.assignments[item.file] === table);
 
+  const stage = checked ? 5 : draft ? 2 : 1;
   return (
     <>
+      <ol
+        aria-label="Import steps"
+        className="grid grid-cols-5 border-y text-xs sm:text-sm"
+      >
+        {['Upload', 'Dates', 'Map', 'Check', 'Publish'].map((label, index) => {
+          const step = index + 1;
+          return (
+            <li
+              key={label}
+              aria-current={step === stage ? 'step' : undefined}
+              className={
+                'min-w-0 border-r px-2 py-3 last:border-r-0 sm:px-4 ' +
+                (step === stage
+                  ? 'font-semibold text-foreground'
+                  : step < stage
+                    ? 'text-foreground'
+                    : 'text-subtle')
+              }
+            >
+              <span
+                className={
+                  'mr-1.5 tabular-nums ' +
+                  (step <= stage ? 'text-accent-text' : '')
+                }
+              >
+                {step}
+              </span>
+              {label}
+            </li>
+          );
+        })}
+      </ol>
       <Step
         number={1}
         title="Upload files"

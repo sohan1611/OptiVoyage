@@ -1,8 +1,16 @@
-﻿import type { Destination, OpportunityPage } from '@/api/types';
+import type { SortingState } from '@tanstack/react-table';
+import type { Destination, OpportunityPage } from '@/api/types';
 import { Button } from '@/components/ui/button';
 import { Slider } from '@/components/ui/slider';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { formatNumber } from '@/lib/format';
+
+const sorts = [
+  { id: 'score', desc: true, label: 'Score descending' },
+  { id: 'score', desc: false, label: 'Score ascending' },
+  { id: 'rate_discount', desc: true, label: 'Largest discount first' },
+  { id: 'margin', desc: true, label: 'Largest margin first' },
+];
 
 export type KindFilter = 'all' | OpportunityPage['items'][number]['kind'];
 export function OpportunityFilters({
@@ -13,6 +21,8 @@ export function OpportunityFilters({
   onDestination,
   onKind,
   onScore,
+  sorting,
+  onSort,
   onReset,
 }: {
   destinations: Destination[];
@@ -22,10 +32,15 @@ export function OpportunityFilters({
   onDestination: (value: string) => void;
   onKind: (value: KindFilter) => void;
   onScore: (value: number) => void;
+  sorting: SortingState;
+  onSort: (sorting: SortingState) => void;
   onReset: () => void;
 }) {
+  const currentSort = sorts.find(
+    (sort) => sort.id === sorting[0]?.id && sort.desc === sorting[0].desc,
+  );
   return (
-    <div className="flex flex-wrap items-end gap-5 rounded-xl border bg-card p-5">
+    <div className="flex min-w-0 flex-wrap items-end gap-x-5 gap-y-4">
       <div className="w-full space-y-2 sm:w-48">
         <label
           htmlFor="opportunity-destination"
@@ -35,7 +50,7 @@ export function OpportunityFilters({
         </label>
         <select
           id="opportunity-destination"
-          className="w-full rounded-md border bg-card p-2 text-sm"
+          className="h-9 w-full rounded-md border border-input bg-linen px-2 text-sm"
           value={destination}
           onChange={(event) => onDestination(event.target.value)}
         >
@@ -83,7 +98,29 @@ export function OpportunityFilters({
           onValueChange={(values) => onScore(values[0] ?? 0)}
         />
       </div>
-      <Button variant="outline" onClick={onReset}>
+      <label className="grid gap-2 text-sm font-medium">
+        Sort
+        <select
+          className="h-9 min-w-0 rounded-md border border-input bg-linen px-2"
+          value={currentSort?.label ?? ''}
+          onChange={(event) => {
+            const sort = sorts.find(
+              (item) => item.label === event.target.value,
+            );
+            if (sort) onSort([{ id: sort.id, desc: sort.desc }]);
+          }}
+        >
+          {!currentSort && (
+            <option value="" disabled>
+              Sorted by table column
+            </option>
+          )}
+          {sorts.map(({ label }) => (
+            <option key={label}>{label}</option>
+          ))}
+        </select>
+      </label>
+      <Button size="sm" variant="outline" onClick={onReset}>
         Reset filters
       </Button>
     </div>

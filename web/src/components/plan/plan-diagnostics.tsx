@@ -42,7 +42,7 @@ export function PlanDiagnostics({
   );
   const hasDiagnostics = constraints.length > 0 || excluded.length > 0;
   return (
-    <Card id="plan-diagnostics">
+    <Card appearance="section" id="plan-diagnostics">
       <CardHeader>
         <CardTitle>Why this plan</CardTitle>
       </CardHeader>

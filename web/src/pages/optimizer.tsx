@@ -39,6 +39,7 @@ import {
   OptimizerError,
 } from '@/components/optimizer/job-progress';
 import { OptimizerKpis, PlanDelta } from '@/components/optimizer/results';
+import { PlanDownloads } from '@/components/plan/plan-downloads';
 import { BuyPlanTable } from '@/components/plan/buy-plan-table';
 import { OfferChips, type OfferEdits } from '@/components/plan/offer-controls';
 import { PlanDiagnostics } from '@/components/plan/plan-diagnostics';
@@ -256,7 +257,7 @@ function OptimizerWorkspace({
           />
         </div>
       )}
-      <div className="grid min-w-0 items-start gap-6 xl:grid-cols-[minmax(16rem,19rem)_minmax(0,1fr)]">
+      <div className="grid min-w-0 items-start gap-6 lg:grid-cols-[minmax(15rem,17.5rem)_minmax(0,1fr)]">
         <OptimizerControls
           request={request}
           destinations={destinations.data?.items ?? []}
@@ -276,7 +277,7 @@ function OptimizerWorkspace({
             Boolean(sourceError)
           }
         />
-        <div className="min-w-0 space-y-5">
+        <div className="min-w-0 space-y-5 lg:border-l lg:pl-6">
           <OfferChips edits={offerEdits} />
           <div className="flex min-h-7 flex-wrap items-center gap-3">
             {plan && (
@@ -378,41 +379,7 @@ function OptimizerWorkspace({
             plan={plan}
             loading={fast.isUpdating && !sourceError && !fast.error}
           />
-          {exactPlan && exact.variables && (
-            <PlanDelta plan={exactPlan} baseline={exact.variables.baseline} />
-          )}
-          {!plan && fast.isUpdating && !fast.error && !sourceError ? (
-            <QueryState
-              label="allocation"
-              error={null}
-              retry={() => void fast.refetch()}
-              height={450}
-            >
-              <SkeletonGrid
-                count={2}
-                className="grid min-w-0 gap-5 2xl:grid-cols-2"
-                heightClass="h-[450px]"
-              />
-            </QueryState>
-          ) : plan?.lines.length ? (
-            <AllocationCharts plan={plan} />
-          ) : (
-            <EmptyState
-              title={
-                plan
-                  ? 'No inventory fits these constraints'
-                  : 'Ready to explore your allocation'
-              }
-              description={
-                plan
-                  ? 'Broaden the destination or kind filters, or raise the concentration caps.'
-                  : planWrite.reason
-                    ? 'Open a saved plan from the page switcher to review its allocation.'
-                    : 'Set your budget and risk appetite to build a fast estimate.'
-              }
-            />
-          )}
-          <Card className="min-w-0 overflow-hidden">
+          <Card appearance="section" className="overflow-hidden">
             <CardHeader className="flex-row flex-wrap items-center justify-between gap-3">
               <div>
                 <CardTitle>Efficient frontier</CardTitle>
@@ -436,7 +403,7 @@ function OptimizerWorkspace({
                 Compute frontier
               </Button>
             </CardHeader>
-            <CardContent className="min-h-[420px] space-y-4">
+            <CardContent className="space-y-4">
               <CapabilityNotice
                 capability={customFrontier}
                 feature="Custom frontier settings"
@@ -503,8 +470,44 @@ function OptimizerWorkspace({
               )}
             </CardContent>
           </Card>
+          <div className="border-t pt-4">
+            <h2 className="mb-3 text-lg font-semibold">
+              Allocation and buy lines
+            </h2>
+            {!plan && fast.isUpdating && !fast.error && !sourceError ? (
+              <QueryState
+                label="allocation"
+                error={null}
+                retry={() => void fast.refetch()}
+                height={450}
+              >
+                <SkeletonGrid
+                  count={2}
+                  className="grid min-w-0 gap-5 2xl:grid-cols-2"
+                  heightClass="h-[450px]"
+                />
+              </QueryState>
+            ) : plan?.lines.length ? (
+              <AllocationCharts plan={plan} />
+            ) : (
+              <EmptyState
+                title={
+                  plan
+                    ? 'No inventory fits these constraints'
+                    : 'Ready to explore your allocation'
+                }
+                description={
+                  plan
+                    ? 'Broaden the destination or kind filters, or raise the concentration caps.'
+                    : planWrite.reason
+                      ? 'Open a saved plan from the page switcher to review its allocation.'
+                      : 'Set your budget and risk appetite to build a fast estimate.'
+                }
+              />
+            )}
+          </div>
           {plan && (
-            <div className="space-y-3">
+            <div className="space-y-4">
               <div className="flex flex-wrap items-center gap-3">
                 <p className="text-sm text-subtle">{temporaryStorage}</p>
                 {selectedId !== plan.plan_id && (
@@ -522,7 +525,6 @@ function OptimizerWorkspace({
                   it for exports and downstream analysis.
                 </p>
               )}
-              <PlanDiagnostics plan={plan} edits={offerEdits} />
               {plan.lines.length > 0 && (
                 <BuyPlanTable
                   key={plan.plan_id}
@@ -530,7 +532,20 @@ function OptimizerWorkspace({
                   meta={metadata.data}
                   exportAllowed={exportAllowed}
                   offerEdits={offerEdits}
+                  editorial
+                  onPrint={exportAllowed ? () => window.print() : undefined}
                 />
+              )}
+              {exactPlan && exact.variables && (
+                <PlanDelta
+                  plan={exactPlan}
+                  baseline={exact.variables.baseline}
+                />
+              )}
+
+              <PlanDiagnostics plan={plan} edits={offerEdits} />
+              {exportAllowed && (
+                <PlanDownloads plan={plan} meta={metadata.data} />
               )}
             </div>
           )}

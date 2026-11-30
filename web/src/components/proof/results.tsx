@@ -1,13 +1,20 @@
 import { Amount } from '@/components/ui/amount';
 import { GlossaryLabel } from '@/components/ui/glossary';
 import type { BacktestReport } from '@/api/types';
+import { useTheme } from '@/app/theme-context';
+import { demandColors } from '@/components/charts/theme';
 import { EChart } from '@/components/charts/EChart';
 import {
   buildNewsvendorScatterOption,
   buildStrategyBarsOption,
 } from '@/components/charts/operations-options';
 import { Card } from '@/components/ui/card';
-import { formatNumber, formatPct } from '@/lib/format';
+import {
+  formatINR,
+  formatINRWithExact,
+  formatNumber,
+  formatPct,
+} from '@/lib/format';
 import {
   compareNewsvendor,
   seasonName,
@@ -16,44 +23,141 @@ import {
 } from './summary';
 
 export function ProofResults({ report }: { report: BacktestReport }) {
+  const { resolvedTheme } = useTheme();
+  const colors = demandColors(resolvedTheme);
   const rows = summarizeBacktest(report);
   const comparison = compareNewsvendor(report);
+  const ours = rows.find((row) => row.strategy === 'optivoyage');
+  const seasons = [...new Set(report.results.map((row) => row.season))];
   return (
-    <div className="space-y-5">
-      <Card className="min-w-0 p-5">
-        <h2 className="font-display text-xl font-bold">
-          Realized profit by season
-        </h2>
-        <p className="mt-2 text-sm text-subtle">
-          Simulated market · {<Amount value={report.request.budget} />} budget
-          per strategy and season · Seed {formatNumber(report.request.seed)} ·
-          Decision lead {formatNumber(report.request.decision_lead_weeks)}{' '}
-          weeks. Decisions use the information available at the time.
+    <div className="space-y-8">
+      <section
+        aria-label="Decision note"
+        className="rounded-md bg-coral-tint px-5 py-4"
+      >
+        <p className="text-xs font-medium tracking-wide text-accent-text uppercase">
+          Decision note
         </p>
-        <p className="mt-2 text-sm text-subtle" aria-label="Seasons used">
-          Seasons used:{' '}
-          {[...new Set(report.results.map((row) => row.season))]
-            .map(seasonName)
-            .join(', ')}
-          .
+        <p className="mt-1 font-editorial text-2xl leading-snug">
+          Compare equal-budget strategies against realized demand.
         </p>
-        <EChart
-          height={400}
-          ariaLabel="Strategy profit comparison"
-          summary="Grouped seasonal realized profits compare each strategy with an oracle that knows future demand."
-          option={buildStrategyBarsOption(report)}
-        />
-      </Card>
-      <Card className="min-w-0 p-5">
-        <h2 className="mb-4 font-display text-xl font-bold">
+        <p className="mt-1 text-sm text-subtle">
+          {formatNumber(seasons.length)} seasonal decisions · decided{' '}
+          {formatNumber(report.request.decision_lead_weeks)} weeks ahead ·
+          simulated market
+        </p>
+      </section>
+      <div className="grid min-w-0 gap-y-8 lg:grid-cols-[minmax(0,1fr)_18rem]">
+        <section className="min-w-0 lg:pr-8">
+          <h2 className="text-lg font-semibold tracking-tight">
+            Realized profit by strategy
+          </h2>
+          <p className="mt-2 text-sm text-subtle">
+            Simulated market · {<Amount value={report.request.budget} />} budget
+            per strategy and season · Seed {formatNumber(report.request.seed)} ·
+            Decision lead {formatNumber(report.request.decision_lead_weeks)}{' '}
+            weeks. Decisions use the information available at the time.
+          </p>
+          <p className="mt-2 text-sm text-subtle" aria-label="Seasons used">
+            Seasons used:{' '}
+            {[...new Set(report.results.map((row) => row.season))]
+              .map(seasonName)
+              .join(', ')}
+            .
+          </p>
+          <EChart
+            height={280}
+            ariaLabel="Total realized profit by strategy"
+            summary={rows
+              .map(
+                (row) =>
+                  strategyNames[row.strategy] +
+                  ': ' +
+                  formatINRWithExact(row.total_realized_profit),
+              )
+              .join('; ')}
+            option={{
+              grid: {
+                left: 8,
+                right: 22,
+                top: 12,
+                bottom: 42,
+                containLabel: true,
+              },
+              xAxis: {
+                type: 'value',
+                name: 'Realized profit (INR)',
+                nameLocation: 'middle',
+                nameGap: 28,
+                axisLabel: { formatter: (value: number) => formatINR(value) },
+              },
+              yAxis: {
+                type: 'category',
+                inverse: true,
+                data: rows.map((row) => strategyNames[row.strategy]),
+                axisLabel: { width: 104, overflow: 'truncate' },
+              },
+              tooltip: {
+                trigger: 'axis',
+                valueFormatter: (value) =>
+                  formatINRWithExact(typeof value === 'number' ? value : null),
+              },
+              series: [
+                {
+                  name: 'Realized profit (INR)',
+                  type: 'bar',
+                  data: rows.map((row) => ({
+                    value: row.total_realized_profit,
+                    itemStyle: {
+                      color:
+                        row.strategy === 'optivoyage'
+                          ? colors.coral
+                          : colors.blue,
+                      borderRadius: 3,
+                    },
+                  })),
+                },
+              ],
+            }}
+          />
+        </section>
+        <section
+          aria-label="Benchmark context"
+          className="min-w-0 border-t pt-6 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-8"
+        >
+          <h2 className="text-lg font-semibold tracking-tight">
+            Benchmark context
+          </h2>
+          <p className="mt-4 text-4xl leading-none font-semibold">
+            {ours?.share_of_oracle == null
+              ? 'Unavailable'
+              : formatPct(ours.share_of_oracle)}
+          </p>
+          <p className="mt-2 text-sm text-subtle">
+            OptiVoyage share of the hindsight (oracle) profit
+          </p>
+          <p className="mt-4 text-sm">
+            {formatNumber(comparison.seasonsLed)} of{' '}
+            {formatNumber(comparison.totalSeasons)} seasons led over newsvendor
+          </p>
+          {ours?.mean_worst5_profit != null && (
+            <p className="mt-2 text-sm text-subtle">
+              Worst-5% average profit:{' '}
+              <Amount value={ours.mean_worst5_profit} />
+            </p>
+          )}
+        </section>
+      </div>
+      <Card appearance="section">
+        <h2 className="mb-4 text-lg font-semibold tracking-tight">
           Strategy summary
         </h2>
         <div className="overflow-x-auto">
           <table
             aria-label="Strategy summary"
-            className="w-full text-left text-sm"
+            className="w-full text-left text-sm tabular-nums"
           >
-            <thead>
+            <thead className="bg-linen">
               <tr className="border-b text-subtle">
                 {[
                   'Strategy',
@@ -122,8 +226,19 @@ export function ProofResults({ report }: { report: BacktestReport }) {
           lowest simulated profits for each season.
         </p>
       </Card>
-      <Card className="min-w-0 p-5">
-        <h2 className="font-display text-xl font-bold">
+      <Card appearance="section">
+        <h2 className="mb-3 text-lg font-semibold">
+          Realized profit by season
+        </h2>
+        <EChart
+          height={400}
+          ariaLabel="Strategy profit comparison"
+          summary="Grouped seasonal realized profits compare each strategy with an oracle that knows future demand."
+          option={buildStrategyBarsOption(report)}
+        />
+      </Card>
+      <Card appearance="section">
+        <h2 className="text-lg font-semibold tracking-tight">
           OptiVoyage minus newsvendor greedy
         </h2>
         <dl className="my-4 grid gap-4 sm:grid-cols-2">
@@ -214,8 +329,8 @@ export function ProofResults({ report }: { report: BacktestReport }) {
           </table>
         </div>
       </Card>
-      <Card className="min-w-0 p-5">
-        <h2 className="font-display text-xl font-bold">
+      <Card appearance="section">
+        <h2 className="text-lg font-semibold tracking-tight">
           The two sides of inventory risk
         </h2>
         <p className="mt-2 text-sm text-subtle">

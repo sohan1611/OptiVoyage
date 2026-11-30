@@ -9,10 +9,11 @@ import {
   tableFeatures,
   useTable,
   type ColumnDef,
+  type SortingState,
+  type OnChangeFn,
 } from '@tanstack/react-table';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import type { OpportunityPage } from '@/api/types';
-import { Badge } from '@/components/ui/badge';
 import { formatNumber, formatPct } from '@/lib/format';
 import { OpportunityDetails } from './details';
 
@@ -24,7 +25,6 @@ const features = tableFeatures({
 });
 function columnsFor(
   items: Opportunity[],
-  maxScore: number,
   offset: number,
 ): ColumnDef<typeof features, Opportunity>[] {
   const ranks = new Map(
@@ -76,28 +76,7 @@ function columnsFor(
     {
       accessorKey: 'score',
       header: 'Score',
-      cell: ({ row }) => (
-        <div className="w-24">
-          <span>{formatNumber(row.original.score, 2)}</span>
-          <div
-            className="mt-1 h-1.5 overflow-hidden rounded-full bg-secondary"
-            aria-hidden="true"
-          >
-            <div
-              className="h-full rounded-full bg-primary"
-              style={{
-                width:
-                  (maxScore > 0
-                    ? Math.min(
-                        100,
-                        Math.max(0, (row.original.score / maxScore) * 100),
-                      )
-                    : 0) + '%',
-              }}
-            />
-          </div>
-        </div>
-      ),
+      cell: ({ row }) => formatNumber(row.original.score, 2),
     },
     {
       accessorKey: 'demand_p50',
@@ -121,19 +100,7 @@ function columnsFor(
     {
       accessorKey: 'rate_discount',
       header: 'Discount (%)',
-      cell: ({ row }) => (
-        <Badge
-          variant={
-            row.original.rate_discount >= 0.2
-              ? 'success'
-              : row.original.rate_discount > 0
-                ? 'warning'
-                : 'destructive'
-          }
-        >
-          {formatPct(row.original.rate_discount)}
-        </Badge>
-      ),
+      cell: ({ row }) => formatPct(row.original.rate_discount),
     },
     {
       accessorKey: 'margin',
@@ -153,11 +120,11 @@ function columnsFor(
       accessorFn: (item) =>
         item.reasons.map((reason) => reason.label).join(', '),
       cell: ({ row }) => (
-        <div className="flex gap-1">
+        <div className="flex gap-2 text-xs text-subtle">
           {row.original.reasons.map((reason, index) => (
-            <Badge variant="info" key={reason.code + index} title={reason.code}>
+            <span key={reason.code + index} title={reason.code}>
               {reason.label}
-            </Badge>
+            </span>
           ))}
         </div>
       ),
@@ -166,14 +133,16 @@ function columnsFor(
 }
 export function OpportunitiesTable({
   items,
-  maxScore,
+  sorting,
+  onSortingChange,
   offset = 0,
   shortlist,
   onToggleOffer,
   asOf,
 }: {
   items: Opportunity[];
-  maxScore: number;
+  sorting: SortingState;
+  onSortingChange: OnChangeFn<SortingState>;
   offset?: number;
   shortlist: string[];
   onToggleOffer: (offerId: string) => void;
@@ -182,16 +151,14 @@ export function OpportunitiesTable({
   const [selected, setSelected] = useState<Opportunity | null>(null);
   const scroll = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement | null>(null);
-  const columns = useMemo(
-    () => columnsFor(items, maxScore, offset),
-    [items, maxScore, offset],
-  );
+  const columns = useMemo(() => columnsFor(items, offset), [items, offset]);
   const table = useTable({
     features,
     data: items,
     columns,
     getRowId: (item) => item.item_id,
-    initialState: { sorting: [{ id: 'score', desc: true }] },
+    state: { sorting },
+    onSortingChange,
     enableSortingRemoval: false,
   });
   const rows = table.getRowModel().rows;
@@ -223,15 +190,15 @@ export function OpportunitiesTable({
         role="region"
         aria-label="Opportunity rows"
         tabIndex={0}
-        className="max-h-[620px] w-full overflow-auto rounded-xl border bg-card"
+        className="max-h-[620px] w-full overflow-auto border-y"
         style={virtualized ? { height: 620 } : undefined}
       >
         <table
           aria-label="Opportunities"
           aria-rowcount={rows.length + 1}
-          className="w-full min-w-[1500px] border-collapse text-left text-sm tabular-nums"
+          className="w-full min-w-[1150px] border-collapse text-left text-sm tabular-nums"
         >
-          <thead className="sticky top-0 z-10 bg-secondary">
+          <thead className="sticky top-0 z-10 bg-linen">
             {table.getHeaderGroups().map((group) => (
               <tr key={group.id}>
                 <th scope="col" className="border-b px-4 font-medium">
@@ -241,7 +208,7 @@ export function OpportunitiesTable({
                   <th
                     key={header.id}
                     scope="col"
-                    className="h-12 border-b px-4 font-medium whitespace-nowrap"
+                    className="h-12 border-b px-2 font-medium whitespace-nowrap"
                     aria-sort={
                       header.column.getIsSorted() === 'desc'
                         ? 'descending'
@@ -303,7 +270,7 @@ export function OpportunitiesTable({
                   />
                 </td>
                 {row.getAllCells().map((cell) => (
-                  <td key={cell.id} className="h-[72px] px-4 whitespace-nowrap">
+                  <td key={cell.id} className="h-[72px] px-2 whitespace-nowrap">
                     <table.FlexRender cell={cell} />
                   </td>
                 ))}

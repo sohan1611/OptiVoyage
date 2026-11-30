@@ -81,7 +81,7 @@ export default function Compare() {
           )
         }
       />
-      <Card className="grid gap-4 p-5 sm:grid-cols-2">
+      <Card appearance="section" className="grid gap-4 sm:grid-cols-2">
         {selections.map(({ key, label, id, query }) => (
           <div className="min-w-0 space-y-2" key={key}>
             <label className="grid min-w-0 gap-2 text-sm font-medium">

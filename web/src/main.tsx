@@ -3,9 +3,9 @@ import ReactDOM from 'react-dom/client';
 import { RouterProvider } from '@tanstack/react-router';
 import { Providers } from '@/app/providers';
 import { router } from '@/app/router';
-import '@fontsource-variable/manrope';
-import '@fontsource-variable/inter';
-import '@fontsource-variable/jetbrains-mono';
+import '@fontsource-variable/geist';
+import '@fontsource/instrument-serif/400.css';
+import '@fontsource/instrument-serif/400-italic.css';
 import '@/styles/globals.css';
 async function start() {
   if (import.meta.env.DEV && import.meta.env.VITE_API_MOCKS !== 'false') {

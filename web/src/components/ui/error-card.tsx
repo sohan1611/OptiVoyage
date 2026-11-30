@@ -14,8 +14,11 @@ export function ErrorCard({
   retryLabel?: string;
 }) {
   return (
-    <Card role="alert" className="min-w-0 border-destructive/40 p-5">
-      <h2 className="font-semibold">
+    <Card
+      role="alert"
+      className="min-w-0 rounded-md border-l-2 border-destructive/40 bg-rose-tint px-4 py-4 shadow-none"
+    >
+      <h2 className="font-semibold text-destructive">
         {error instanceof ApiError ? error.title : title}
       </h2>
       <p className="mt-2 text-sm break-words text-subtle">

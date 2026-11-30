@@ -8,7 +8,9 @@ export function Toaster(props: ToasterProps) {
       className="toaster"
       toastOptions={{
         classNames: {
-          toast: '!border-border !bg-card !text-card-foreground !shadow-float',
+          toast:
+            '!rounded-md !border-line-2 !bg-card !font-sans !text-card-foreground !shadow-soft',
+          title: '!font-semibold',
           description: '!text-subtle',
           actionButton: '!bg-primary !text-primary-foreground',
           cancelButton: '!bg-secondary !text-secondary-foreground',

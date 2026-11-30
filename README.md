@@ -19,13 +19,15 @@ The full dataset covers 36 destinations, 540 products and 3.13 million bookings.
 
 | Strategy | Realized profit, 6 seasons | Share of perfect-foresight profit |
 | --- | --- | --- |
-| OptiVoyage | ₹6.32 Cr | 66.9% |
-| Newsvendor benchmark | ₹6.39 Cr | 67.6% |
-| Buy last year's volume | ₹1.78 Cr | 18.8% |
-| Proportional split | ₹0.82 Cr | 8.7% |
-| Perfect foresight (upper bound) | ₹9.46 Cr | 100% |
+| OptiVoyage | ₹5.72 Cr | 67.1% |
+| Newsvendor benchmark | ₹5.67 Cr | 66.4% |
+| Buy last year's volume | ₹2.47 Cr | 29.0% |
+| Proportional split | ₹2.47 Cr | 28.9% |
+| Perfect foresight (upper bound) | ₹8.53 Cr | 100% |
 
-The demand forecaster's error (WAPE) is 10.5%, against 38.7% for a seasonal-naive baseline, and 78.5% of actual demand falls inside its 80% interval. OptiVoyage earns about 3.6× the last-year rule and beats both history-based rules in every season. Both model-based strategies plan with a sale price learned from past seasons. OptiVoyage earns 1.1% less than newsvendor overall and leads it in two of six seasons. Across 10,000 simulated demand scenarios per season, OptiVoyage's average profit in the worst 5% is ₹0.11–2.65 lakh higher than the benchmark's in all six seasons. It also adds purchase timing, pricing and live re-planning. Details are in section 13 of the [architecture document](docs/OptiVoyage_Architecture.pdf).
+The demand forecaster's error (WAPE) is 10.5%, against 38.7% for a seasonal-naive baseline, and 78.5% of actual demand falls inside its 80% interval. OptiVoyage earns about 2.3× the last-year rule and beats both history-based rules in every season. Both model-based strategies plan with a sale price learned from past seasons. OptiVoyage earns 1.0% more than newsvendor overall and leads it in three of six seasons. Across 10,000 simulated demand scenarios per season, OptiVoyage's average profit in the worst 5% is ₹1.58–2.60 lakh higher than the benchmark's in all six seasons. It also adds purchase timing, pricing and live re-planning. Details are in section 13 of the [architecture document](docs/OptiVoyage_Architecture.pdf).
+
+Methodology note (30 November 2026): every strategy may buy only supplier offers that are still open at the decision week; an offer expires seven days after it is quoted. Results published before 30 November 2026 also counted offers whose buying deadline had already passed, which inflated every strategy's profit.
 
 ## Repository structure
 

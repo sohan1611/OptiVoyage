@@ -149,13 +149,13 @@ Expect 30 strategy/season rows for Diwali 2024, Christmas 2024, summer 2025, Diw
 
 | Strategy ID | Published total | Share of oracle |
 | --- | ---: | ---: |
-| `optivoyage` | ₹6.32 Cr | 66.9% |
-| `newsvendor_greedy` | ₹6.39 Cr | 67.6% |
-| `naive_last_year` | ₹1.78 Cr | 18.8% |
-| `proportional` | ₹0.82 Cr | 8.7% |
-| `oracle` | ₹9.46 Cr | 100% |
+| `optivoyage` | ₹5.72 Cr | 67.1% |
+| `newsvendor_greedy` | ₹5.67 Cr | 66.4% |
+| `naive_last_year` | ₹2.47 Cr | 29.0% |
+| `proportional` | ₹2.47 Cr | 28.9% |
+| `oracle` | ₹8.53 Cr | 100% |
 
-OptiVoyage earns about 3.6× the last-year rule and beats both history-based strategies in every season. Negate `cvar_95` to express the average profit in the worst 5% of modeled outcomes. With 10,000 scenario draws per season, OptiVoyage's advantage over newsvendor on this measure is ₹0.11–2.65 lakh across the six seasons.
+OptiVoyage earns about 2.3× the last-year rule, 1.0% more than newsvendor overall (leading it in three of six seasons), and beats both history-based strategies in every season. Negate `cvar_95` to express the average profit in the worst 5% of modeled outcomes. With 10,000 scenario draws per season, OptiVoyage's advantage over newsvendor on this measure is ₹1.58–2.60 lakh across the six seasons. Since 30 November 2026 strategies buy only offers still open at the decision week; the archived pre-change report is `artifacts/reports/backtest-full-pre-expiry-2026-11-30.json`.
 
 The full preset has 36 destinations, 540 products and 3.13 million observed booking rows. The README's separate forecast figures are 10.5% WAPE versus 38.7% seasonal-naive WAPE and 78.5% empirical P10–P90 coverage. Use the manifest for dataset counts and the registered forecast evaluation for forecast metrics.
 
@@ -176,7 +176,7 @@ The full preset has 36 destinations, 540 products and 3.13 million observed book
 
 | Item | Status |
 | --- | --- |
-| Benchmark and external validity | Results are simulated. OptiVoyage earns 1.1% less than newsvendor in total and leads in two of six seasons. Its average profit in the worst 5% of modeled outcomes is better in all six. The strategy backtest does not isolate gains from recommended-price curves, timing or operational actions. |
+| Benchmark and external validity | Results are simulated. OptiVoyage earns 1.0% more than newsvendor in total and leads in three of six seasons. Its average profit in the worst 5% of modeled outcomes is better in all six. The strategy backtest does not isolate gains from recommended-price curves, timing or operational actions. |
 | Forecast calibration | The full figures are pooled total-demand metrics. Tiny's exact 12-week total-demand WAPE is 17.39% in the Fourier replay recorded in `artifacts/reports/flight-fare-realism.json`, above 15%. Coverage is empirical. Remaining-demand pickup has separate diagnostics. [Public evaluation notes](data/public-datasets.md#flight-fare-realism) |
 | Opt-in settings | Empirical hotel pace (`dynamics.hotel_lead_profile: empirical`) is off; presets use gamma timing. Long-lead pickup blend (`--long-lead-pickup` on the strategy CLI) is off and is gated to 12–15 weeks for both decision and stay lead. The earlier price extrapolation (`OPTIVOYAGE_PRICE_EXTRAPOLATION=baseline`) is off; the conservative tail is the API default. Point-in-time sale-price calibration is on. [Calibration experiments](data/public-datasets.md) · [Pricing assumptions](data/dataset-schema.md#pricing-beyond-observed-markups) |
 | Public-data realism | Comparable Indian data for flight-quote dispersion, distance slope and seasonality was unavailable. DGCA supplies traffic and aggregate utilization evidence; US DB1B mixes paid fares and lacks aligned fare classes and booking leads. Portuguese hotel supply, terms and capacity are proxies, with a fixed EUR-to-INR conversion. Inside Airbnb calendar unavailability may include blocked dates. These experiments do not validate real procurement profit. [Public datasets](data/public-datasets.md) · [DGCA source limits](data/mappings/dgca-availability.md) |

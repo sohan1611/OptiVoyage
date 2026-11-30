@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from optivoyage_api.db.models import AuditLog, Plan, PlanLine
 from optivoyage_api.db.session import open_database, upgrade_database
 from optivoyage_api.main import create_app
+from optivoyage_api.schemas.models import PlanResponse
 from optivoyage_api.settings import Settings
 
 
@@ -59,6 +60,11 @@ def test_legacy_plan_without_solver_diagnostics(api_settings: Settings, tmp_path
     application = create_app(settings)
     with TestClient(application) as client:
         created = client.post("/api/v1/plans", json={"budget": 1}).json()
+        without_explanations = PlanResponse.model_validate(
+            {key: value for key, value in created.items() if key not in {"constraints", "excluded"}}
+        )
+        assert without_explanations.constraints == without_explanations.excluded == []
+        assert without_explanations.solver.model_dump(mode="json") == created["solver"]
         with Session(application.state.database) as session, session.begin():
             plan = session.get(Plan, created["plan_id"])
             assert plan is not None
@@ -66,8 +72,10 @@ def test_legacy_plan_without_solver_diagnostics(api_settings: Settings, tmp_path
             plan.metrics = {
                 key: value
                 for key, value in plan.metrics.items()
-                if key not in {"solver", "empty_reason"}
+                if key not in {"solver", "empty_reason", "constraints", "excluded"}
             }
+            for key in ("include_offer_ids", "exclude_offer_ids", "locked_quantities"):
+                plan.request = {name: value for name, value in plan.request.items() if name != key}
             plan.metrics.update(method="milp_cvar", expected_roi=0)
 
     with TestClient(create_app(settings)) as client:
@@ -79,6 +87,8 @@ def test_legacy_plan_without_solver_diagnostics(api_settings: Settings, tmp_path
         assert plan["metrics"]["expected_roi"] is None
         assert plan["request"]["horizon_start"] == "2026-12-08"
         assert plan["empty_reason"] == "legacy_empty_plan"
+        assert plan["constraints"] == plan["excluded"] == []
+        assert plan["request"]["locked_quantities"] is None
 
 
 def test_sqlite_migrations_are_repeatable(tmp_path: Path) -> None:

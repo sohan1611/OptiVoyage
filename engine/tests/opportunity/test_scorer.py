@@ -57,6 +57,20 @@ def test_margin_and_score_formula(items: pd.DataFrame) -> None:
         assert item.score == pytest.approx(
             item.demand_gap * item.margin * item.sell_through_probability
         )
+        factors = item.score_components
+        assert (
+            item.score
+            == factors.demand_gap * factors.unit_margin * factors.sell_through_probability
+        )
+        assert (item.demand_p10, item.demand_p90, item.available_units) == (20, 60, 100)
+        assert (
+            item.supplier_id
+            is item.supplier_name
+            is item.offer_id
+            is item.buy_by
+            is item.lead_weeks
+            is None
+        )
 
 
 def test_sellthrough_and_zero_gap(items: pd.DataFrame) -> None:
@@ -188,6 +202,12 @@ def test_real_candidates_and_reasons(context: PlanningContext) -> None:
         assert offer["product_id"] == item.product_id
         assert offer["offer_week"] <= as_of < offer["travel_week"]
         assert offer["travel_week"].date() == item.travel_week
+        assert item.offer_id == offer.name
+        assert item.supplier_id == candidate["supplier_id"]
+        assert item.supplier_name == candidate["supplier_name"]
+        assert item.available_units == offer["available_units"]
+        assert item.buy_by == candidate["buy_by"].date()
+        assert item.lead_weeks == (offer["travel_week"] - offer["offer_week"]).days // 7
         assert 0 <= item.sell_through_probability <= 1
         assert all(reason.code in valid for reason in item.reasons)
     assert tuple(item.reasons for item in score_items(context.items)) == context.reasons

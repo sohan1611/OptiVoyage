@@ -58,6 +58,13 @@ def test_accounting_histogram_and_all_contributions(risk_case: tuple) -> None:
     assert sum(row.spend for row in report.by_destination) == pytest.approx(
         (items["unit_cost"] * quantities).sum()
     )
+    spend = items["unit_cost"] * quantities
+    assert report.largest_destination_spend_share == pytest.approx(
+        spend.groupby(items["destination_id"]).sum().max() / spend.sum()
+    )
+    assert report.largest_supplier_spend_share == pytest.approx(
+        spend.groupby(items["supplier_id"]).sum().max() / spend.sum()
+    )
     for destination in report.by_destination:
         lines = [
             line
@@ -103,6 +110,7 @@ def test_subset_reordering_zero_and_empty(risk_case: tuple) -> None:
         assert report.expected_profit == report.std == report.var_95 == report.cvar_95 == 0
         assert sum(bin_.count for bin_ in report.histogram) == 83
         assert report.expected_sell_through == report.expected_unsold_cost == 0
+        assert report.largest_destination_spend_share == report.largest_supplier_spend_share == 0
 
 
 def test_tail_absorption_and_point_mass() -> None:

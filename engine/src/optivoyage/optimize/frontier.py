@@ -6,6 +6,7 @@ from dataclasses import dataclass
 import numpy as np
 import pandas as pd
 
+from optivoyage.optimize._portfolio import IntArray
 from optivoyage.optimize.evaluation import evaluate_portfolio
 from optivoyage.optimize.milp import PortfolioSolution, solve_portfolio
 from optivoyage.scenarios import ScenarioSet
@@ -45,6 +46,7 @@ class _Task:
     min_items: int | None
     time_limit: float
     gap: float
+    minimum_quantities: IntArray | None
 
 
 def _solve_point(task: _Task) -> FrontierPoint:
@@ -59,6 +61,7 @@ def _solve_point(task: _Task) -> FrontierPoint:
         task.min_items,
         task.time_limit,
         task.gap,
+        minimum_quantities=task.minimum_quantities,
     )
     if not solution.feasible:
         raise ValueError(f"No feasible frontier portfolio: {solution.message}")
@@ -105,6 +108,7 @@ def efficient_frontier(
     *,
     parallel: bool = False,
     max_workers: int | None = None,
+    minimum_quantities: IntArray | None = None,
 ) -> EfficientFrontier:
     """Solve risk weights in order and evaluate each on independent reporting draws.
 
@@ -113,6 +117,7 @@ def efficient_frontier(
     demand arrays prevent accidental sample reuse. VaR/CVaR are 95% losses even
     if optimization alpha differs. Optional processes parallelize entire solves;
     callers using processes on Windows must protect their main entry point.
+    Optional item-ordered unit floors apply at every risk weight.
     """
     if not risk_aversions or any(not np.isfinite(x) or x < 0 for x in risk_aversions):
         raise ValueError("risk_aversions must be a nonempty sequence of finite nonnegative weights")
@@ -139,6 +144,7 @@ def efficient_frontier(
             min_items,
             time_limit,
             gap,
+            minimum_quantities,
         )
         for weight in risk_aversions
     ]

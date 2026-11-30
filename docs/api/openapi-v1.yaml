@@ -169,6 +169,8 @@ paths:
         - { name: kind, in: query, required: false, schema: { $ref: "#/components/schemas/ProductKind" } }
         - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 500, default: 100 } }
         - { name: offset, in: query, required: false, schema: { type: integer, minimum: 0, default: 0 } }
+        - { name: item_ids, in: query, schema: { type: array, items: { type: string } }, description: Repeat to filter by item IDs. }
+        - { name: offer_ids, in: query, schema: { type: array, items: { type: string } }, description: Repeat to filter by offer IDs. }
       responses:
         "200":
           description: Ranked candidate items
@@ -618,7 +620,7 @@ paths:
         - { name: session_id, in: path, required: true, schema: { type: string } }
       responses:
         "200":
-          description: Simulation alerts and recommended actions
+          description: Open alerts by descending priority followed by closed alerts. A repeated open signal retains its newest occurrence and counts the earlier occurrences in repeats.
           content:
             application/json:
               schema: { type: array, items: { $ref: "#/components/schemas/SimAlert" } }
@@ -836,6 +838,9 @@ components:
         kinds: { type: [array, "null"], items: { $ref: "#/components/schemas/ProductKind" }, default: null }
         horizon_start: { type: [string, "null"], format: date, default: null, description: ISO Monday }
         horizon_end: { type: [string, "null"], format: date, default: null, description: ISO Monday }
+        include_offer_ids: { type: [array, "null"], items: { type: string }, default: null, description: Shortlist of current offer IDs. Null allows all candidates and an empty list allows none. }
+        exclude_offer_ids: { type: [array, "null"], items: { type: string }, default: null, description: Current offer IDs to exclude from the candidate list. }
+        locked_quantities: { type: [object, "null"], additionalProperties: { type: integer, minimum: 0 }, default: null, description: Minimum purchased units by current offer ID. Units must be in whole lots and purchases must also meet the offer's activation minimum. }
     ReasonCode:
       type: object
       required: [code, label]
@@ -923,9 +928,37 @@ components:
     EmptyReason:
       type: string
       enum: [budget_below_cheapest_lot, no_open_offers, caps_exclude_everything, no_allocation_selected, legacy_empty_plan]
+    ConstraintDiagnostic:
+      type: object
+      required: [name, limit, used, slack, binding, detail]
+      properties:
+        name: { type: string, enum: [budget, destination_share, supplier_share, offer_availability, lot_rounding] }
+        limit: { type: number, description: Limit in INR or budget fraction or number of purchased lines. }
+        used: { type: number, description: Final use in the same units as the limit. }
+        slack: { type: number, description: Limit minus use in the same units. }
+        binding: { type: boolean, description: Money and group caps bind within INR 1e-7. Availability checks the exact purchased line count. Lot rounding binds when positive INR could be used by relaxing lot sizes. }
+        detail: { type: string }
+    ExclusionReason:
+      type: string
+      enum: [negative_margin, risk_penalty, budget_exhausted, destination_cap, supplier_cap, no_availability, excluded_by_request, other]
+    ExcludedOffer:
+      type: object
+      required: [offer_id, product_id, product_name, destination_name, supplier_name, kind, travel_week, unit_cost, expected_unit_margin, reason, detail]
+      properties:
+        offer_id: { type: string }
+        product_id: { type: string }
+        product_name: { type: string }
+        destination_name: { type: string }
+        supplier_name: { type: string }
+        kind: { $ref: "#/components/schemas/ProductKind" }
+        travel_week: { type: string, format: date }
+        unit_cost: { type: number, description: Acquisition cost in INR per unit. }
+        expected_unit_margin: { type: number, description: Expected INR profit per ordered unit for the smallest allowed order. }
+        reason: { $ref: "#/components/schemas/ExclusionReason" }
+        detail: { type: string }
     PlanResponse:
       type: object
-      required: [plan_id, created_at, request, metrics, allocation, lines, solver, empty_reason]
+      required: [plan_id, created_at, request, metrics, allocation, lines, solver, empty_reason, constraints, excluded]
       properties:
         plan_id: { type: string }
         created_at: { type: string, format: date-time }
@@ -940,6 +973,8 @@ components:
             - { $ref: '#/components/schemas/EmptyReason' }
             - { type: 'null' }
           description: Reason code when the plan bought no inventory
+        constraints: { type: array, items: { $ref: "#/components/schemas/ConstraintDiagnostic" }, description: Final allocation diagnostics. Older saved plans may have an empty list. }
+        excluded: { type: array, maxItems: 50, items: { $ref: "#/components/schemas/ExcludedOffer" }, description: Highest-scoring unpurchased candidates with first-order explanations. Older saved plans may have an empty list. }
     HeatmapCell:
       x-milestone: M2
       type: object
@@ -1020,10 +1055,19 @@ components:
         driver_week: { type: string, format: date }
         drivers: { type: array, items: { $ref: "#/components/schemas/Driver" } }
         model: { $ref: "#/components/schemas/ModelInfo" }
+    ScoreComponents:
+      x-milestone: M2
+      type: object
+      description: Multiply demand_gap by unit_margin and then by sell_through_probability to recover the score.
+      required: [demand_gap, unit_margin, sell_through_probability]
+      properties:
+        demand_gap: { type: number }
+        unit_margin: { type: number }
+        sell_through_probability: { type: number }
     Opportunity:
       x-milestone: M2
       type: object
-      required: [item_id, product_id, product_name, kind, destination_id, destination_name, travel_week, score, demand_p50, demand_gap, unit_cost, market_rate, rate_discount, margin, sell_through_probability, reasons]
+      required: [item_id, product_id, product_name, kind, destination_id, destination_name, travel_week, score, demand_p50, demand_gap, unit_cost, market_rate, rate_discount, margin, sell_through_probability, reasons, score_components, demand_p10, demand_p90, supplier_id, supplier_name, offer_id, available_units, buy_by, lead_weeks]
       properties:
         item_id: { type: string, description: "product_id + travel week" }
         product_id: { type: string }
@@ -1041,6 +1085,15 @@ components:
         margin: { type: number, description: Expected selling price − unit cost }
         sell_through_probability: { type: number, minimum: 0, maximum: 1 }
         reasons: { type: array, items: { $ref: "#/components/schemas/ReasonCode" } }
+        score_components: { $ref: "#/components/schemas/ScoreComponents" }
+        demand_p10: { type: number }
+        demand_p90: { type: number }
+        supplier_id: { type: [string, "null"] }
+        supplier_name: { type: [string, "null"] }
+        offer_id: { type: [string, "null"] }
+        available_units: { type: integer }
+        buy_by: { type: [string, "null"], format: date }
+        lead_weeks: { type: [integer, "null"], description: Whole weeks from the offer week to travel. }
     OpportunityPage:
       x-milestone: M2
       type: object
@@ -1147,6 +1200,9 @@ components:
         kinds: { type: [array, "null"], items: { $ref: "#/components/schemas/ProductKind" }, default: null }
         horizon_start: { type: [string, "null"], format: date, default: null, description: First travel week identified by its Monday date }
         horizon_end: { type: [string, "null"], format: date, default: null, description: Last travel week identified by its Monday date }
+        include_offer_ids: { type: [array, "null"], items: { type: string }, default: null, description: Shortlist of current offer IDs. Null allows all candidates and an empty list allows none. }
+        exclude_offer_ids: { type: [array, "null"], items: { type: string }, default: null, description: Current offer IDs to exclude from the candidate list. }
+        locked_quantities: { type: [object, "null"], additionalProperties: { type: integer, minimum: 0 }, default: null, description: Whole-lot minimum purchases by current offer ID. Locks must fit every requested frontier budget and cap. }
     FrontierPoint:
       x-milestone: M3
       type: object
@@ -1198,7 +1254,7 @@ components:
       properties:
         line_id: { type: string }
         destination_id: { type: string }
-        cvar_contribution: { type: number, description: Contribution to portfolio CVaR in INR }
+        cvar_contribution: { type: number, description: Signed contribution to portfolio tail loss in INR. Positive adds loss and negative offsets it. }
         expected_profit: { type: number, description: Expected net sales proceeds plus recovery on unsold units minus acquisition spend in INR }
     DestinationRisk:
       x-milestone: M3
@@ -1208,7 +1264,7 @@ components:
         destination_id: { type: string }
         spend: { type: number, minimum: 0 }
         expected_profit: { type: number, description: Expected net sales proceeds plus recovery on unsold units minus acquisition spend in INR }
-        cvar_contribution: { type: number, description: Contribution to portfolio CVaR in INR }
+        cvar_contribution: { type: number, description: Signed contribution to portfolio tail loss in INR. Positive adds loss and negative offsets it. }
     StressResult:
       x-milestone: M3
       type: object
@@ -1223,7 +1279,7 @@ components:
     RiskReport:
       x-milestone: M3
       type: object
-      required: [plan_id, n_scenarios, expected_profit, std, var_95, cvar_95, prob_loss, expected_sell_through, expected_unsold_units, expected_unsold_cost, expected_lost_sales_units, histogram, contributions, by_destination, stress_results]
+      required: [plan_id, n_scenarios, expected_profit, std, var_95, cvar_95, prob_loss, expected_sell_through, expected_unsold_units, expected_unsold_cost, expected_lost_sales_units, histogram, contributions, by_destination, stress_results, largest_destination_spend_share, largest_supplier_spend_share]
       properties:
         plan_id: { type: string }
         n_scenarios: { type: integer, minimum: 1, maximum: 50000 }
@@ -1240,6 +1296,8 @@ components:
         contributions: { type: array, items: { $ref: "#/components/schemas/RiskContribution" } }
         by_destination: { type: array, items: { $ref: "#/components/schemas/DestinationRisk" } }
         stress_results: { type: array, items: { $ref: "#/components/schemas/StressResult" } }
+        largest_destination_spend_share: { type: number, minimum: 0, maximum: 1, description: Largest destination's fraction of total spend. Zero for no spend. }
+        largest_supplier_spend_share: { type: number, minimum: 0, maximum: 1, description: Largest supplier's fraction of total spend. Zero for no spend. }
     StressTest:
       x-milestone: M3
       type: object
@@ -1427,7 +1485,7 @@ components:
     SimAlert:
       x-milestone: M4
       type: object
-      required: [alert_id, week, kind, product_id, product_name, travel_week, severity, message, recommended_action, expected_impact, status]
+      required: [alert_id, week, kind, product_id, product_name, travel_week, severity, message, recommended_action, expected_impact, status, exposure, weeks_to_travel, priority, repeats]
       properties:
         alert_id: { type: string }
         week: { type: string, format: date, description: ISO simulation week identified by its Monday date }
@@ -1440,6 +1498,10 @@ components:
         recommended_action: { $ref: "#/components/schemas/SimActionKind" }
         expected_impact: { type: number, description: Expected change in profit from the recommended action in INR }
         status: { type: string, enum: [open, accepted, dismissed] }
+        exposure: { type: [number, "null"], description: Acquisition cost of unsold inventory in INR at the alert week. }
+        weeks_to_travel: { type: [integer, "null"], description: Whole weeks until travel at the alert week. }
+        priority: { type: [number, "null"], description: Exposure divided by (1 + weeks_to_travel). }
+        repeats: { type: integer, minimum: 0, description: Number of earlier open occurrences merged into this alert. }
     SimActionRequest:
       x-milestone: M4
       type: object

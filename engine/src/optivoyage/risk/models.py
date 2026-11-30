@@ -23,7 +23,7 @@ class HistogramBin:
 
 @dataclass(frozen=True, slots=True)
 class RiskContribution:
-    """A line's expected INR profit and Euler contribution to portfolio loss CVaR."""
+    """Signed INR tail loss by line. Positive adds loss and negative offsets it."""
 
     line_id: str
     destination_id: str
@@ -37,7 +37,7 @@ class RiskContribution:
 
 @dataclass(frozen=True, slots=True)
 class DestinationRisk:
-    """Destination totals in INR; CVaR is an allocation of the portfolio tail."""
+    """Destination totals in INR. Positive tail contributions increase portfolio loss."""
 
     destination_id: str
     spend: float
@@ -99,6 +99,8 @@ class RiskReport:
     contributions: tuple[RiskContribution, ...]
     by_destination: tuple[DestinationRisk, ...]
     stress_results: tuple[StressResult, ...]
+    largest_destination_spend_share: float
+    largest_supplier_spend_share: float
 
     def to_dict(self) -> dict[str, object]:
         """Return the report with nested JSON arrays, native numeric types and INR money."""

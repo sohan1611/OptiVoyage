@@ -87,6 +87,16 @@ class ItemForecast(BaseModel):
     model: ModelInfo
 
 
+class ScoreComponents(BaseModel):
+    """Score equals demand_gap times unit_margin times sell_through_probability in that order."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    demand_gap: float
+    unit_margin: float
+    sell_through_probability: float
+
+
 class Opportunity(BaseModel):
     """Ranked open offer with INR economics, demand gap and deterministic reasons."""
 
@@ -108,6 +118,15 @@ class Opportunity(BaseModel):
     margin: float
     sell_through_probability: float = Field(ge=0, le=1)
     reasons: list[ReasonCode]
+    score_components: ScoreComponents
+    demand_p10: float
+    demand_p90: float
+    supplier_id: str | None
+    supplier_name: str | None
+    offer_id: str | None
+    available_units: int
+    buy_by: date | None
+    lead_weeks: int | None = Field(description="Whole weeks from the offer week to travel.")
 
 
 class OpportunityPage(BaseModel):

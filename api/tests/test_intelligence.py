@@ -112,6 +112,17 @@ def test_opportunities_match_engine(client: TestClient) -> None:
     assert actual == OpportunityPage.model_validate(expected)
     assert len(actual.items) == 2
     assert actual.total > 2
+    selected = client.get(
+        "/api/v1/opportunities",
+        params={
+            "item_ids": [item.item_id for item in actual.items],
+            "offer_ids": [actual.items[1].offer_id],
+        },
+    )
+    assert selected.status_code == 200
+    page = OpportunityPage.model_validate(selected.json())
+    assert page.total == 1
+    assert page.items == actual.items[1:]
 
 
 @pytest.mark.parametrize(

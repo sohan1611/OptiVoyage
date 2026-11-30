@@ -35,6 +35,7 @@ from optivoyage_api.services.analytics import (
     parameters,
     plan_response,
     validate_destination_ids,
+    validate_offer_controls,
 )
 from optivoyage_api.services.free_profile import capabilities, compute, planning_progress
 from optivoyage_api.services.jobs import Commit, JobManager, Progress
@@ -169,13 +170,15 @@ def create_plan(
 ) -> PlanResponse | JSONResponse:
     """Persist a fast plan synchronously or queue exact risk-aware computation."""
     validate_destination_ids(context, body.destination_ids, "destination_ids")
+    params = parameters(body)
+    validate_offer_controls(context, params)
     if body.mode == "exact":
         seed = request.app.state.settings.seed
 
         def work(progress: Progress) -> Commit:
             with compute(request):
                 result = context.make_exact_plan(
-                    parameters(body), seed=seed, progress=planning_progress(request, progress)
+                    params, seed=seed, progress=planning_progress(request, progress)
                 )
             response = plan_response(body, result)
             progress(0.95, "Persisting")
@@ -196,7 +199,7 @@ def create_plan(
             status_code=200 if reused else 202, content=accepted.model_dump(mode="json")
         )
     with compute(request):
-        response = plan_response(body, context.make_plan(parameters(body)))
+        response = plan_response(body, context.make_plan(params))
     cache.put(response)
     return response
 

@@ -24,10 +24,14 @@ from optivoyage_api.schemas.analytics import (
     TimingAnalysis,
 )
 from optivoyage_api.schemas.models import IdempotencyKey, JobAccepted, Monday
-from optivoyage_api.services.analytics import ReadCache, validate_destination_ids
+from optivoyage_api.services.analytics import (
+    ReadCache,
+    validate_destination_ids,
+    validate_offer_controls,
+)
 from optivoyage_api.services.baked import BakedStore, frontier_key
 from optivoyage_api.services.free_profile import compute, restriction_detail
-from optivoyage_api.services.frontiers import compute_frontier
+from optivoyage_api.services.frontiers import compute_frontier, frontier_parameters
 from optivoyage_api.services.jobs import Commit, JobManager, Progress
 from optivoyage_api.services.plans import PlanCache
 
@@ -111,6 +115,7 @@ def create_frontier(
 ) -> JobAccepted:
     """Queue risk/budget points after validating destination filters against the catalog."""
     validate_destination_ids(context, body.destination_ids, "destination_ids")
+    validate_offer_controls(context, frontier_parameters(body), body.budget_multipliers or (1,))
     baked = (
         cast(BakedStore, request.app.state.baked_store)
         if request.app.state.settings.profile == "free"

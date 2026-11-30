@@ -162,7 +162,11 @@ class PickupSeries(Record):
 
 @dataclass(frozen=True, slots=True)
 class SimAlert(Record):
-    """One line/week operational signal and its projected INR profit impact."""
+    """A line/week signal with unsold acquisition cost in INR.
+
+    Priority is exposure divided by (1 + weeks to travel). Repeats counts the
+    earlier open occurrences merged into this alert.
+    """
 
     alert_id: str
     week: date
@@ -175,6 +179,10 @@ class SimAlert(Record):
     recommended_action: SimActionKind
     expected_impact: float
     status: Literal["open", "accepted", "dismissed"] = "open"
+    exposure: float | None = None
+    weeks_to_travel: int | None = None
+    priority: float | None = None
+    repeats: int = 0
 
 
 @dataclass(frozen=True, slots=True)

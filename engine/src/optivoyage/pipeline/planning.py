@@ -27,11 +27,17 @@ from optivoyage.demand.scenarios import RemainingScenarioInputs
 from optivoyage.domain.time import week_start, weeks_between
 from optivoyage.features.modeling import FeatureTable, build_modeling_table
 from optivoyage.opportunity.scorer import OpportunityPage, score_items, screen
+from optivoyage.optimize.diagnostics import (
+    ConstraintDiagnostic,
+    ExcludedOffer,
+    allocation_diagnostics,
+)
 from optivoyage.optimize.distributions import QuantileDistributions
 from optivoyage.optimize.economics import build_economics
 from optivoyage.optimize.evaluation import PortfolioEvaluation, evaluate_portfolio
 from optivoyage.optimize.frontier import efficient_frontier
 from optivoyage.optimize.greedy import allocate_greedy
+from optivoyage.optimize.locks import locked_minimums, validate_locked_spend
 from optivoyage.optimize.milp import SolverInfo, solve_portfolio
 from optivoyage.optimize.newsvendor import critical_ratio, expected_profit
 from optivoyage.optimize.purchase import purchase_distributions
@@ -52,6 +58,7 @@ from optivoyage.scenarios import (
     CancellationRates,
     FactorLoadings,
     QuantileMarginals,
+    ScenarioSet,
     estimate_cancellation_rates,
 )
 
@@ -95,6 +102,9 @@ class PlanParameters:
     kinds: tuple[str, ...] | None = None
     horizon_start: date | None = None
     horizon_end: date | None = None
+    include_offer_ids: tuple[str, ...] | None = None
+    exclude_offer_ids: tuple[str, ...] | None = None
+    locked_quantities: dict[str, int] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -192,6 +202,8 @@ class PlanResult:
     lines: tuple[PlanLine, ...]
     solver: SolverInfo
     empty_reason: EmptyReason | None
+    constraints: tuple[ConstraintDiagnostic, ...]
+    excluded: tuple[ExcludedOffer, ...]
 
 
 def _slices(lines: tuple[PlanLine, ...], dimension: str) -> tuple[AllocationSlice, ...]:
@@ -639,17 +651,24 @@ class PlanningContext:
         kind: str | None = None,
         limit: int = 100,
         offset: int = 0,
+        *,
+        item_ids: Sequence[str] | None = None,
+        offer_ids: Sequence[str] | None = None,
     ) -> OpportunityPage:
         """Rank cached planner candidates by score; filter before counting and pagination."""
         if limit < 0 or offset < 0:
             raise ValueError("limit and offset must be nonnegative")
         records = score_items(self.items, distributions=self.distributions, reasons=self.reasons)
+        selected_items = set(item_ids) if item_ids is not None else None
+        selected_offers = set(offer_ids) if offer_ids is not None else None
         filtered = sorted(
             (
                 item
                 for item in records
                 if (destination_id is None or item.destination_id == destination_id)
                 and (kind is None or item.kind == kind)
+                and (selected_items is None or item.item_id in selected_items)
+                and (selected_offers is None or item.offer_id in selected_offers)
             ),
             key=lambda item: (-item.score, item.item_id),
         )
@@ -668,6 +687,7 @@ class PlanningContext:
             and request.horizon_start > request.horizon_end
         ):
             raise ValueError("horizon_start must be on or before horizon_end")
+        self.validate_offer_controls(request)
         items = self._filtered_items(request)
         dist = purchase_distributions(items)
         allocation = allocate_greedy(
@@ -676,10 +696,11 @@ class PlanningContext:
             request.max_destination_share,
             request.max_supplier_share,
             distributions=dist,
+            minimum_quantities=locked_minimums(items, request.locked_quantities),
         )
         return self._plan_result(request, items, allocation.quantities, started)
 
-    def _filtered_items(self, request: PlanParameters) -> pd.DataFrame:
+    def _candidate_items(self, request: PlanParameters) -> pd.DataFrame:
         mask = pd.Series(True, index=self.items.index)
         if request.destination_ids is not None:
             mask &= self.items["destination_id"].isin(request.destination_ids)
@@ -689,8 +710,45 @@ class PlanningContext:
             mask &= self.items["travel_week"] >= pd.Timestamp(request.horizon_start)
         if request.horizon_end is not None:
             mask &= self.items["travel_week"] <= pd.Timestamp(request.horizon_end)
-        items = self.items.loc[mask]
+        return self.items.loc[mask]
+
+    def _filtered_items(self, request: PlanParameters) -> pd.DataFrame:
+        items = self._candidate_items(request)
+        if request.include_offer_ids is not None:
+            items = items.loc[items["offer_id"].isin(request.include_offer_ids)]
+        if request.exclude_offer_ids:
+            items = items.loc[~items["offer_id"].isin(request.exclude_offer_ids)]
         return items
+
+    def validate_offer_controls(
+        self, request: PlanParameters, *, budget_multipliers: Sequence[float] = (1,)
+    ) -> None:
+        """Validate explicitly selected offers and lock feasibility at the smallest INR budget."""
+        controls = (
+            ("include_offer_ids", request.include_offer_ids),
+            ("exclude_offer_ids", request.exclude_offer_ids),
+            ("locked_quantities", request.locked_quantities),
+        )
+        if not any(ids for _, ids in controls):
+            return
+        decision = week_start(self.store.config.as_of)
+        open_offers = set(self.items.loc[self.items["buy_by"] >= decision, "offer_id"])
+        for field_name, ids in controls:
+            invalid = set(ids or ()) - open_offers
+            if invalid:
+                raise ValueError(
+                    f"{field_name} contains an unknown or closed offer: {min(invalid)}"
+                )
+        if request.locked_quantities:
+            items = self._filtered_items(request)
+            required = locked_minimums(items, request.locked_quantities)
+            validate_locked_spend(
+                items,
+                required,
+                request.budget * min(budget_multipliers),
+                request.max_destination_share,
+                request.max_supplier_share,
+            )
 
     @staticmethod
     def _empty_reason(request: PlanParameters, items: pd.DataFrame) -> EmptyReason:
@@ -719,6 +777,9 @@ class PlanningContext:
         started: float,
         evaluation: PortfolioEvaluation | None = None,
         solver: SolverInfo = FAST_SOLVER,
+        *,
+        scenarios: ScenarioSet | None = None,
+        free_item_ids: tuple[str, ...] | None = None,
     ) -> PlanResult:
         dist = purchase_distributions(items)
         c, p, v = (
@@ -791,6 +852,20 @@ class PlanningContext:
             evaluation.cvar95 if evaluation is not None else None,
             evaluation.probability_of_loss if evaluation is not None else None,
         )
+        eligible = self._filtered_items(request)
+        constraints, excluded = allocation_diagnostics(
+            self._candidate_items(request),
+            eligible,
+            items,
+            q,
+            request.budget,
+            request.max_destination_share,
+            request.max_supplier_share,
+            scenarios=scenarios if solver.actual == "milp_cvar" else None,
+            risk_aversion=request.risk_aversion,
+            alpha=request.alpha,
+            free_item_ids=free_item_ids if solver.actual == "milp_cvar" else None,
+        )
         return PlanResult(
             metrics,
             PlanAllocation(
@@ -800,7 +875,9 @@ class PlanningContext:
             ),
             lines,
             solver,
-            self._empty_reason(request, self._filtered_items(request)) if not lines else None,
+            self._empty_reason(request, eligible) if not lines else None,
+            constraints,
+            excluded,
         )
 
     def scenario_inputs(self, items: pd.DataFrame, *, plan_id: str = "") -> ScenarioInputs:
@@ -868,6 +945,8 @@ class PlanningContext:
             max_destination_share=1,
         )
         keep = items["item_id"].isin(selected)
+        if request.locked_quantities:
+            keep |= items["offer_id"].isin(request.locked_quantities)
         if include_fast:
             allocation = allocate_greedy(
                 items,
@@ -875,6 +954,7 @@ class PlanningContext:
                 request.max_destination_share,
                 request.max_supplier_share,
                 distributions=purchase_distributions(items),
+                minimum_quantities=locked_minimums(items, request.locked_quantities),
             )
             # Retain the full-budget portfolio beyond the ranked active block.
             keep |= allocation.quantities > 0
@@ -899,6 +979,7 @@ class PlanningContext:
         fast plan's forecast profit to limit changes in realized outcomes.
         """
         started = perf_counter()
+        self.validate_offer_controls(request)
         progress(0.05, "Building inputs")
         items = self._exact_items(request, include_fast=True)
         universe = self._filtered_items(request)
@@ -908,6 +989,7 @@ class PlanningContext:
             request.max_destination_share,
             request.max_supplier_share,
             distributions=purchase_distributions(universe),
+            minimum_quantities=locked_minimums(universe, request.locked_quantities),
         )
         incumbent = (
             pd.Series(fast.quantities, index=universe.index)
@@ -927,6 +1009,11 @@ class PlanningContext:
                 max_destination_share=1,
             )
         )
+        minimum_quantities = locked_minimums(items, request.locked_quantities)
+        if minimum_quantities is not None:
+            free_item_ids = tuple(
+                dict.fromkeys((*free_item_ids, *items.loc[minimum_quantities > 0, "item_id"]))
+            )
         max_reallocation_loss = None
         if request.risk_aversion == 0:
             p, c, v = (
@@ -951,6 +1038,7 @@ class PlanningContext:
             free_item_ids=free_item_ids,
             reference_scenarios=reporting,
             max_reallocation_loss=max_reallocation_loss,
+            minimum_quantities=minimum_quantities,
         )
         if not solution.feasible:
             raise ValueError(f"No feasible portfolio: {solution.message}")
@@ -965,6 +1053,8 @@ class PlanningContext:
             started,
             evaluation,
             solution.solver,
+            scenarios=in_sample,
+            free_item_ids=free_item_ids,
         )
 
     def frontier(
@@ -983,8 +1073,10 @@ class PlanningContext:
         For several budgets the recommended knee belongs to the base-nearest
         budget; each budget's knee is selected by the frontier solver.
         """
+        self.validate_offer_controls(request, budget_multipliers=budget_multipliers)
         progress(0.05, "Building inputs")
         items = self._exact_items(request)
+        minimum_quantities = locked_minimums(items, request.locked_quantities)
         inputs = self.scenario_inputs(items)
         progress(0.15, "Generating scenarios")
         in_sample = inputs.draw(n_scenarios=256, seed=seed)
@@ -1007,6 +1099,7 @@ class PlanningContext:
                 request.max_destination_share,
                 request.max_supplier_share,
                 time_limit=time_limit,
+                minimum_quantities=minimum_quantities,
             )
             progress(0.3 + 0.55 * (i + 1) / len(budget_multipliers), "Evaluating frontier")
             if i == recommended:
@@ -1029,6 +1122,7 @@ class PlanningContext:
                             started,
                             evaluation,
                             point.solution.solver,
+                            scenarios=in_sample,
                         ),
                     )
                 )

@@ -11,6 +11,7 @@ from optivoyage_api.schemas.models import (
     MAX_BUDGET,
     MAX_RISK_AVERSION,
     Monday,
+    OfferControls,
     Problem,
     ProductKind,
     SolverInfo,
@@ -67,7 +68,7 @@ class JobEvent(BaseModel):
     at: datetime
 
 
-class FrontierRequest(BaseModel):
+class FrontierRequest(OfferControls):
     """FrontierRequest payload with explicit nullability and contract bounds."""
 
     model_config = ConfigDict(allow_inf_nan=False)
@@ -149,7 +150,7 @@ class HistogramBin(BaseModel):
 
 
 class RiskContribution(BaseModel):
-    """RiskContribution payload with explicit nullability and contract bounds."""
+    """Signed INR tail loss by line. Positive adds loss and negative offsets it."""
 
     model_config = ConfigDict(allow_inf_nan=False)
 
@@ -160,7 +161,7 @@ class RiskContribution(BaseModel):
 
 
 class DestinationRisk(BaseModel):
-    """DestinationRisk payload with explicit nullability and contract bounds."""
+    """INR spend and signed tail-loss attribution by destination."""
 
     model_config = ConfigDict(allow_inf_nan=False)
 
@@ -203,6 +204,14 @@ class RiskReport(BaseModel):
     contributions: list[RiskContribution]
     by_destination: list[DestinationRisk]
     stress_results: list[StressResult]
+    largest_destination_spend_share: float = Field(
+        ge=0,
+        le=1,
+        description="Largest destination's fraction of total spend, or zero for no spend.",
+    )
+    largest_supplier_spend_share: float = Field(
+        ge=0, le=1, description="Largest supplier's fraction of total spend, or zero for no spend."
+    )
 
 
 class StressTest(BaseModel):

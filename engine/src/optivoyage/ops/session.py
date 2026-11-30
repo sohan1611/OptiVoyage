@@ -329,6 +329,20 @@ class OpsSession:
         """Return deterministic alerts including prior-week accepted/dismissed history."""
         return self._alerts
 
+    def prioritized_alerts(self) -> tuple[SimAlert, ...]:
+        """List open alerts by descending priority, then closed alerts by newest week."""
+        return tuple(
+            sorted(
+                self._alerts,
+                key=lambda alert: (
+                    alert.status != "open",
+                    -(alert.priority or 0.0) if alert.status == "open" else 0.0,
+                    -alert.week.toordinal(),
+                    alert.alert_id,
+                ),
+            )
+        )
+
     @property
     def events(self) -> tuple[SimEvent, ...]:
         """Return weekly audit events in deterministic creation order."""
@@ -651,14 +665,15 @@ class OpsSession:
             if self.summary().status == "finished":
                 break
             target = self._current + WEEK if self._has_advanced else self._start
-            self._alerts = tuple(
-                replace(a, status="dismissed") if a.status == "open" else a for a in self._alerts
-            )
             while self._revealed + WEEK < target:
                 self._reveal(self._revealed + WEEK, trade=False)
             self._reveal(target, trade=True)
             self._has_advanced = True
             self._make_alerts()
+            self._alerts = tuple(
+                replace(a, status="dismissed") if a.status == "open" and a.week < target else a
+                for a in self._alerts
+            )
             self._revision += 1
         return self.summary()
 
@@ -1139,6 +1154,8 @@ class OpsSession:
             else:
                 continue
             identity = f"{self._id}:{self._current}:{state.plan.line_id}"
+            exposure = sum(lot.unsold * lot.unit_cost for lot in state.lots)
+            weeks_to_travel = (state.plan.travel_week - self._current).days // 7
             alert = SimAlert(
                 "alert-" + hashlib.sha256(identity.encode()).hexdigest()[:24],
                 self._current,
@@ -1152,9 +1169,24 @@ class OpsSession:
                 f"{action} expected profit improvement INR {impact:.2f}",
                 action,
                 impact,
+                exposure=exposure,
+                weeks_to_travel=weeks_to_travel,
+                priority=exposure / (1 + weeks_to_travel),
             )
             if any(a.alert_id == alert.alert_id for a in self._alerts):
                 continue
+            repeats = {
+                a.alert_id: a
+                for a in self._alerts
+                if a.status == "open"
+                and (a.product_id, a.travel_week, a.kind)
+                == (alert.product_id, alert.travel_week, alert.kind)
+            }
+            if repeats:
+                alert = replace(alert, repeats=sum(1 + a.repeats for a in repeats.values()))
+                self._alerts = tuple(a for a in self._alerts if a.alert_id not in repeats)
+                for old_id in repeats:
+                    self._recommended_parameters.pop(old_id, None)
             self._recommended_parameters[alert.alert_id] = params
             self._alerts += (alert,)
             self._emit(state, "alert", None, impact, alert.message)

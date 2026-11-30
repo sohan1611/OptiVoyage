@@ -42,6 +42,33 @@ def test_alert_thresholds(constructed: tuple[DatasetStore, tuple[PlanLine, ...]]
     assert not any(a.week == date(2026, 12, 7) and a.kind == "pickup_lag" for a in session.alerts)
 
 
+def test_alert_exposure_priority_and_repeat_merge(
+    constructed: tuple[DatasetStore, tuple[PlanLine, ...]],
+) -> None:
+    session = make_session(constructed)
+    deadline, surge = session.prioritized_alerts()
+    assert (deadline.kind, surge.kind) == ("release_deadline", "pickup_surge")
+    assert deadline.exposure == 5_000
+    assert deadline.weeks_to_travel == 3
+    assert deadline.priority == 1_250
+    session.advance()
+    assert surge.alert_id not in {alert.alert_id for alert in session.alerts}
+    newest = next(alert for alert in session.alerts if alert.kind == "pickup_surge")
+    assert newest.week > surge.week
+    assert newest.repeats == 1
+    assert newest.status == "open"
+    assert newest.weeks_to_travel == 2
+    state = next(
+        state for state in session.line_states if state.plan.product_id == newest.product_id
+    )
+    assert newest.exposure == sum(lot.unsold * lot.unit_cost for lot in state.lots)
+    assert newest.priority == newest.exposure / 3
+    assert session.prioritized_alerts()[-1].status == "dismissed"
+    assert session.recommendation(newest.alert_id).alert_id == newest.alert_id
+    restored = OpsSession.from_dict(session.to_dict(), constructed[0])
+    assert restored.prioritized_alerts() == session.prioritized_alerts()
+
+
 @pytest.mark.parametrize(
     ("action", "parameters", "receipt", "field"),
     [

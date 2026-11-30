@@ -11,6 +11,7 @@ import pandas as pd
 from numpy.typing import NDArray
 
 from optivoyage.optimize.distributions import FloatArray, QuantileDistributions
+from optivoyage.optimize.locks import validate_locked_spend
 from optivoyage.optimize.newsvendor import newsvendor_quantity
 from optivoyage.optimize.purchase import purchase_distributions
 
@@ -32,6 +33,7 @@ def allocate_greedy(
     max_supplier_share: float = 1.0,
     *,
     distributions: QuantileDistributions | None = None,
+    minimum_quantities: NDArray[np.int64] | None = None,
 ) -> Allocation:
     """Allocate INR budget across items using whole lots and absolute spend share caps.
 
@@ -39,6 +41,7 @@ def allocate_greedy(
     by multiplier bisection, then feasible whole blocks compete by profit/rupee.
     Up to three items with at most 100,000 combinations receive an exhaustive
     refinement, since unequal lot costs and activation minima defeat ratio greed.
+    Optional item-ordered unit floors seed both paths before allocating extra lots.
     """
     started = perf_counter()
     if not np.isfinite(budget) or budget <= 0:
@@ -59,6 +62,19 @@ def allocate_greedy(
     upper = (available // lots) * lots
     first = np.maximum(lots, ((minimum + lots - 1) // lots) * lots)
     upper = np.where(upper >= first, upper, 0)
+    floors = np.zeros(n, dtype=np.int64)
+    if minimum_quantities is not None:
+        floors = minimum_quantities
+        if (
+            floors.shape != (n,)
+            or not np.issubdtype(floors.dtype, np.integer)
+            or (floors < 0).any()
+            or (floors > upper).any()
+            or (floors % lots != 0).any()
+            or ((floors > 0) & (floors < first)).any()
+        ):
+            raise ValueError("minimum_quantities must be feasible whole-lot floors in item order")
+        validate_locked_spend(items, floors, budget, max_destination_share, max_supplier_share)
     destinations, dest_codes = np.unique(items["destination_id"].astype(str), return_inverse=True)
     suppliers, supplier_codes = np.unique(items["supplier_id"].astype(str), return_inverse=True)
     dest_cap, supplier_cap = budget * max_destination_share, budget * max_supplier_share
@@ -85,7 +101,11 @@ def allocate_greedy(
         # No feasible item ever needs lots beyond any absolute spending limit.
         affordable = int(min(budget, dest_cap, supplier_cap) / cost[i])
         cap = min(int(upper[i]), affordable // int(lots[i]) * int(lots[i]))
-        q = np.r_[0, np.arange(first[i], cap + 1, lots[i], dtype=np.int64)]
+        start = floors[i]
+        cap = max(cap, int(start))
+        q = np.r_[
+            start, np.arange(max(first[i], start + lots[i]), cap + 1, lots[i], dtype=np.int64)
+        ]
         sales = dist.item_sales(i, q)
         profits = (price[i] - salvage[i]) * sales + (salvage[i] - cost[i]) * q
         choices.append(q)
@@ -120,23 +140,32 @@ def allocate_greedy(
     # Heap-only completion is also considered, avoiding poor minimum-block seeding.
     def run_heap(seed: bool) -> tuple[NDArray[np.int64], float]:
         nonlocal spent
-        quantities.fill(0)
+        quantities[:] = floors
         positions.fill(0)
         dest_spend.fill(0)
         supplier_spend.fill(0)
         spent = 0.0
+        if minimum_quantities is not None:
+            locked_spend = floors * cost
+            dest_spend[:] = np.bincount(
+                dest_codes, weights=locked_spend, minlength=len(destinations)
+            )
+            supplier_spend[:] = np.bincount(
+                supplier_codes, weights=locked_spend, minlength=len(suppliers)
+            )
+            spent = float(locked_spend.sum())
         heap.clear()
         if seed:
             for i in np.argsort(item_ids, kind="stable"):
-                position = int(np.searchsorted(choices[i], target[i], side="right") - 1)
+                position = max(0, int(np.searchsorted(choices[i], target[i], side="right") - 1))
                 quantity = int(choices[i][position])
-                spend = quantity * cost[i]
+                spend = (quantity - floors[i]) * cost[i]
                 d, s = dest_codes[i], supplier_codes[i]
                 if (
                     spend <= budget - spent
                     and spend <= dest_cap - dest_spend[d]
                     and spend <= supplier_cap - supplier_spend[s]
-                    and curves[i][position] > 0
+                    and curves[i][position] > curves[i][0]
                 ):
                     quantities[i], positions[i] = quantity, position
                     spent += spend

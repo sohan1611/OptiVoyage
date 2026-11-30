@@ -176,6 +176,10 @@ class SimAlert(BaseModel):
     recommended_action: SimActionKind
     expected_impact: float
     status: Literal["open", "accepted", "dismissed"]
+    exposure: float | None = Field(description="Acquisition cost of unsold inventory in INR.")
+    weeks_to_travel: int | None = Field(description="Whole weeks until travel at the alert week.")
+    priority: float | None = Field(description="Exposure divided by (1 + weeks_to_travel).")
+    repeats: int = Field(ge=0, description="Number of earlier open alerts merged into this alert.")
 
 
 class SimActionRequest(BaseModel):

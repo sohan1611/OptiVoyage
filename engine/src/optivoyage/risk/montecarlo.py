@@ -91,6 +91,15 @@ def simulate_plan(
         )
         for row in baseline.per_destination.itertuples(index=False)
     )
+    spend = float(baseline.per_item["spend"].sum())
+    destination_share = (
+        max((row.spend for row in destinations), default=0.0) / spend if spend else 0.0
+    )
+    supplier_share = (
+        float(baseline.per_item.groupby("supplier_id")["spend"].sum().max()) / spend
+        if spend
+        else 0.0
+    )
     return RiskReport(
         scenario_inputs.plan_id,
         n_scenarios,
@@ -107,4 +116,6 @@ def simulate_plan(
         contributions,
         destinations,
         tuple(stress_results),
+        min(1.0, destination_share),
+        min(1.0, supplier_share),
     )

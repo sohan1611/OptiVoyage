@@ -66,12 +66,16 @@ def opportunities(
     kind: ProductKind | None = None,
     limit: Annotated[int, Query(ge=1, le=500)] = 100,
     offset: Annotated[int, Query(ge=0)] = 0,
+    item_ids: Annotated[list[str] | None, Query()] = None,
+    offer_ids: Annotated[list[str] | None, Query()] = None,
 ) -> OpportunityPage:
     """Page ranked open offers using the engine's shared economics and reasons."""
     if destination_id is not None:
         validate_destination_ids(context, [destination_id], "destination_id")
     return OpportunityPage.model_validate(
-        context.opportunities(destination_id, kind, limit, offset)
+        context.opportunities(
+            destination_id, kind, limit, offset, item_ids=item_ids, offer_ids=offer_ids
+        )
     )
 
 

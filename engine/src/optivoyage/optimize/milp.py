@@ -222,6 +222,7 @@ def _build_model(
     objective_floor: float | None = None,
     fixed_quantities: IntArray | None = None,
     complete_hinges: bool = False,
+    minimum_quantities: IntArray | None = None,
 ) -> _Model:
     n, scenarios = len(data.item_ids), len(data.demand)
     item = np.arange(n, dtype=np.int64)
@@ -288,6 +289,9 @@ def _build_model(
     upper = np.full(variables, np.inf)
     upper[:n], upper[n : 2 * n] = maximum, 1
     upper[hinge] = maximum[hinge_items] - hinge_knots
+    if minimum_quantities is not None:
+        lower[:n] = minimum_quantities // data.lots
+        lower[n : 2 * n] = minimum_quantities > 0
     if fixed_quantities is not None:
         fixed = fixed_quantities >= 0
         fixed_lots = fixed_quantities / data.lots
@@ -395,6 +399,7 @@ def _greedy_quantities(
     budget: float,
     destination_share: float,
     supplier_share: float,
+    minimum_quantities: IntArray | None,
 ) -> IntArray:
     if not len(items):
         return np.zeros(0, dtype=np.int64)
@@ -402,7 +407,12 @@ def _greedy_quantities(
     if not set(QUANTILE_COLUMNS).issubset(items.columns):
         distributions = QuantileDistributions(np.quantile(data.demand, QUANTILES, axis=0).T)
     return allocate_greedy(
-        items, budget, destination_share, supplier_share, distributions=distributions
+        items,
+        budget,
+        destination_share,
+        supplier_share,
+        distributions=distributions,
+        minimum_quantities=minimum_quantities,
     ).quantities
 
 
@@ -427,10 +437,17 @@ def _finish_solution(
     fixed_quantities: IntArray | None = None,
     max_reallocation_loss: float | None = None,
     time_limit_s: float | None = None,
+    minimum_quantities: IntArray | None = None,
 ) -> PortfolioSolution:
-    greedy = _greedy_quantities(items, data, budget, destination_share, supplier_share)
+    greedy = _greedy_quantities(
+        items, data, budget, destination_share, supplier_share, minimum_quantities
+    )
     greedy_value = risk_objective(data, greedy, risk_aversion, alpha)
-    if not min_items and greedy_value < 0:
+    if minimum_quantities is not None and not min_items:
+        floor_value = risk_objective(data, minimum_quantities, risk_aversion, alpha)
+        if floor_value > greedy_value:
+            greedy, greedy_value = minimum_quantities.copy(), floor_value
+    elif not min_items and greedy_value < 0:
         greedy = np.zeros(len(items), dtype=np.int64)
         greedy_value = 0.0
     if incumbent_quantities is not None:
@@ -462,6 +479,9 @@ def _finish_solution(
     candidate_valid = quantities is not None and feasible_quantities(
         data, quantities, budget, destination_share, supplier_share, min_items
     )
+    if candidate_valid and minimum_quantities is not None:
+        assert quantities is not None
+        candidate_valid = bool(np.all(quantities >= minimum_quantities))
     if candidate_valid and fixed_quantities is not None:
         candidate_valid = bool(np.all((fixed_quantities < 0) | (quantities == fixed_quantities)))
     if candidate_valid and max_reallocation_loss is not None:
@@ -529,6 +549,7 @@ def solve_portfolio(
     free_item_ids: tuple[str, ...] | None = None,
     reference_scenarios: ScenarioSet | None = None,
     max_reallocation_loss: float | None = None,
+    minimum_quantities: IntArray | None = None,
 ) -> PortfolioSolution:
     """Buy whole lots under INR budget/caps, maximizing mean profit minus lambda CVaR.
 
@@ -544,6 +565,7 @@ def solve_portfolio(
     deterministic convex-loss cuts enforce it without enlarging scenario recourse.
     An optional INR reallocation-loss cap bounds the demand-independent downside
     of changing incumbent units at unchanged selling prices and acquisition costs.
+    Optional feasible item-ordered unit floors apply to the MILP and its fallback.
     """
     started = perf_counter()
     validate_options(
@@ -557,12 +579,23 @@ def solve_portfolio(
         gap,
     )
     data = prepare_data(items, scenarios)
+    if minimum_quantities is not None and (
+        minimum_quantities.shape != (len(items),)
+        or not np.issubdtype(minimum_quantities.dtype, np.integer)
+        or not feasible_quantities(
+            data, minimum_quantities, budget, max_destination_share, max_supplier_share, None
+        )
+    ):
+        raise ValueError("minimum_quantities must be feasible whole-lot floors in item order")
     objective_floor, fixed_quantities = None, None
     if incumbent_quantities is not None:
         incumbent_quantities = np.asarray(incumbent_quantities)
         if (
             incumbent_quantities.shape != (len(items),)
             or not np.issubdtype(incumbent_quantities.dtype, np.integer)
+            or (
+                minimum_quantities is not None and (incumbent_quantities < minimum_quantities).any()
+            )
             or not feasible_quantities(
                 data,
                 incumbent_quantities,
@@ -593,6 +626,7 @@ def solve_portfolio(
         objective_floor,
         fixed_quantities,
         reference_scenarios is not None,
+        minimum_quantities,
     )
     if max_reallocation_loss is not None:
         if (
@@ -685,4 +719,5 @@ def solve_portfolio(
         fixed_quantities,
         max_reallocation_loss,
         effective_time_limit(time_limit) if len(items) else None,
+        minimum_quantities,
     )

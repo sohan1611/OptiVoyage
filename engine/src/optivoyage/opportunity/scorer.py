@@ -16,6 +16,15 @@ from optivoyage.optimize.reasons import ReasonCode, reason_codes
 
 
 @dataclass(frozen=True, slots=True)
+class ScoreComponents:
+    """Multiply in field order to recover the score exactly."""
+
+    demand_gap: float
+    unit_margin: float
+    sell_through_probability: float
+
+
+@dataclass(frozen=True, slots=True)
 class Opportunity:
     """Candidate contract record; score has INR-like units, not forecast profit."""
 
@@ -35,6 +44,15 @@ class Opportunity:
     margin: float
     sell_through_probability: float
     reasons: tuple[ReasonCode, ...]
+    score_components: ScoreComponents
+    demand_p10: float
+    demand_p90: float
+    supplier_id: str | None
+    supplier_name: str | None
+    offer_id: str | None
+    available_units: int
+    buy_by: date | None
+    lead_weeks: int | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -53,6 +71,7 @@ def score_items(
     distributions: QuantileDistributions | None = None,
     reasons: tuple[tuple[ReasonCode, ...], ...] | None = None,
     secured_units: ArrayLike = 0,
+    rank_limit: int | None = None,
 ) -> tuple[Opportunity, ...]:
     """Score planner rows in input order using INR/unit prices and unit demand.
 
@@ -61,13 +80,16 @@ def score_items(
     the newsvendor quantity floored to lots, or zero below the lot-rounded
     minimum. At zero reference, evaluate P(D >= max(minimum, one lot)), rounded
     up to lots, instead of the meaningless P(D >= 0). Scores rank candidates;
-    they are gap times margin times sell-through, not expected profit.
+    they are gap times margin times sell-through, not expected profit. An
+    optional rank limit returns only the top rows, ordered by score then ID.
     """
     dist = distributions if distributions is not None else purchase_distributions(items)
     if len(dist.quantiles) != len(items):
         raise ValueError("Demand distributions must align with candidate rows")
     if reasons is not None and len(reasons) != len(items):
         raise ValueError("Reasons must align with candidate rows")
+    if rank_limit is not None and rank_limit < 0:
+        raise ValueError("rank_limit must be nonnegative")
     secured = np.asarray(secured_units, dtype=np.float64)
     if secured.ndim > 1 or (secured.ndim == 1 and len(secured) != len(items)):
         raise ValueError("secured_units must be a scalar or one value per candidate")
@@ -108,6 +130,15 @@ def score_items(
     margin = price - cost
     scores = gap * margin * probability
     discount = 1 - cost / market
+    positions = np.arange(len(items))
+    rows = items
+    if rank_limit is not None:
+        positions = np.lexsort((items["item_id"].to_numpy(dtype=str), -scores))[:rank_limit]
+        rows = items.iloc[positions]
+
+    def optional_text(value: object) -> str | None:
+        return str(value) if pd.notna(value) else None
+
     return tuple(
         Opportunity(
             str(row.item_id),
@@ -137,8 +168,19 @@ def score_items(
                 event_intensity=row.cal_event_intensity,
                 refund_share=row.refund_share,
             ),
+            ScoreComponents(float(gap[i]), float(margin[i]), float(probability[i])),
+            float(dist.quantiles[i, 1]),
+            float(dist.quantiles[i, 5]),
+            optional_text(getattr(row, "supplier_id", None)),
+            optional_text(getattr(row, "supplier_name", None)),
+            optional_text(getattr(row, "offer_id", None)),
+            int(available[i]),
+            row.buy_by.date() if pd.notna(getattr(row, "buy_by", None)) else None,
+            (row.travel_week - row.offer_week).days // 7
+            if pd.notna(getattr(row, "offer_week", None))
+            else None,
         )
-        for i, row in enumerate(items.itertuples(index=False))
+        for i, row in zip(positions, rows.itertuples(index=False), strict=True)
     )
 
 

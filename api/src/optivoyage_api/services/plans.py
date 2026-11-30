@@ -46,6 +46,8 @@ class PlanCache:
                     **plan.metrics.model_dump(mode="json"),
                     "solver": plan.solver.model_dump(mode="json"),
                     "empty_reason": plan.empty_reason,
+                    "constraints": [row.model_dump(mode="json") for row in plan.constraints],
+                    "excluded": [row.model_dump(mode="json") for row in plan.excluded],
                 },
                 allocation=plan.allocation.model_dump(mode="json"),
             )
@@ -147,11 +149,11 @@ class PlanCache:
                     "created_at": created_at,
                     "request": header.request,
                     "metrics": header.metrics,
-                    **(
-                        {key: header.metrics[key] for key in ("solver", "empty_reason")}
-                        if "solver" in header.metrics
-                        else {}
-                    ),
+                    **{
+                        key: header.metrics[key]
+                        for key in ("solver", "empty_reason", "constraints", "excluded")
+                        if key in header.metrics
+                    },
                     "allocation": header.allocation,
                     "lines": [line.line for line in lines],
                 }

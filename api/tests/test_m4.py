@@ -108,6 +108,12 @@ def current_alert(client: TestClient, session: dict[str, Any]) -> dict[str, Any]
         session = response.json()
         alerts = client.get(url + "/alerts").json()
         opened = [a for a in alerts if a["status"] == "open"]
+        assert alerts[: len(opened)] == opened
+        assert [a["priority"] for a in opened] == sorted(
+            (a["priority"] for a in opened), reverse=True
+        )
+        for alert in opened:
+            assert alert["priority"] == alert["exposure"] / (1 + alert["weeks_to_travel"])
         if opened:
             result: dict[str, Any] = opened[0]
             return result

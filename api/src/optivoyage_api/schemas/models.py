@@ -8,6 +8,7 @@ from typing import Annotated, Literal, Self
 from fastapi import Header
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, model_validator
 
+from optivoyage.optimize.diagnostics import ExclusionReason
 from optivoyage.pipeline.planning import EmptyReason
 
 MAX_BUDGET = 10_000_000_000
@@ -172,7 +173,19 @@ class PlanMode(StrEnum):
     EXACT = "exact"
 
 
-class PlanRequest(BaseModel):
+class OfferControls(BaseModel):
+    """Optional restrictions on the eligible offers and minimum purchased units."""
+
+    include_offer_ids: list[str] | None = Field(
+        None, description="Shortlist of current offer IDs. Null allows all candidates."
+    )
+    exclude_offer_ids: list[str] | None = Field(None, description="Current offer IDs to exclude.")
+    locked_quantities: dict[str, Annotated[int, Field(strict=True, ge=0)]] | None = Field(
+        None, description="Minimum units by current offer ID, in whole lots."
+    )
+
+
+class PlanRequest(OfferControls):
     """PlanRequest payload with INR monetary values and ISO dates."""
 
     model_config = ConfigDict(allow_inf_nan=False)
@@ -324,6 +337,39 @@ class SolverInfo(BaseModel):
     fallback_reason: str | None
 
 
+class ConstraintDiagnostic(BaseModel):
+    """Limit and use in INR (budget and lot rounding), budget share, or purchased lines."""
+
+    model_config = ConfigDict(from_attributes=True, allow_inf_nan=False)
+
+    name: Literal[
+        "budget", "destination_share", "supplier_share", "offer_availability", "lot_rounding"
+    ]
+    limit: float
+    used: float
+    slack: float
+    binding: bool = Field(description="Money and caps bind within INR 1e-7. Line counts are exact.")
+    detail: str
+
+
+class ExcludedOffer(BaseModel):
+    """Zero-quantity offer with a first-order explanation and expected INR margin per unit."""
+
+    model_config = ConfigDict(from_attributes=True, allow_inf_nan=False)
+
+    offer_id: str
+    product_id: str
+    product_name: str
+    destination_name: str
+    supplier_name: str
+    kind: ProductKind
+    travel_week: date
+    unit_cost: float
+    expected_unit_margin: float
+    reason: ExclusionReason
+    detail: str
+
+
 class PlanResponse(BaseModel):
     """PlanResponse payload with INR monetary values and ISO dates."""
 
@@ -337,12 +383,17 @@ class PlanResponse(BaseModel):
     lines: list[PlanLine]
     solver: SolverInfo
     empty_reason: EmptyReason | None
+    constraints: list[ConstraintDiagnostic]
+    excluded: list[ExcludedOffer] = Field(max_length=50)
 
     @model_validator(mode="before")
     @classmethod
     def legacy_diagnostics(cls, value: object) -> object:
         """Restore older saved plans with only the recorded method and request mode."""
-        if not isinstance(value, dict) or "solver" in value:
+        if not isinstance(value, dict):
+            return value
+        value = {"constraints": [], "excluded": [], **value}
+        if "solver" in value:
             return value
         request, metrics = value.get("request"), value.get("metrics")
         if not isinstance(request, dict) or not isinstance(metrics, dict):

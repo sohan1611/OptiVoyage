@@ -6,7 +6,7 @@ from uuid import uuid4
 
 from pydantic import BaseModel, model_validator
 
-from optivoyage.pipeline.planning import PlanningContext
+from optivoyage.pipeline.planning import PlanningContext, PlanParameters
 from optivoyage_api.schemas.analytics import Frontier, FrontierPoint, FrontierRequest
 from optivoyage_api.schemas.models import PlanRequest, PlanResponse
 from optivoyage_api.services.analytics import parameters, plan_response
@@ -52,15 +52,20 @@ def with_plan_diagnostics(
     }
 
 
+def frontier_parameters(body: FrontierRequest) -> PlanParameters:
+    """Translate the shared filters and offer controls for every frontier point."""
+    base = PlanRequest.model_validate(
+        {**body.model_dump(exclude={"risk_aversions", "budget_multipliers"}), "mode": "exact"}
+    )
+    return parameters(base)
+
+
 def compute_frontier(
     context: PlanningContext, body: FrontierRequest, seed: int, progress: Progress
 ) -> FrontierBundle:
     """Compute the requested INR budget/risk points with the normal engine and response mapping."""
-    base = PlanRequest.model_validate(
-        {**body.model_dump(exclude={"risk_aversions", "budget_multipliers"}), "mode": "exact"}
-    )
     points, knee = context.frontier(
-        parameters(base),
+        frontier_parameters(body),
         risk_aversions=tuple(body.risk_aversions),
         budget_multipliers=tuple(body.budget_multipliers)
         if body.budget_multipliers is not None

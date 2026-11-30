@@ -273,8 +273,8 @@ class SessionStore:
         return self._read(identifier, operation)
 
     def alerts(self, identifier: str) -> tuple[SimAlert, ...]:
-        """Return immutable current and historical operational signals."""
-        return self._read(identifier, lambda value: value.alerts)
+        """Return open signals ordered by priority, followed by closed alerts."""
+        return self._read(identifier, lambda value: value.prioritized_alerts())
 
     def timeline(self, identifier: str) -> tuple[SimEvent, ...]:
         """Return immutable events in simulation creation order."""

@@ -31,13 +31,9 @@ export function DestinationMap({
   const option = useMemo(
     () =>
       query.data
-        ? buildDestinationMapOption(
-            query.data,
-            demandColors(resolvedTheme),
-            reset > 0,
-          )
+        ? buildDestinationMapOption(query.data, demandColors(resolvedTheme))
         : {},
-    [query.data, resolvedTheme, reset],
+    [query.data, resolvedTheme],
   );
   const bubbles = query.data ? destinationBubbles(query.data) : [];
   return (
@@ -73,7 +69,7 @@ export function DestinationMap({
             <EChart
               key={reset}
               option={option}
-              height={260}
+              height={380}
               ariaLabel="Destination demand map"
               summary={bubbles
                 .map(
@@ -114,6 +110,18 @@ export function DestinationMap({
                 </li>
               ))}
             </ul>
+            <div className="mt-3 flex items-center justify-center gap-3 text-xs text-subtle">
+              <span>Lower YoY (−45%)</span>
+              <span
+                aria-hidden="true"
+                className="h-2 w-40 rounded-sm"
+                style={{
+                  background:
+                    'linear-gradient(90deg, var(--chart-diverging-1), var(--chart-diverging-2), var(--chart-diverging-4), var(--chart-diverging-5))',
+                }}
+              />
+              <span>Higher YoY (+45%)</span>
+            </div>
             <p className="mt-3 text-xs text-subtle">
               Boundaries: world-atlas / Natural Earth, 110m. Demand combines
               room-nights and seats.

@@ -1,4 +1,4 @@
-﻿import type { DemandHeatmap } from '@/api/types';
+import type { DemandHeatmap } from '@/api/types';
 import type { ChartOption } from './echarts';
 import type { DemandColors } from './demand-options';
 import { formatNumber, formatPct } from '@/lib/format';
@@ -27,38 +27,73 @@ export function destinationBubbles(heatmap: DemandHeatmap) {
     };
   });
 }
+const PADDING = 6;
+const MIN_SPAN = { lon: 30, lat: 18 };
+
+/** Geographic box around all destinations, padded, with a minimum span. */
+export function destinationBounds(
+  bubbles: ReturnType<typeof destinationBubbles>,
+): [[number, number], [number, number]] | undefined {
+  if (!bubbles.length) return undefined;
+  const lons = bubbles.map((bubble) => bubble.value[0]!);
+  const lats = bubbles.map((bubble) => bubble.value[1]!);
+  let [west, east] = [Math.min(...lons) - PADDING, Math.max(...lons) + PADDING];
+  let [south, north] = [
+    Math.min(...lats) - PADDING,
+    Math.max(...lats) + PADDING,
+  ];
+  if (east - west < MIN_SPAN.lon) {
+    const middle = (east + west) / 2;
+    [west, east] = [middle - MIN_SPAN.lon / 2, middle + MIN_SPAN.lon / 2];
+  }
+  if (north - south < MIN_SPAN.lat) {
+    const middle = (north + south) / 2;
+    [south, north] = [middle - MIN_SPAN.lat / 2, middle + MIN_SPAN.lat / 2];
+  }
+  return [
+    [Math.max(-180, west), Math.min(85, north)],
+    [Math.min(180, east), Math.max(-60, south)],
+  ];
+}
+
+/** Map framed on the destinations; the YoY legend is rendered as HTML below the chart. */
 export function buildDestinationMapOption(
   heatmap: DemandHeatmap,
   colors: DemandColors,
-  fitAll = false,
 ): ChartOption {
   const bubbles = destinationBubbles(heatmap);
   const max = Math.max(1, ...bubbles.map((b) => b.total));
+  const [low, lowMid, , highMid, high] = colors.diverging;
   return {
     geo: {
       map: 'world-110m',
       roam: true,
-      center: [80, 15],
-      zoom: fitAll ? 1.3 : 2.5,
-      scaleLimit: { min: 1, max: 12 },
-      itemStyle: { areaColor: colors.land, borderColor: colors.border },
+      boundingCoords: destinationBounds(bubbles),
+      top: 12,
+      bottom: 12,
+      left: 12,
+      // Room for the right-hand destination labels.
+      right: 56,
+      scaleLimit: { min: 0.8, max: 12 },
+      itemStyle: {
+        areaColor: colors.sequential[0],
+        borderColor: colors.border,
+        borderWidth: 0.6,
+      },
       emphasis: {
-        itemStyle: { areaColor: colors.border },
+        itemStyle: { areaColor: colors.sequential[1] },
         label: { show: false },
       },
+      select: { disabled: true },
     },
     visualMap: {
       type: 'continuous',
       dimension: 3,
+      seriesIndex: 0,
       min: -0.45,
       max: 0.45,
-      orient: 'horizontal',
-      left: 'center',
-      bottom: 0,
-      text: ['Higher YoY', 'Lower YoY'],
-      inRange: { color: colors.diverging },
-      calculable: true,
-      formatter: (value) => formatPct(Number(value), 0),
+      show: false,
+      inRange: { color: [low, lowMid, highMid, high] },
     },
     tooltip: {
       trigger: 'item',
@@ -67,7 +102,10 @@ export function buildDestinationMapOption(
         const point = Array.isArray(params) ? params[0] : params;
         const bubble = point ? bubbles[point.dataIndex] : undefined;
         return bubble
-          ? `${bubble.name}\nHorizon P50: ${formatNumber(bubble.total)} units\nYoY: ${bubble.lift === null ? 'Unavailable' : formatPct(bubble.lift)}\nOpen offers: ${formatNumber(bubble.openOffers)}`
+          ? `${bubble.name}
+Horizon P50: ${formatNumber(bubble.total)} units
+YoY: ${bubble.lift === null ? 'Unavailable' : formatPct(bubble.lift)}
+Open offers: ${formatNumber(bubble.openOffers)}`
           : '';
       },
     },
@@ -77,14 +115,26 @@ export function buildDestinationMapOption(
         type: 'scatter',
         coordinateSystem: 'geo',
         data: bubbles,
-        symbolSize: (value: number[]) => 10 + 30 * Math.sqrt(value[2]! / max),
+        symbolSize: (value: number[]) => 8 + 22 * Math.sqrt(value[2]! / max),
         itemStyle: {
-          opacity: 0.85,
-          borderColor: colors.border,
+          opacity: 0.9,
+          borderColor: colors.muted,
           borderWidth: 1,
         },
+        label: {
+          show: true,
+          formatter: '{b}',
+          position: 'right',
+          distance: 6,
+          fontSize: 11,
+          color: colors.muted,
+          textBorderColor: colors.land,
+          textBorderWidth: 3,
+        },
+        labelLayout: { hideOverlap: true },
         emphasis: {
-          label: { show: true, formatter: '{b}', color: colors.coral },
+          scale: 1.15,
+          label: { color: colors.coral, fontWeight: 'bold' },
         },
       },
     ],

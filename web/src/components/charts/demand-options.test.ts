@@ -9,6 +9,7 @@ import {
 import {
   destinationBubbles,
   buildDestinationMapOption,
+  destinationBounds,
 } from './destination-map-options';
 import { heatmap, itemForecasts } from '@/mocks/demand-fixtures';
 import { meta } from '@/mocks/fixtures';
@@ -154,16 +155,23 @@ describe('demand option builders', () => {
       expect(bubble.openOffers).toBe(destination.open_offer_count);
     }
     const option = buildDestinationMapOption(heatmap, colors);
-    expect(option.geo).toMatchObject({ center: [80, 15], roam: true });
+    expect(option.geo).toMatchObject({ roam: true });
+    const [[west, north], [east, south]] = destinationBounds(
+      destinationBubbles(heatmap),
+    )!;
+    for (const destination of heatmap.destinations) {
+      expect(destination.lon).toBeGreaterThan(west);
+      expect(destination.lon).toBeLessThan(east);
+      expect(destination.lat).toBeGreaterThan(south);
+      expect(destination.lat).toBeLessThan(north);
+    }
+    expect(destinationBounds([])).toBeUndefined();
     expect(option.series).toEqual([
       expect.objectContaining({
         type: 'scatter',
         data: destinationBubbles(heatmap),
       }),
     ]);
-    expect(buildDestinationMapOption(heatmap, colors, true).geo).toMatchObject({
-      zoom: 1.3,
-    });
     const missing = {
       ...heatmap,
       cells: heatmap.cells.map((c) => ({ ...c, yoy_lift: null })),

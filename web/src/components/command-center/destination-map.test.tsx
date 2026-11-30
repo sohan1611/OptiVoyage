@@ -74,7 +74,7 @@ describe('destination map', () => {
       href: '/app/demand?destination=dubai',
     });
     await userEvent.click(screen.getByRole('button', { name: 'Fit all' }));
-    expect(screen.getByTestId('map-option')).toHaveTextContent('"zoom":1.3');
+    expect(screen.getByTestId('map-option')).toHaveTextContent('"boundingCoords"');
   });
   it('retries map data errors', async () => {
     server.use(

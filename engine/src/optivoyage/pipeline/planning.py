@@ -38,7 +38,7 @@ from optivoyage.optimize.diagnostics import (
     allocation_diagnostics,
 )
 from optivoyage.optimize.distributions import QuantileDistributions
-from optivoyage.optimize.economics import build_economics, latest_market_quotes
+from optivoyage.optimize.economics import build_economics, latest_market_quotes, open_offers
 from optivoyage.optimize.evaluation import PortfolioEvaluation, evaluate_portfolio
 from optivoyage.optimize.frontier import efficient_frontier
 from optivoyage.optimize.greedy import allocate_greedy
@@ -792,10 +792,9 @@ class PlanningContext:
         )
         if not any(ids for _, ids in controls):
             return
-        decision = week_start(self.store.config.as_of)
-        open_offers = set(self.items.loc[self.items["buy_by"] >= decision, "offer_id"])
+        open_offer_ids = set(open_offers(self.items, self.store.config.as_of)["offer_id"])
         for field_name, ids in controls:
-            invalid = set(ids or ()) - open_offers
+            invalid = set(ids or ()) - open_offer_ids
             if invalid:
                 raise ValueError(
                     f"{field_name} contains an unknown or closed offer: {min(invalid)}"
@@ -949,7 +948,19 @@ class PlanningContext:
         not deduct them again. Dependency factors use the documented prior when
         no paired PIT table is registered.
         """
+        decision = week_start(self.store.config.as_of)
         source = items if not items.empty else self.items.iloc[:1]
+        if source.empty:
+            source = self.destinations.iloc[:1][["destination_id"]].assign(
+                item_id="empty-portfolio",
+                travel_week=decision,
+                currency="INR",
+                payment_terms="prepaid",
+                market_rate=0.0,
+                selling_price=0.0,
+                sales_retention=1.0,
+                **dict.fromkeys(QUANTILE_COLUMNS, 0.0),
+            )
         enriched = source.copy()
         dimensions = self.destinations.set_index("destination_id")
         for column in ("region", "dest_type", "is_international"):
@@ -959,7 +970,7 @@ class PlanningContext:
         for column in ("currency", "payment_terms"):
             if column not in enriched and column in suppliers:
                 enriched[column] = enriched["supplier_id"].map(suppliers[column])
-        enriched["decision_week"] = week_start(self.store.config.as_of)
+        enriched["decision_week"] = decision
         if "sales_retention" not in enriched:
             enriched["sales_retention"] = estimate_sales_retention(
                 enriched, self.pickup_profiles, as_of=pd.Timestamp(self.store.config.as_of)

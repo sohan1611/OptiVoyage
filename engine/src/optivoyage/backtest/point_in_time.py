@@ -81,7 +81,7 @@ def build_point_in_time(
     Weekly observations are strict: the latest visible event is the Monday before
     the decision. Calendar events and static product dimensions are known ahead.
     Offers use their latest visible alternative and its offered availability,
-    retained only before the supplier release deadline. Missing prior-year booked
+    subject to the quote expiry and supplier release deadline. Missing prior-year booked
     units/revenue mean zero; no later observations fill them. No hidden tables or
     latest-model registry are accessed. Forecasting uses the portable Fourier
     seasonality backend and a single CPU thread for deterministic refits.

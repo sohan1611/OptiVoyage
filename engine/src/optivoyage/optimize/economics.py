@@ -1,6 +1,7 @@
 """As-of supplier offers and explicit pricing and recovery assumptions."""
 
 from dataclasses import dataclass
+from datetime import date
 
 import numpy as np
 import pandas as pd
@@ -17,8 +18,8 @@ class EconomicsConfig:
     """Sell at 6% above market; recover 85% of best refund/resale, capped below cost.
 
     Resale is assumed to recover half the selling price. Offers have a seven-day
-    buying deadline; the candidate universe retains the latest observed offer
-    per future item, independently of supplier release terms.
+    buying deadline; the candidate universe retains the latest open quote per
+    future item, independently of supplier release terms.
     """
 
     markup_on_market: float = 1.06
@@ -35,6 +36,11 @@ def latest_offer_quotes(store: DatasetStore) -> pd.DataFrame:
         ["product_id", "travel_week"], keep="last"
     )
     return offers.assign(buy_by=offers["offer_week"] + OFFER_VALIDITY)
+
+
+def open_offers(offers: pd.DataFrame, as_of: date) -> pd.DataFrame:
+    """Return quote rows whose buy-by date is on or after the Monday containing as_of."""
+    return offers.loc[offers["buy_by"] >= week_start(as_of)]
 
 
 def latest_market_quotes(store: DatasetStore) -> pd.DataFrame:
@@ -55,8 +61,8 @@ def build_economics(
     sale_price_calibration: bool = DEFAULT_SALE_PRICE_CALIBRATION,
     include_decision_week: bool = True,
 ) -> pd.DataFrame:
-    """Return latest observed future-item offers with INR prices, lot bounds and buy dates."""
-    offers = latest_offer_quotes(store)
+    """Return open future-item offers with INR prices, lot bounds and buy dates."""
+    offers = open_offers(latest_offer_quotes(store), store.config.as_of)
     products = (
         store.table("products").drop(columns="min_units").rename(columns={"name": "product_name"})
     )

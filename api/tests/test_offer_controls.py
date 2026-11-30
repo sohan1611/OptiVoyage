@@ -10,6 +10,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from optivoyage.domain.time import week_start
+from optivoyage.optimize.economics import latest_offer_quotes
 from optivoyage.pipeline.planning import PlanningContext
 from optivoyage_api.db.models import AuditLog, Plan, PlanLine
 from optivoyage_api.schemas.analytics import FrontierRequest
@@ -81,12 +82,14 @@ def test_shortlist_exclusion_and_locks_on_plans_and_frontier(client: TestClient)
 def test_infeasible_offer_controls_return_422_without_writing(client: TestClient) -> None:
     app = client.app
     context = cast(PlanningContext, app.state.planning_context)
-    open_mask = context.items["buy_by"] >= week_start(context.store.config.as_of)
+    decision = week_start(context.store.config.as_of)
+    open_mask = context.items["buy_by"] >= decision
     current = next(context.items.loc[open_mask].itertuples(index=False))
     multi_unit = next(
         context.items.loc[open_mask & (context.items["lot_size"] > 1)].itertuples(index=False)
     )
-    closed = str(context.items.loc[~open_mask, "offer_id"].iloc[0])
+    quotes = latest_offer_quotes(context.store)
+    closed = str(quotes.loc[quotes["buy_by"] < decision, "offer_id"].iloc[0])
     lot_size = int(current.lot_size)
     minimum = (int(current.min_units) + lot_size - 1) // lot_size * lot_size
     locks = {current.offer_id: max(lot_size, minimum)}

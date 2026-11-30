@@ -23,7 +23,7 @@ from optivoyage.optimize._portfolio import prepare_data, risk_objective
 from optivoyage.optimize.greedy import allocate_greedy
 from optivoyage.optimize.milp import PortfolioSolution
 from optivoyage.pipeline import planning
-from optivoyage.pipeline.planning import PlanningContext, PlanParameters
+from optivoyage.pipeline.planning import EmptyReason, PlanningContext, PlanParameters
 from optivoyage.twin.simulator import TwinOutput
 
 
@@ -90,6 +90,40 @@ def test_budget_profit_and_determinism(context: PlanningContext) -> None:
     assert profits == sorted(profits)
     parameters = PlanParameters(1_000_000)
     assert context.make_plan(parameters).lines == context.make_plan(parameters).lines
+
+
+@pytest.mark.parametrize("mode", ["fast", "exact"])
+def test_plans_only_buy_open_offers(context: PlanningContext, mode: str) -> None:
+    request = PlanParameters(50_000_000, mode=mode)
+    solve = context.make_plan if mode == "fast" else context.make_exact_plan
+
+    plan = solve(request)
+
+    assert plan.lines
+    decision = week_start(context.store.config.as_of).date()
+    assert all(line.buy_by >= decision for line in plan.lines)
+
+
+def test_planning_with_only_expired_quotes(tmp_path: Path, tiny_twin: TwinOutput) -> None:
+    decision = week_start(tiny_twin.config.as_of)
+    observed = tiny_twin.observed.copy()
+    offers = observed["allotment_offers"]
+    observed["allotment_offers"] = offers.loc[
+        offers["offer_week"] < decision - pd.Timedelta(weeks=1)
+    ]
+    write_dataset(replace(tiny_twin, observed=observed), tmp_path)
+    context = PlanningContext.build(DatasetStore.open(tmp_path, "tiny"), forecaster="baseline")
+    fast = context.make_plan(PlanParameters(50_000_000))
+    request = PlanParameters(50_000_000, mode="exact")
+    exact = context.make_exact_plan(request)
+    points, _ = context.frontier(request, risk_aversions=(0.5,))
+
+    assert context.opportunities().total == 0
+    for plan in (fast, exact, points[0][1]):
+        assert plan.lines == ()
+        assert plan.empty_reason is EmptyReason.NO_OPEN_OFFERS
+    risk = context.simulate_risk(exact.lines, plan_id="empty", n_scenarios=100, seed=8)
+    assert risk["expected_profit"] == 0
 
 
 def test_filters_and_empty(context: PlanningContext) -> None:

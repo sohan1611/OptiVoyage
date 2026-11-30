@@ -5,8 +5,7 @@ from collections.abc import Iterable
 import pandas as pd
 
 from optivoyage.data.store import DatasetStore
-from optivoyage.domain.time import week_start
-from optivoyage.optimize.economics import latest_market_quotes, latest_offer_quotes
+from optivoyage.optimize.economics import latest_market_quotes, latest_offer_quotes, open_offers
 
 
 def _range(values: pd.Series, *, dates: bool = False) -> dict[str, object] | None:
@@ -39,10 +38,8 @@ def supplier_scorecards(
     if destination_id is not None or kind is not None:
         suppliers = suppliers.loc[suppliers["supplier_id"].isin(matching["supplier_id"])]
 
-    offers = latest_offer_quotes(store)
-    offers = offers.loc[
-        (offers["buy_by"] >= week_start(store.config.as_of)) & (offers["available_units"] > 0)
-    ].merge(
+    offers = open_offers(latest_offer_quotes(store), store.config.as_of)
+    offers = offers.loc[offers["available_units"] > 0].merge(
         matching[["product_id", "supplier_id", "kind"]], on="product_id", validate="many_to_one"
     )
     quotes = latest_market_quotes(store)

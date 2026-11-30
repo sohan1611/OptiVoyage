@@ -5,11 +5,13 @@ import shutil
 from dataclasses import replace
 from pathlib import Path
 from time import perf_counter
+from unittest.mock import patch
 
 import numpy as np
 import pandas as pd
 import pytest
 import yaml
+from numpy.typing import NDArray
 from typer.testing import CliRunner
 
 from optivoyage.backtest import (
@@ -42,46 +44,45 @@ BUDGET = 50_000_000.0
 CONTRACT = Path(__file__).resolve().parents[3] / "docs" / "api" / "openapi-v1.yaml"
 DEST_SHARE, SUPPLIER_SHARE = 0.25, 0.2
 
-# Fixed-seed preset windows, INR (realized profit, spend) in StrategyId order.
-# The published decision moved to 12 weeks before travel.
+# Fixed-seed 12-week decisions with open quotes, INR (realized profit, spend) in StrategyId order.
 PRESET_OUTCOMES = {
     "tiny": {
         "summer_2026": (
-            (-47113.89429947734, 35271005.63946756),
-            (-818094.0637593716, 39598021.031000614),
-            (2689932.7914258577, 19592154.612425316),
-            (2166287.542260116, 15299924.454729533),
-            (4488017.191477902, 31036705.560035363),
+            (877498.9511064738, 13347910.288512584),
+            (-503050.7412479818, 19168506.695618734),
+            (1273515.7383705731, 8683516.557313219),
+            (1052845.0550016956, 6859329.807386351),
+            (2162828.3708585277, 13349290.262213755),
         ),
     },
     "small": {
         "summer_2025": (
-            (4387706.91342774, 35108721.36862101),
-            (3778827.5305869766, 29598249.82451897),
-            (7794466.669152997, 49993512.35857003),
-            (8081511.25671453, 49971790.523627736),
-            (12587775.292485468, 49999968.54132195),
+            (5241181.224309884, 42797612.85691042),
+            (4933932.45769041, 38603138.298112966),
+            (7008767.794899546, 49994806.68502494),
+            (6921442.118006498, 49999751.53076123),
+            (10689883.521215044, 49999885.35766345),
         ),
         "diwali_2025": (
-            (5970702.995895773, 41023276.64948406),
-            (6210796.065396652, 39265105.9565785),
-            (8116219.383161165, 49996555.59020759),
-            (9374835.995498665, 49989296.00646902),
-            (12473928.37984237, 49999874.11619922),
+            (6491197.868003108, 47822431.11804085),
+            (6783341.033758439, 47699766.85487494),
+            (7431806.892364152, 44818230.13147245),
+            (6525433.465530328, 38961810.73932423),
+            (10587666.047695145, 49999761.61295925),
         ),
         "christmas_2025": (
-            (5330194.252422512, 38362516.2941881),
-            (4755925.598063648, 34025483.64112813),
-            (7109915.408336289, 49996522.13783506),
-            (7537566.15277718, 49989319.55084849),
-            (12169153.282298505, 49999952.36204265),
+            (5922799.859976761, 46296178.62549882),
+            (5960859.44797232, 45906522.7449993),
+            (6069253.949458554, 49993500.57093543),
+            (5988203.944286428, 49999967.60884565),
+            (9729432.83297401, 49999966.799879156),
         ),
         "summer_2026": (
-            (4669389.462848984, 36313719.87899744),
-            (4092240.0144403763, 28350467.42527223),
-            (8770557.685697839, 49990812.56569851),
-            (8652246.040515542, 49998112.91125818),
-            (13084423.776726, 49999997.800971024),
+            (5079143.5326205045, 38079815.024909295),
+            (5892623.473905332, 39620026.61056184),
+            (8333395.02966588, 49999267.6263845),
+            (8247715.639387719, 49972051.69397723),
+            (11871176.660540737, 49999847.24766085),
         ),
     },
 }
@@ -95,6 +96,34 @@ def _assert_preset_outcomes(report: BacktestReport, preset: str) -> None:
         profit, spend = expected[row.season.value][index]
         assert row.realized_profit == pytest.approx(profit, rel=1e-8, abs=1e-5)
         assert row.spend == pytest.approx(spend, rel=1e-8, abs=1e-5)
+
+
+def _run_with_open_offer_checks(store: DatasetStore, backtest: BacktestRequest) -> BacktestReport:
+    def check_decision(
+        strategy: StrategyId,
+        context: SeasonContext,
+        request: BacktestRequest,
+        *,
+        destination_share: float,
+        supplier_share: float,
+        realized: Realized | None = None,
+    ) -> NDArray[np.int64]:
+        quantity = decide(
+            strategy,
+            context,
+            request,
+            destination_share=destination_share,
+            supplier_share=supplier_share,
+            realized=realized,
+        )
+        bought = context.items.loc[quantity > 0, "buy_by"]
+        assert bought.ge(context.window.decision_date).all(), (context.window.season, strategy)
+        return quantity
+
+    with patch("optivoyage.backtest.runner.decide", new=check_decision):
+        report = run_backtest(store, backtest)
+    assert {row.season for row in report.results if row.spend > 0} == set(backtest.seasons)
+    return report
 
 
 @pytest.fixture(scope="module")
@@ -116,7 +145,7 @@ def request_(store: DatasetStore) -> BacktestRequest:
 
 @pytest.fixture(scope="module")
 def report(store: DatasetStore, request_: BacktestRequest) -> BacktestReport:
-    return run_backtest(store, request_)
+    return _run_with_open_offer_checks(store, request_)
 
 
 @pytest.fixture(scope="module")
@@ -553,7 +582,9 @@ def test_small_preset_backtest(tmp_path: Path) -> None:
         SeasonId.SUMMER_2026,
     )
     started = perf_counter()
-    report = run_backtest(store, BacktestRequest(budget=BUDGET, seed=7, seasons=seasons))
+    report = _run_with_open_offer_checks(
+        store, BacktestRequest(budget=BUDGET, seed=7, seasons=seasons)
+    )
     _assert_preset_outcomes(report, "small")
     seconds = perf_counter() - started
     summary = {row.strategy: row for row in report.summary}

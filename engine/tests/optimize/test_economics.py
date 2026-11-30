@@ -1,14 +1,21 @@
 """Observed offer selection, pricing and recovery arithmetic."""
 
 from dataclasses import replace
+from datetime import date
 from pathlib import Path
 
 import pandas as pd
 import pytest
 
 from optivoyage.data.store import DatasetStore, write_dataset
-from optivoyage.optimize.economics import build_economics
+from optivoyage.optimize.economics import build_economics, open_offers
 from optivoyage.twin.simulator import TwinOutput
+
+
+def test_open_offers_includes_the_decision_monday() -> None:
+    offers = pd.DataFrame({"buy_by": pd.to_datetime(["2026-11-22", "2026-11-23", "2026-11-30"])})
+
+    pd.testing.assert_frame_equal(open_offers(offers, date(2026, 11, 25)), offers.iloc[1:])
 
 
 def test_observed_economics(tmp_path: Path, tiny_twin: TwinOutput) -> None:

@@ -17,6 +17,7 @@ import type {
   JobAccepted,
   SubmittedJob,
   SupplierParams,
+  ImportPlan,
 } from './types';
 
 export class ApiError extends Error {
@@ -100,7 +101,51 @@ async function createPlan(body: PlanInput, signal?: AbortSignal, key?: string) {
   return 'job_id' in data ? submitted(data, result.response) : data;
 }
 
+/** Sends uploads as multipart form data; the typed body only satisfies the contract shape. */
+function uploadForm(
+  files: readonly File[],
+  fields: Record<string, string> = {},
+) {
+  const form = new FormData();
+  for (const [key, value] of Object.entries(fields)) form.append(key, value);
+  for (const file of files) form.append('files', file, file.name);
+  return () => form;
+}
+
 export const api = {
+  importSchema: async (signal?: AbortSignal) =>
+    unwrap(await client.GET('/imports/schema', { signal })),
+  importedDatasets: async (signal?: AbortSignal) =>
+    unwrap(await client.GET('/imports/datasets', { signal })),
+  previewImport: async (files: readonly File[]) =>
+    unwrap(
+      await client.POST('/imports/preview', {
+        body: { files: [] },
+        bodySerializer: uploadForm(files),
+      }),
+    ),
+  validateImport: async (plan: ImportPlan, files: readonly File[]) => {
+    const fields = { plan: JSON.stringify(plan) };
+    return unwrap(
+      await client.POST('/imports/validate', {
+        body: { ...fields, files: [] },
+        bodySerializer: uploadForm(files, fields),
+      }),
+    );
+  },
+  publishImport: async (
+    plan: ImportPlan,
+    name: string,
+    files: readonly File[],
+  ) => {
+    const fields = { plan: JSON.stringify(plan), name };
+    return unwrap(
+      await client.POST('/imports', {
+        body: { ...fields, files: [] },
+        bodySerializer: uploadForm(files, fields),
+      }),
+    );
+  },
   assistantChat: async (body: AssistantRequest, signal?: AbortSignal) =>
     unwrap(await client.POST('/assistant/chat', { body, signal })),
   health: async (signal?: AbortSignal) =>

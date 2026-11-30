@@ -82,6 +82,16 @@ class Issue:
     table: str
     code: str
     message: str
+    rows: tuple[int, ...] = ()
+    """Up to five example data rows, numbered from 1 across the table's sources in file order."""
+
+
+ROW_SAMPLES = 5
+
+
+def _rows(mask: "pd.Series[bool]") -> tuple[int, ...]:
+    """Return the first sample rows of a boolean mask over a source-ordered frame."""
+    return tuple(int(index) + 1 for index in mask[mask.fillna(False)].index[:ROW_SAMPLES])
 
 
 @dataclass(slots=True)
@@ -100,9 +110,17 @@ class ValidationReport:
         """Return true when warnings are the only diagnostics."""
         return not any(issue.severity == "error" for issue in self.issues)
 
-    def add(self, table: str, code: str, message: str, *, warning: bool = False) -> None:
-        """Append an error, or a nonblocking warning, without logging source rows."""
-        self.issues.append(Issue("warning" if warning else "error", table, code, message))
+    def add(
+        self,
+        table: str,
+        code: str,
+        message: str,
+        *,
+        warning: bool = False,
+        rows: tuple[int, ...] = (),
+    ) -> None:
+        """Append an error or nonblocking warning; rows are positions, never source values."""
+        self.issues.append(Issue("warning" if warning else "error", table, code, message, rows))
 
 
 def validate_name(name: str) -> str:
@@ -141,7 +159,11 @@ def _read_sources(base: Path, spec: TableMapping) -> tuple[pd.DataFrame, list[di
             raise ValueError("Sources must be CSV or Parquet files")
         frames.append(frame)
         provenance.append(
-            {"file": str(path.resolve()), "sha256": hashlib.sha256(payload).hexdigest()}
+            {
+                "file": str(path.resolve()),
+                "sha256": hashlib.sha256(payload).hexdigest(),
+                "rows": str(len(frame)),
+            }
         )
     return pd.concat(frames, ignore_index=True), provenance
 
@@ -250,7 +272,10 @@ def _transform(
                 }
             ):
                 report.add(
-                    name, "negative_values", f"{column}: negative quantities/prices are forbidden"
+                    name,
+                    "negative_values",
+                    f"{column}: negative quantities/prices are forbidden",
+                    rows=_rows(converted < 0),
                 )
         elif dtype == "bool":
             converted = (
@@ -264,19 +289,33 @@ def _transform(
             invalid = pd.Series(False, index=values.index)
         if invalid.any():
             report.add(
-                name, "type_errors", f"{column}: {int(invalid.sum())} invalid {dtype} values"
+                name,
+                "type_errors",
+                f"{column}: {int(invalid.sum())} invalid {dtype} values",
+                rows=_rows(invalid),
             )
         if not contract.nullable and frame[column].isna().any():
             report.add(
                 name,
                 "required_nulls",
                 f"{column}: {int(frame[column].isna().sum())} nulls in required field",
+                rows=_rows(frame[column].isna()),
             )
         if contract.unique and frame[column].duplicated().any():
-            report.add(name, "duplicate_keys", f"Duplicate key: {column}")
+            report.add(
+                name,
+                "duplicate_keys",
+                f"Duplicate key: {column}",
+                rows=_rows(frame[column].duplicated(keep=False)),
+            )
     keys = schema.unique
     if keys and set(keys) <= set(frame.columns) and frame.duplicated(subset=keys).any():
-        report.add(name, "duplicate_keys", f"Duplicate key: {keys}")
+        report.add(
+            name,
+            "duplicate_keys",
+            f"Duplicate key: {keys}",
+            rows=_rows(frame.duplicated(subset=keys, keep=False)),
+        )
     return frame
 
 
@@ -399,8 +438,12 @@ def validate_mapping(path: Path) -> ValidationReport:
                     report.tables[name] = CONTRACTS[name].validate(frame, lazy=True)
                 except pandera.errors.SchemaErrors as exc:
                     failures = exc.failure_cases
-                    for check, count in failures.groupby("check", dropna=False).size().items():
-                        report.add(name, "contract", f"{check}: {count} contract failures")
+                    for check, group in failures.groupby("check", dropna=False):
+                        indexes = pd.to_numeric(group["index"], errors="coerce").dropna()
+                        rows = tuple(sorted({int(i) + 1 for i in indexes}))[:ROW_SAMPLES]
+                        report.add(
+                            name, "contract", f"{check}: {len(group)} contract failures", rows=rows
+                        )
             if name in REQUIRED_TABLES and frame.empty:
                 report.add(name, "empty_table", "Required table must contain observations")
         except (OSError, ValueError, TypeError) as exc:

@@ -120,6 +120,11 @@ const proofRoute = createRoute({
   path: 'proof',
   component: lazyRouteComponent(() => import('@/pages/proof')),
 });
+const dataSourcesRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: 'data-sources',
+  component: lazyRouteComponent(() => import('@/pages/data-sources')),
+});
 const settingsRoute = createRoute({
   getParentRoute: () => appRoute,
   path: 'settings',
@@ -145,6 +150,7 @@ const routeTree = rootRoute.addChildren([
     pricingRoute,
     liveOpsRoute,
     proofRoute,
+    dataSourcesRoute,
     settingsRoute,
     appNotFoundRoute,
   ]),

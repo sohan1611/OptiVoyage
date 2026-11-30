@@ -42,6 +42,8 @@ class Settings(BaseSettings):
     job_workers: int = Field(2, ge=1)
     job_ttl_seconds: float = Field(3600, gt=0)
     job_queue_capacity: int = Field(32, ge=1)
+    import_max_files: int = Field(20, ge=1)
+    import_max_bytes: int = Field(20_000_000, ge=1)
     seed: int = 7
     preset: str = "small"
     dataset: str | None = None

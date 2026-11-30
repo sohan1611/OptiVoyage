@@ -810,6 +810,171 @@ paths:
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
+  /imports/schema:
+    get:
+      operationId: getImportSchema
+      tags: [imports]
+      summary: Describe importable tables, columns, rules, limits, a template plan and whether publishing is available.
+      responses:
+        "200":
+          description: ImportSchema
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ImportSchema'}
+        "503":
+          description: No dataset bootstrapped
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+  /imports/preview:
+    post:
+      operationId: previewImport
+      tags: [imports]
+      summary: Detect columns in uploaded files and suggest their table and column mapping.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [files]
+              properties:
+                files: {type: array, items: {type: string, format: binary}, description: 'CSV or Parquet files, by file name.'}
+      responses:
+        "200":
+          description: ImportPreview
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ImportPreview'}
+        "413":
+          description: Too many files or upload too large
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "415":
+          description: Only CSV or Parquet files are accepted
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "422":
+          description: Invalid file name, plan or import
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "429":
+          description: Another import is being checked
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+  /imports/validate:
+    post:
+      operationId: validateImport
+      tags: [imports]
+      summary: Dry run that checks mapped files against the data contract without storing anything.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [plan, files]
+              properties:
+                plan: {type: string, contentMediaType: application/json, description: ImportPlan as JSON.}
+                files: {type: array, items: {type: string, format: binary}, description: 'CSV or Parquet files, by file name.'}
+      responses:
+        "200":
+          description: ImportValidation
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ImportValidation'}
+        "413":
+          description: Too many files or upload too large
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "415":
+          description: Only CSV or Parquet files are accepted
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "422":
+          description: Invalid file name, plan or import
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "429":
+          description: Another import is being checked
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+  /imports:
+    post:
+      operationId: publishImport
+      tags: [imports]
+      summary: Validate and atomically store a named dataset; invalid imports store nothing.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [plan, name, files]
+              properties:
+                plan: {type: string, contentMediaType: application/json, description: ImportPlan as JSON.}
+                name: {type: string, description: 'Lowercase dataset name (letters, digits, - or _).'}
+                files: {type: array, items: {type: string, format: binary}, description: 'CSV or Parquet files, by file name.'}
+      responses:
+        "201":
+          description: ImportedDataset
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ImportedDataset'}
+        "403":
+          description: Publishing is disabled on this server
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "409":
+          description: A dataset with this name holds different content
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "413":
+          description: Too many files or upload too large
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "415":
+          description: Only CSV or Parquet files are accepted
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "422":
+          description: Invalid file name, plan or import
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "429":
+          description: Another import is being checked
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+  /imports/datasets:
+    get:
+      operationId: listImportedDatasets
+      tags: [imports]
+      summary: List published imports and the dataset this server is planning on.
+      responses:
+        "200":
+          description: ImportedDatasetList
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ImportedDatasetList'}
+        "503":
+          description: No dataset bootstrapped
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
 components:
   parameters:
     IdempotencyKey:
@@ -1909,3 +2074,158 @@ components:
         version: {type: integer, minimum: 0.0}
         rows: {items: {$ref: '#/components/schemas/InventoryLedgerRow'}, type: array}
         totals: {$ref: '#/components/schemas/InventoryLedgerTotals'}
+    ImportScalar: {anyOf: [{type: string}, {type: integer}, {type: number}, {type: boolean}, {type: 'null'}]}
+    ImportColumn:
+      type: object
+      description: One canonical column analysts map a source column or constant onto.
+      required: [name, type, required, unique, unit, rules]
+      properties:
+        name: {type: string}
+        type: {type: string, enum: [text, integer, number, date, boolean]}
+        required: {type: boolean, description: False when blank values are allowed.}
+        unique: {type: boolean}
+        unit: {anyOf: [{type: string}, {type: 'null'}], description: 'INR, units or ISO Monday week where it applies.'}
+        rules: {items: {type: string}, type: array, description: 'Allowed values, identifier pattern or minimums.'}
+    ImportTable:
+      type: object
+      description: One importable public table and the contract its rows must satisfy.
+      required: [name, required, group, keys, rules, columns]
+      properties:
+        name: {type: string}
+        required: {type: boolean}
+        group: {type: string, enum: [catalog, observed]}
+        keys: {items: {type: string}, type: array, description: Columns that must be unique together.}
+        rules: {items: {type: string}, type: array}
+        columns: {items: {$ref: '#/components/schemas/ImportColumn'}, type: array}
+    ImportTableMapping:
+      type: object
+      description: How one or more uploaded files become one canonical table.
+      required: [files]
+      additionalProperties: false
+      properties:
+        files: {items: {type: string}, type: array, minItems: 1, description: Uploaded file names for this table.}
+        rename: {additionalProperties: {type: string}, type: object, description: Source to canonical column.}
+        constants: {additionalProperties: {$ref: '#/components/schemas/ImportScalar'}, type: object}
+        date_formats: {additionalProperties: {type: string}, type: object}
+        scale: {additionalProperties: {type: number}, type: object}
+        value_maps: {additionalProperties: {additionalProperties: {$ref: '#/components/schemas/ImportScalar'}, type: object}, type: object}
+    ImportPlan:
+      type: object
+      description: Dataset clock and table mappings for a dry run or publication.
+      required: [history_start, as_of, horizon_end, tables]
+      additionalProperties: false
+      properties:
+        history_start: {type: string, format: date}
+        as_of: {type: string, format: date}
+        horizon_end: {type: string, format: date}
+        max_lead_weeks: {type: integer, minimum: 1.0, default: 26}
+        tables: {additionalProperties: {$ref: '#/components/schemas/ImportTableMapping'}, type: object}
+    ImportSchema:
+      type: object
+      description: Everything a guided import needs before any file is uploaded.
+      required: [tables, accepted_extensions, max_files, max_total_bytes, clock_rules, publish, template_plan]
+      properties:
+        tables: {items: {$ref: '#/components/schemas/ImportTable'}, type: array}
+        accepted_extensions: {items: {type: string}, type: array}
+        max_files: {type: integer}
+        max_total_bytes: {type: integer}
+        clock_rules: {items: {type: string}, type: array}
+        publish: {$ref: '#/components/schemas/Capability'}
+        template_plan: {$ref: '#/components/schemas/ImportPlan', description: 'Starting plan: one file named after each table and this server''s dataset clock.'}
+    ImportSourceColumn:
+      type: object
+      description: One column found in an uploaded file, with a few display samples.
+      required: [name, samples]
+      properties:
+        name: {type: string}
+        samples: {items: {type: string}, type: array}
+    ImportFilePreview:
+      type: object
+      description: Detected structure of one uploaded file and the best-matching target table.
+      required: [file, rows, columns, suggested_table, suggested_rename]
+      properties:
+        file: {type: string}
+        rows: {type: integer}
+        columns: {items: {$ref: '#/components/schemas/ImportSourceColumn'}, type: array}
+        suggested_table: {anyOf: [{type: string}, {type: 'null'}]}
+        suggested_rename: {additionalProperties: {type: string}, type: object, description: 'Source column to canonical column, matched by normalized name.'}
+    ImportPreview:
+      type: object
+      description: Previews for every uploaded file, in upload order.
+      required: [files]
+      properties:
+        files: {items: {$ref: '#/components/schemas/ImportFilePreview'}, type: array}
+    ImportIssue:
+      type: object
+      description: One diagnostic; rows are example data-row numbers, never source values.
+      required: [severity, table, code, message, rows]
+      properties:
+        severity: {type: string, enum: [error, warning]}
+        table: {type: string}
+        code: {type: string}
+        message: {type: string}
+        rows: {items: {type: integer}, type: array}
+    ImportTableSummary:
+      type: object
+      description: Rows that would be stored for one public table.
+      required: [table, supplied, rows]
+      properties:
+        table: {type: string}
+        supplied: {type: boolean}
+        rows: {type: integer}
+    ImportSourceSummary:
+      type: object
+      description: Fingerprint of one uploaded file used by a table.
+      required: [table, file, rows, sha256]
+      properties:
+        table: {type: string}
+        file: {type: string}
+        rows: {type: integer}
+        sha256: {type: string}
+    ImportCoverage:
+      type: object
+      description: Observed date coverage for one product in one observed table.
+      required: [table, product_id, completed_stay_weeks]
+      properties:
+        table: {type: string}
+        product_id: {type: string}
+        completed_stay_weeks: {type: integer}
+        event_start: {anyOf: [{type: string, format: date}, {type: 'null'}]}
+        event_end: {anyOf: [{type: string, format: date}, {type: 'null'}]}
+        stay_start: {anyOf: [{type: string, format: date}, {type: 'null'}]}
+        stay_end: {anyOf: [{type: string, format: date}, {type: 'null'}]}
+    ImportValidation:
+      type: object
+      description: 'Dry-run result: nothing is stored, whether or not the import is valid.'
+      required: [valid, errors, warnings, history_weeks, issues, tables, sources, coverage]
+      properties:
+        valid: {type: boolean}
+        errors: {type: integer}
+        warnings: {type: integer}
+        history_weeks: {type: integer}
+        issues: {items: {$ref: '#/components/schemas/ImportIssue'}, type: array}
+        tables: {items: {$ref: '#/components/schemas/ImportTableSummary'}, type: array}
+        sources: {items: {$ref: '#/components/schemas/ImportSourceSummary'}, type: array}
+        coverage: {items: {$ref: '#/components/schemas/ImportCoverage'}, type: array}
+    ImportedDataset:
+      type: object
+      description: A published dataset; file names only, never server paths.
+      required: [name, as_of, history_start, horizon_end, created_at, content_hash, rows, sources, active, activation]
+      properties:
+        name: {type: string}
+        as_of: {type: string, format: date}
+        history_start: {type: string, format: date}
+        horizon_end: {type: string, format: date}
+        created_at: {anyOf: [{type: string}, {type: 'null'}]}
+        content_hash: {type: string}
+        rows: {additionalProperties: {type: integer}, type: object}
+        sources: {items: {$ref: '#/components/schemas/ImportSourceSummary'}, type: array}
+        active: {type: boolean}
+        activation: {type: string}
+    ImportedDatasetList:
+      type: object
+      description: Published datasets, newest first, and the dataset this server is planning on.
+      required: [active_dataset, items]
+      properties:
+        active_dataset: {type: string}
+        items: {items: {$ref: '#/components/schemas/ImportedDataset'}, type: array}

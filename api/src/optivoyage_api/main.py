@@ -18,6 +18,7 @@ from optivoyage_api.errors import register_problem_handlers
 from optivoyage_api.routers.analytics import router as analytics_router
 from optivoyage_api.routers.assistant import router as assistant_router
 from optivoyage_api.routers.health import create_router
+from optivoyage_api.routers.imports import router as imports_router
 from optivoyage_api.routers.intelligence import router as intelligence_router
 from optivoyage_api.routers.m4 import router as m4_router
 from optivoyage_api.routers.planning import router
@@ -157,6 +158,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(router, prefix="/api/v1")
     application.include_router(intelligence_router, prefix="/api/v1")
     application.include_router(m4_router, prefix="/api/v1")
+    application.include_router(imports_router, prefix="/api/v1")
     return application
 
 

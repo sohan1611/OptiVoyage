@@ -1,0 +1,821 @@
+{
+  "tables": [
+    {
+      "name": "destinations",
+      "required": true,
+      "group": "catalog",
+      "keys": [],
+      "rules": ["Monday weeks"],
+      "columns": [
+        {
+          "name": "destination_id",
+          "type": "text",
+          "required": true,
+          "unique": true,
+          "unit": null,
+          "rules": ["Lowercase identifier (letters, digits, - or _)"]
+        },
+        {
+          "name": "name",
+          "type": "text",
+          "required": true,
+          "unique": false,
+          "unit": null,
+          "rules": []
+        },
+        {
+          "name": "country",
+          "type": "text",
+          "required": true,
+          "unique": false,
+          "unit": null,
+          "rules": []
+        },
+        {
+          "name": "region",
+          "type": "text",
+          "required": true,
+          "unique": false,
+          "unit": null,
+          "rules": [
+            "One of: central_asia, east_india, islands_india, middle_east, north_india, northeast_india, south_asia, south_india, southeast_asia, west_india"
+          ]
+        },
+        {
+          "name": "dest_type",
+          "type": "text",
+          "required": true,
+          "unique": false,
+          "unit": null,
+          "rules": [
+            "One of: backwater, beach, city, desert, heritage, hill, island, spiritual"
+          ]
+        },
+        {
+          "name": "airport",
+          "type": "text",
+          "required": true,
+          "unique": false,
+          "unit": null,
+          "rules": []
+        },
+        {
+          "name": "lat",
+          "type": "number",
+          "required": true,
+          "unique": false,
+          "unit": null,
+          "rules": ["At least -90", "At most 90"]
+        },
+        {
+          "name": "lon",
+          "type": "number",
+          "required": true,
+          "unique": false,
+          "unit": null,
+          "rules": ["At least -180", "At most 180"]
+        },
+        {
+          "name": "currency",
+          "type": "text",
+          "required": true,
+          "unique": false,
+          "unit": null,
+          "rules": []
+        },
+        {
+          "name": "seasonality_profile",
+          "type": "text",
+          "required": true,
+          "unique": false,
+          "unit": null,
+          "rules": [
+            "One of: beach_india, city_india, desert_winter, europe_summer, heritage_india, hill_india, hill_international, himalaya_summer, island_india, kerala, maldives, middle_east, southeast_asia, southeast_asia_beach, spiritual"
+          ]
+        },
+        {
+          "name": "demand_index",
+          "type": "number",
+          "required": true,
+          "unique": false,
+          "unit": null,
+          "rules": ["At least 0"]
+        },
+        {
+          "name": "growth_rate",
+          "type": "number",
+          "required": true,
+          "unique": false,
+          "unit": "INR",
+          "rules": []
+        },
+        {
+          "name": "price_level",
+          "type": "number",
+          "required": true,
+          "unique": false,
+          "unit": "INR",
+          "rules": ["At least 0"]
+        },
+        {
+          "name": "is_international",
+          "type": "boolean",
+          "required": true,
+          "unique": false,
+          "unit": null,
+          "rules": []
+        }
+      ]
+    },
+    {
+      "name": "suppliers",
+      "required": true,
+      "group": "catalog",
+      "keys": [],
+      "rules": ["Monday weeks"],
+      "columns": [
+        {
+          "name": "supplier_id",
+          "type": "text",
+          "required": true,
+          "unique": true,
+          "unit": null,
+          "rules": ["Lowercase identifier (letters, digits, - or _)"]
+        },
+        {
+          "name": "name",
+          "type": "text",
+          "required": true,
+          "unique": false,
+          "unit": null,
+          "rules": []
+        },
+        {
+          "name": "kind",
+          "type": "text",
+          "required": true,
+          "unique": false,
+          "unit": null,
+          "rules": ["One of: airline, hotel_group"]
+        },
+        {
+          "name": "release_days",
+          "type": "integer",
+          "required": true,
+          "unique": false,
+          "unit": "days",
+          "rules": ["At least 0"]
+        },
+        {
+          "name": "refund_share",
+          "type": "number",
+          "required": true,
+          "unique": false,
+          "unit": null,
+          "rules": ["At least 0", "At most 1"]
+        },
+        {
+          "name": "payment_terms",
+          "type": "text",
+          "required": true,
+          "unique": false,
+          "unit": null,
+          "rules": ["One of: deferred, prepaid"]
+        },
+        {
+          "name": "currency",
+          "type": "text",
+          "required": true,
+          "unique": false,
+          "unit": null,
+          "rules": []
+        }
+      ]
+    },
+    {
+      "name": "products",
+      "required": true,
+      "group": "catalog",
+      "keys": [],
+      "rules": ["Product shape", "Monday weeks"],
+      "columns": [
+        {
+          "name": "product_id",
+          "type": "text",
+          "required": true,
+          "unique": true,
+          "unit": null,
+          "rules": ["Lowercase identifier (letters, digits, - or _)"]
+        },
+        {
+          "name": "kind",
+          "type": "text",
+          "required": true,
+          "unique": false,
+          "unit": null,
+          "rules": ["One of: flight_block, hotel_room"]
+        },
+        {
+          "name": "destination_id",
+          "type": "text",
+          "required": true,
+          "unique": false,
+          "unit": null,
+          "rules": ["Lowercase identifier (letters, digits, - or _)"]
+        },
+        {
+          "name": "supplier_id",
+          "type": "text",
+          "required": true,
+          "unique": false,
+          "unit": null,
+          "rules": ["Lowercase identifier (letters, digits, - or _)"]
+        },
+        {
+          "name": "name",
+          "type": "text",
+          "required": true,
+          "unique": false,
+          "unit": null,
+          "rules": []
+        },
+        {
+          "name": "star_band",
+          "type": "integer",
+          "required": false,
+          "unique": false,
+          "unit": null,
+          "rules": ["At least 3", "At most 5"]
+        },
+        {
+          "name": "room_type",
+          "type": "text",
+          "required": false,
+          "unique": false,
+          "unit": null,
+          "rules": ["One of: deluxe, standard"]
+        },
+        {
+          "name": "origin",
+          "type": "text",
+          "required": false,
+          "unique": false,
+          "unit": null,
+          "rules": []
+        },
+        {
+          "name": "capacity",
+          "type": "integer",
+          "required": true,
+          "unique": false,
+          "unit": "units",
+          "rules": ["At least 0"]
+        },
+        {
+          "name": "base_rate",
+          "type": "number",
+          "required": true,
+          "unique": false,
+          "unit": "INR",
+          "rules": ["At least 0"]
+        },
+        {
+          "name": "lot_size",
+          "type": "integer",
+          "required": true,
+          "unique": false,
+          "unit": "units",
+          "rules": ["At least 1"]
+        },
+        {
+          "name": "min_units",
+          "type": "integer",
+          "required": true,
+          "unique": false,
+          "unit": "units",
+          "rules": ["At least 0"]
+        }
+      ]
+    },
+    {
+      "name": "calendar_events",
+      "required": false,
+      "group": "catalog",
+      "keys": [],
+      "rules": ["Ordered dates", "Scoped values", "Monday weeks"],
+      "columns": [
+        {
+          "name": "event_id",
+          "type": "text",
+          "required": true,
+          "unique": true,
+          "unit": null,
+          "rules": ["Lowercase identifier (letters, digits, - or _)"]
+        },
+        {
+          "name": "name",
+          "type": "text",
+          "required": true,
+          "unique": false,
+          "unit": null,
+          "rules": []
+        },
+        {
+          "name": "kind",
+          "type": "text",
+          "required": true,
+          "unique": false,
+          "unit": null,
+          "rules": [
+            "One of: destination_event, festival, long_weekend, national_holiday, school_vacation"
+          ]
+        },
+        {
+          "name": "start_date",
+          "type": "date",
+          "required": true,
+          "unique": false,
+          "unit": "date",
+          "rules": []
+        },
+        {
+          "name": "end_date",
+          "type": "date",
+          "required": true,
+          "unique": false,
+          "unit": "date",
+          "rules": []
+        },
+        {
+          "name": "scope",
+          "type": "text",
+          "required": true,
+          "unique": false,
+          "unit": null,
+          "rules": ["One of: all, destination, region"]
+        },
+        {
+          "name": "scope_value",
+          "type": "text",
+          "required": false,
+          "unique": false,
+          "unit": null,
+          "rules": []
+        },
+        {
+          "name": "intensity",
+          "type": "number",
+          "required": true,
+          "unique": false,
+          "unit": null,
+          "rules": ["At least -1", "At most 3"]
+        }
+      ]
+    },
+    {
+      "name": "searches",
+      "required": false,
+      "group": "observed",
+      "keys": ["product_id", "search_week", "stay_week"],
+      "rules": ["Ordered weeks", "Sold out subset", "Monday weeks"],
+      "columns": [
+        {
+          "name": "product_id",
+          "type": "text",
+          "required": true,
+          "unique": false,
+          "unit": null,
+          "rules": ["Lowercase identifier (letters, digits, - or _)"]
+        },
+        {
+          "name": "search_week",
+          "type": "date",
+          "required": true,
+          "unique": false,
+          "unit": "ISO Monday week",
+          "rules": []
+        },
+        {
+          "name": "stay_week",
+          "type": "date",
+          "required": true,
+          "unique": false,
+          "unit": "ISO Monday week",
+          "rules": []
+        },
+        {
+          "name": "searches",
+          "type": "integer",
+          "required": true,
+          "unique": false,
+          "unit": "units",
+          "rules": ["At least 0"]
+        },
+        {
+          "name": "sold_out_searches",
+          "type": "integer",
+          "required": true,
+          "unique": false,
+          "unit": "units",
+          "rules": ["At least 0"]
+        }
+      ]
+    },
+    {
+      "name": "bookings",
+      "required": true,
+      "group": "observed",
+      "keys": ["product_id", "booking_week", "stay_week"],
+      "rules": ["Ordered weeks", "Monday weeks"],
+      "columns": [
+        {
+          "name": "product_id",
+          "type": "text",
+          "required": true,
+          "unique": false,
+          "unit": null,
+          "rules": ["Lowercase identifier (letters, digits, - or _)"]
+        },
+        {
+          "name": "booking_week",
+          "type": "date",
+          "required": true,
+          "unique": false,
+          "unit": "ISO Monday week",
+          "rules": []
+        },
+        {
+          "name": "stay_week",
+          "type": "date",
+          "required": true,
+          "unique": false,
+          "unit": "ISO Monday week",
+          "rules": []
+        },
+        {
+          "name": "units",
+          "type": "integer",
+          "required": true,
+          "unique": false,
+          "unit": "units",
+          "rules": ["At least 0"]
+        },
+        {
+          "name": "avg_price",
+          "type": "number",
+          "required": true,
+          "unique": false,
+          "unit": "INR",
+          "rules": ["At least 0"]
+        }
+      ]
+    },
+    {
+      "name": "cancellations",
+      "required": false,
+      "group": "observed",
+      "keys": ["product_id", "cancel_week", "stay_week"],
+      "rules": ["Ordered weeks", "Monday weeks"],
+      "columns": [
+        {
+          "name": "product_id",
+          "type": "text",
+          "required": true,
+          "unique": false,
+          "unit": null,
+          "rules": ["Lowercase identifier (letters, digits, - or _)"]
+        },
+        {
+          "name": "cancel_week",
+          "type": "date",
+          "required": true,
+          "unique": false,
+          "unit": "ISO Monday week",
+          "rules": []
+        },
+        {
+          "name": "stay_week",
+          "type": "date",
+          "required": true,
+          "unique": false,
+          "unit": "ISO Monday week",
+          "rules": []
+        },
+        {
+          "name": "units",
+          "type": "integer",
+          "required": true,
+          "unique": false,
+          "unit": "units",
+          "rules": ["At least 0"]
+        }
+      ]
+    },
+    {
+      "name": "rate_quotes",
+      "required": true,
+      "group": "observed",
+      "keys": ["product_id", "quote_week", "stay_week"],
+      "rules": ["Ordered weeks", "Monday weeks"],
+      "columns": [
+        {
+          "name": "product_id",
+          "type": "text",
+          "required": true,
+          "unique": false,
+          "unit": null,
+          "rules": ["Lowercase identifier (letters, digits, - or _)"]
+        },
+        {
+          "name": "quote_week",
+          "type": "date",
+          "required": true,
+          "unique": false,
+          "unit": "ISO Monday week",
+          "rules": []
+        },
+        {
+          "name": "stay_week",
+          "type": "date",
+          "required": true,
+          "unique": false,
+          "unit": "ISO Monday week",
+          "rules": []
+        },
+        {
+          "name": "market_rate",
+          "type": "number",
+          "required": true,
+          "unique": false,
+          "unit": "INR",
+          "rules": ["At least 0"]
+        }
+      ]
+    },
+    {
+      "name": "allotment_offers",
+      "required": true,
+      "group": "observed",
+      "keys": ["product_id", "travel_week", "offer_week"],
+      "rules": ["Ordered weeks", "Monday weeks"],
+      "columns": [
+        {
+          "name": "offer_id",
+          "type": "text",
+          "required": true,
+          "unique": true,
+          "unit": null,
+          "rules": ["Lowercase identifier (letters, digits, - or _)"]
+        },
+        {
+          "name": "product_id",
+          "type": "text",
+          "required": true,
+          "unique": false,
+          "unit": null,
+          "rules": ["Lowercase identifier (letters, digits, - or _)"]
+        },
+        {
+          "name": "travel_week",
+          "type": "date",
+          "required": true,
+          "unique": false,
+          "unit": "ISO Monday week",
+          "rules": []
+        },
+        {
+          "name": "offer_week",
+          "type": "date",
+          "required": true,
+          "unique": false,
+          "unit": "ISO Monday week",
+          "rules": []
+        },
+        {
+          "name": "unit_cost",
+          "type": "number",
+          "required": true,
+          "unique": false,
+          "unit": "INR",
+          "rules": ["At least 0"]
+        },
+        {
+          "name": "block_size",
+          "type": "integer",
+          "required": true,
+          "unique": false,
+          "unit": "units",
+          "rules": ["At least 0"]
+        },
+        {
+          "name": "min_units",
+          "type": "integer",
+          "required": true,
+          "unique": false,
+          "unit": "units",
+          "rules": ["At least 0"]
+        },
+        {
+          "name": "available_units",
+          "type": "integer",
+          "required": true,
+          "unique": false,
+          "unit": "units",
+          "rules": ["At least 0"]
+        },
+        {
+          "name": "release_days",
+          "type": "integer",
+          "required": true,
+          "unique": false,
+          "unit": "days",
+          "rules": ["At least 0"]
+        },
+        {
+          "name": "refund_share",
+          "type": "number",
+          "required": true,
+          "unique": false,
+          "unit": null,
+          "rules": ["At least 0", "At most 1"]
+        }
+      ]
+    },
+    {
+      "name": "fx_rates",
+      "required": false,
+      "group": "observed",
+      "keys": ["currency", "week"],
+      "rules": ["Monday weeks"],
+      "columns": [
+        {
+          "name": "currency",
+          "type": "text",
+          "required": true,
+          "unique": false,
+          "unit": null,
+          "rules": []
+        },
+        {
+          "name": "week",
+          "type": "date",
+          "required": true,
+          "unique": false,
+          "unit": "date",
+          "rules": []
+        },
+        {
+          "name": "inr_per_unit",
+          "type": "number",
+          "required": true,
+          "unique": false,
+          "unit": "INR",
+          "rules": ["At least 0"]
+        }
+      ]
+    },
+    {
+      "name": "trend_index",
+      "required": false,
+      "group": "observed",
+      "keys": ["destination_id", "week"],
+      "rules": ["Monday weeks"],
+      "columns": [
+        {
+          "name": "destination_id",
+          "type": "text",
+          "required": true,
+          "unique": false,
+          "unit": null,
+          "rules": ["Lowercase identifier (letters, digits, - or _)"]
+        },
+        {
+          "name": "week",
+          "type": "date",
+          "required": true,
+          "unique": false,
+          "unit": "date",
+          "rules": []
+        },
+        {
+          "name": "index",
+          "type": "number",
+          "required": true,
+          "unique": false,
+          "unit": null,
+          "rules": ["At least 0"]
+        }
+      ]
+    }
+  ],
+  "accepted_extensions": [".csv", ".parquet"],
+  "max_files": 20,
+  "max_total_bytes": 20000000,
+  "clock_rules": [
+    "history_start < as_of < horizon_end; weekly dates are ISO Mondays.",
+    "Observations (bookings, searches, quotes, offers, cancellations) must be on or before as_of.",
+    "At least 64 history weeks are needed to train and evaluate a forecaster.",
+    "Money is INR; counts are whole units. Use scale to convert paise or thousands."
+  ],
+  "publish": {
+    "available": true,
+    "reason": null,
+    "alternative": null
+  },
+  "template_plan": {
+    "history_start": "2025-01-06",
+    "as_of": "2026-11-20",
+    "horizon_end": "2027-03-29",
+    "max_lead_weeks": 26,
+    "tables": {
+      "destinations": {
+        "files": ["destinations.csv"],
+        "rename": {},
+        "constants": {},
+        "date_formats": {},
+        "scale": {},
+        "value_maps": {}
+      },
+      "suppliers": {
+        "files": ["suppliers.csv"],
+        "rename": {},
+        "constants": {},
+        "date_formats": {},
+        "scale": {},
+        "value_maps": {}
+      },
+      "products": {
+        "files": ["products.csv"],
+        "rename": {},
+        "constants": {},
+        "date_formats": {},
+        "scale": {},
+        "value_maps": {}
+      },
+      "calendar_events": {
+        "files": ["calendar_events.csv"],
+        "rename": {},
+        "constants": {},
+        "date_formats": {},
+        "scale": {},
+        "value_maps": {}
+      },
+      "searches": {
+        "files": ["searches.csv"],
+        "rename": {},
+        "constants": {},
+        "date_formats": {},
+        "scale": {},
+        "value_maps": {}
+      },
+      "bookings": {
+        "files": ["bookings.csv"],
+        "rename": {},
+        "constants": {},
+        "date_formats": {},
+        "scale": {},
+        "value_maps": {}
+      },
+      "cancellations": {
+        "files": ["cancellations.csv"],
+        "rename": {},
+        "constants": {},
+        "date_formats": {},
+        "scale": {},
+        "value_maps": {}
+      },
+      "rate_quotes": {
+        "files": ["rate_quotes.csv"],
+        "rename": {},
+        "constants": {},
+        "date_formats": {},
+        "scale": {},
+        "value_maps": {}
+      },
+      "allotment_offers": {
+        "files": ["allotment_offers.csv"],
+        "rename": {},
+        "constants": {},
+        "date_formats": {},
+        "scale": {},
+        "value_maps": {}
+      },
+      "fx_rates": {
+        "files": ["fx_rates.csv"],
+        "rename": {},
+        "constants": {},
+        "date_formats": {},
+        "scale": {},
+        "value_maps": {}
+      },
+      "trend_index": {
+        "files": ["trend_index.csv"],
+        "rename": {},
+        "constants": {},
+        "date_formats": {},
+        "scale": {},
+        "value_maps": {}
+      }
+    }
+  }
+}

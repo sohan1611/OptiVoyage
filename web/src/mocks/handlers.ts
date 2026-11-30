@@ -3,6 +3,14 @@ import { assistantHandler } from './assistant-handler';
 import { createOperationsHandlers } from './operations-handlers';
 import { resetOperationsMocks } from './operations-fixtures';
 import {
+  importedDatasets,
+  importSchema,
+  previewFile,
+  publishDataset,
+  resetImportMocks,
+  validateFiles,
+} from './import-fixtures';
+import {
   mockPricing,
   mockRisk,
   mockTiming,
@@ -18,7 +26,12 @@ import { delay, http, HttpResponse } from 'msw';
 import { z } from 'zod';
 import type { components } from '@/api/schema';
 import { toFrontierRequest, toPlanRequest } from '@/api/requests';
-import type { JobAccepted, PlanResponse, Problem } from '@/api/types';
+import type {
+  ImportPlan,
+  JobAccepted,
+  PlanResponse,
+  Problem,
+} from '@/api/types';
 import {
   destinations,
   meta,
@@ -40,6 +53,7 @@ import {
 export function resetPlans() {
   resetOptimizerMocks();
   resetOperationsMocks();
+  resetImportMocks();
 }
 const date = z.iso
   .date()
@@ -146,7 +160,94 @@ export function createHandlers(browserLatency = false) {
   const pause = async () => {
     if (browserLatency) await delay(200);
   };
+  const uploads = async (request: Request) => {
+    const form = await request.formData();
+    const files = new Map<string, string>();
+    for (const value of form.getAll('files'))
+      if (typeof value !== 'string') files.set(value.name, await value.text());
+    const plan = form.get('plan');
+    const name = form.get('name');
+    return {
+      files,
+      name: typeof name === 'string' ? name : '',
+      plan: typeof plan === 'string' ? (JSON.parse(plan) as ImportPlan) : null,
+    };
+  };
   return [
+    http.get('*/api/v1/imports/schema', async () => {
+      await pause();
+      return HttpResponse.json(importSchema);
+    }),
+    http.get('*/api/v1/imports/datasets', async () => {
+      await pause();
+      return HttpResponse.json({
+        active_dataset: 'small',
+        items: importedDatasets,
+      });
+    }),
+    http.post('*/api/v1/imports/preview', async ({ request }) => {
+      await pause();
+      const { files } = await uploads(request);
+      if ([...files.keys()].some((name) => !/\.(csv|parquet)$/i.test(name)))
+        return problem(
+          415,
+          'Unsupported file type',
+          'Upload CSV or Parquet files.',
+          request.url,
+        );
+      return HttpResponse.json({
+        files: [...files].map(([name, text]) => previewFile(name, text)),
+      });
+    }),
+    http.post('*/api/v1/imports/validate', async ({ request }) => {
+      await pause();
+      const { files, plan } = await uploads(request);
+      if (!plan)
+        return problem(
+          422,
+          'Invalid import plan',
+          'plan: Field required',
+          request.url,
+        );
+      return HttpResponse.json(validateFiles(plan, files));
+    }),
+    http.post('*/api/v1/imports', async ({ request }) => {
+      await pause();
+      const { files, plan, name } = await uploads(request);
+      if (!plan)
+        return problem(
+          422,
+          'Invalid import plan',
+          'plan: Field required',
+          request.url,
+        );
+      if (['tiny', 'small', 'full'].includes(name))
+        return problem(
+          422,
+          'Invalid dataset name',
+          'Presets are reserved names.',
+          request.url,
+        );
+      const validation = validateFiles(plan, files);
+      if (!validation.valid)
+        return problem(
+          422,
+          'Import is not valid',
+          'Fix the errors shown by the dry run, then publish again.',
+          request.url,
+        );
+      const dataset = publishDataset(plan, name, validation);
+      const existing = importedDatasets.find((item) => item.name === name);
+      if (existing && existing.content_hash !== dataset.content_hash)
+        return problem(
+          409,
+          'Dataset exists',
+          `Dataset '${name}' already contains different content; import with a new name`,
+          request.url,
+        );
+      if (!existing) importedDatasets.unshift(dataset);
+      return HttpResponse.json(existing ?? dataset, { status: 201 });
+    }),
     ...createOperationsHandlers(pause),
     assistantHandler('ready', pause),
     http.get('*/api/v1/risk/stress-tests', async () => {

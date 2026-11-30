@@ -129,6 +129,7 @@ const capabilityKeys: CapabilityKey[] = [
   'unbaked_explanations',
   'unbaked_explanation_weeks',
   'concurrent_compute',
+  'import_publish',
 ];
 export const meta: MetaResponse = {
   dataset: {

@@ -11,6 +11,7 @@ import {
   Fingerprint,
   Settings,
   Building2,
+  Database,
   type LucideIcon,
 } from 'lucide-react';
 export const navigation = [
@@ -54,7 +55,10 @@ export const navigation = [
   },
   {
     group: 'Admin',
-    items: [{ slug: 'settings', title: 'Settings', icon: Settings }],
+    items: [
+      { slug: 'data-sources', title: 'Data sources', icon: Database },
+      { slug: 'settings', title: 'Settings', icon: Settings },
+    ],
   },
 ] as const;
 export type NavItem = { slug: string; title: string; icon: LucideIcon };

@@ -39,6 +39,7 @@ from optivoyage_api.services.analytics import (
 )
 from optivoyage_api.services.assistant.chat import assistant_capability
 from optivoyage_api.services.free_profile import capabilities, compute, planning_progress
+from optivoyage_api.services.imports import publish_capability
 from optivoyage_api.services.jobs import Commit, JobManager, Progress
 from optivoyage_api.services.plans import PlanCache
 from optivoyage_api.settings import Settings
@@ -82,7 +83,11 @@ def meta(context: Context, request: Request) -> MetaResponse:
         currency="INR",
         engine_version=engine_version,
         default_budget=50_000_000,
-        capabilities={**capabilities(request), "assistant": assistant_capability(settings)},
+        capabilities={
+            **capabilities(request),
+            "assistant": assistant_capability(settings),
+            "import_publish": publish_capability(settings),
+        },
         build=BuildInfo(
             api_version=api_version,
             engine_version=engine_version,

@@ -72,7 +72,19 @@ export type CapabilityKey =
   | 'oversized_risk'
   | 'unbaked_explanations'
   | 'unbaked_explanation_weeks'
-  | 'concurrent_compute';
+  | 'concurrent_compute'
+  | 'import_publish';
+export type ImportSchema = components['schemas']['ImportSchema'];
+export type ImportTable = components['schemas']['ImportTable'];
+export type ImportColumn = components['schemas']['ImportColumn'];
+export type ImportPlan = components['schemas']['ImportPlan'];
+export type ImportTableMapping = components['schemas']['ImportTableMapping'];
+export type ImportPreview = components['schemas']['ImportPreview'];
+export type ImportFilePreview = components['schemas']['ImportFilePreview'];
+export type ImportValidation = components['schemas']['ImportValidation'];
+export type ImportIssue = components['schemas']['ImportIssue'];
+export type ImportedDataset = components['schemas']['ImportedDataset'];
+export type ImportedDatasetList = components['schemas']['ImportedDatasetList'];
 // Defaulted action fields may be omitted by callers.
 export type SimActionInput = Pick<
   SimActionRequest,

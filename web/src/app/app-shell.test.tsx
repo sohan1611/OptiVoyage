@@ -162,7 +162,7 @@ describe('console shell', () => {
       ],
       ['Execute', ['Live Ops']],
       ['Evaluate', ['Proof', 'Model Lab']],
-      ['Admin', ['Settings']],
+      ['Admin', ['Data sources', 'Settings']],
     ] as const;
     for (const [label, names] of groups) {
       const region = within(nav.getByRole('region', { name: label }));

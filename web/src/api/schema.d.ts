@@ -541,6 +541,91 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/imports/schema": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Describe importable tables, columns, rules, limits, a template plan and whether publishing is available. */
+        get: operations["getImportSchema"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/imports/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Detect columns in uploaded files and suggest their table and column mapping. */
+        post: operations["previewImport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/imports/validate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Dry run that checks mapped files against the data contract without storing anything. */
+        post: operations["validateImport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/imports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Validate and atomically store a named dataset; invalid imports store nothing. */
+        post: operations["publishImport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/imports/datasets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List published imports and the dataset this server is planning on. */
+        get: operations["listImportedDatasets"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1809,6 +1894,165 @@ export interface components {
             version: number;
             rows: components["schemas"]["InventoryLedgerRow"][];
             totals: components["schemas"]["InventoryLedgerTotals"];
+        };
+        ImportScalar: string | number | boolean | null;
+        /** @description One canonical column analysts map a source column or constant onto. */
+        ImportColumn: {
+            name: string;
+            /** @enum {string} */
+            type: "text" | "integer" | "number" | "date" | "boolean";
+            /** @description False when blank values are allowed. */
+            required: boolean;
+            unique: boolean;
+            /** @description INR, units or ISO Monday week where it applies. */
+            unit: string | null;
+            /** @description Allowed values, identifier pattern or minimums. */
+            rules: string[];
+        };
+        /** @description One importable public table and the contract its rows must satisfy. */
+        ImportTable: {
+            name: string;
+            required: boolean;
+            /** @enum {string} */
+            group: "catalog" | "observed";
+            /** @description Columns that must be unique together. */
+            keys: string[];
+            rules: string[];
+            columns: components["schemas"]["ImportColumn"][];
+        };
+        /** @description How one or more uploaded files become one canonical table. */
+        ImportTableMapping: {
+            /** @description Uploaded file names for this table. */
+            files: string[];
+            /** @description Source to canonical column. */
+            rename?: {
+                [key: string]: string;
+            };
+            constants?: {
+                [key: string]: components["schemas"]["ImportScalar"];
+            };
+            date_formats?: {
+                [key: string]: string;
+            };
+            scale?: {
+                [key: string]: number;
+            };
+            value_maps?: {
+                [key: string]: {
+                    [key: string]: components["schemas"]["ImportScalar"];
+                };
+            };
+        };
+        /** @description Dataset clock and table mappings for a dry run or publication. */
+        ImportPlan: {
+            /** Format: date */
+            history_start: string;
+            /** Format: date */
+            as_of: string;
+            /** Format: date */
+            horizon_end: string;
+            /** @default 26 */
+            max_lead_weeks: number;
+            tables: {
+                [key: string]: components["schemas"]["ImportTableMapping"];
+            };
+        };
+        /** @description Everything a guided import needs before any file is uploaded. */
+        ImportSchema: {
+            tables: components["schemas"]["ImportTable"][];
+            accepted_extensions: string[];
+            max_files: number;
+            max_total_bytes: number;
+            clock_rules: string[];
+            publish: components["schemas"]["Capability"];
+            /** @description Starting plan: one file named after each table and this server's dataset clock. */
+            template_plan: components["schemas"]["ImportPlan"];
+        };
+        /** @description One column found in an uploaded file, with a few display samples. */
+        ImportSourceColumn: {
+            name: string;
+            samples: string[];
+        };
+        /** @description Detected structure of one uploaded file and the best-matching target table. */
+        ImportFilePreview: {
+            file: string;
+            rows: number;
+            columns: components["schemas"]["ImportSourceColumn"][];
+            suggested_table: string | null;
+            /** @description Source column to canonical column, matched by normalized name. */
+            suggested_rename: {
+                [key: string]: string;
+            };
+        };
+        /** @description Previews for every uploaded file, in upload order. */
+        ImportPreview: {
+            files: components["schemas"]["ImportFilePreview"][];
+        };
+        /** @description One diagnostic; rows are example data-row numbers, never source values. */
+        ImportIssue: {
+            /** @enum {string} */
+            severity: "error" | "warning";
+            table: string;
+            code: string;
+            message: string;
+            rows: number[];
+        };
+        /** @description Rows that would be stored for one public table. */
+        ImportTableSummary: {
+            table: string;
+            supplied: boolean;
+            rows: number;
+        };
+        /** @description Fingerprint of one uploaded file used by a table. */
+        ImportSourceSummary: {
+            table: string;
+            file: string;
+            rows: number;
+            sha256: string;
+        };
+        /** @description Observed date coverage for one product in one observed table. */
+        ImportCoverage: {
+            table: string;
+            product_id: string;
+            completed_stay_weeks: number;
+            event_start?: string | null;
+            event_end?: string | null;
+            stay_start?: string | null;
+            stay_end?: string | null;
+        };
+        /** @description Dry-run result: nothing is stored, whether or not the import is valid. */
+        ImportValidation: {
+            valid: boolean;
+            errors: number;
+            warnings: number;
+            history_weeks: number;
+            issues: components["schemas"]["ImportIssue"][];
+            tables: components["schemas"]["ImportTableSummary"][];
+            sources: components["schemas"]["ImportSourceSummary"][];
+            coverage: components["schemas"]["ImportCoverage"][];
+        };
+        /** @description A published dataset; file names only, never server paths. */
+        ImportedDataset: {
+            name: string;
+            /** Format: date */
+            as_of: string;
+            /** Format: date */
+            history_start: string;
+            /** Format: date */
+            horizon_end: string;
+            created_at: string | null;
+            content_hash: string;
+            rows: {
+                [key: string]: number;
+            };
+            sources: components["schemas"]["ImportSourceSummary"][];
+            active: boolean;
+            activation: string;
+        };
+        /** @description Published datasets, newest first, and the dataset this server is planning on. */
+        ImportedDatasetList: {
+            active_dataset: string;
+            items: components["schemas"]["ImportedDataset"][];
         };
     };
     responses: never;
@@ -3152,6 +3396,277 @@ export interface operations {
             };
             /** @description Invalid request parameters */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getImportSchema: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description ImportSchema */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportSchema"];
+                };
+            };
+            /** @description No dataset bootstrapped */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    previewImport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /** @description CSV or Parquet files, by file name. */
+                    files: string[];
+                };
+            };
+        };
+        responses: {
+            /** @description ImportPreview */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportPreview"];
+                };
+            };
+            /** @description Too many files or upload too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Only CSV or Parquet files are accepted */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Invalid file name, plan or import */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Another import is being checked */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    validateImport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /** @description ImportPlan as JSON. */
+                    plan: string;
+                    /** @description CSV or Parquet files, by file name. */
+                    files: string[];
+                };
+            };
+        };
+        responses: {
+            /** @description ImportValidation */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportValidation"];
+                };
+            };
+            /** @description Too many files or upload too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Only CSV or Parquet files are accepted */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Invalid file name, plan or import */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Another import is being checked */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    publishImport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /** @description ImportPlan as JSON. */
+                    plan: string;
+                    /** @description Lowercase dataset name (letters, digits, - or _). */
+                    name: string;
+                    /** @description CSV or Parquet files, by file name. */
+                    files: string[];
+                };
+            };
+        };
+        responses: {
+            /** @description ImportedDataset */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportedDataset"];
+                };
+            };
+            /** @description Publishing is disabled on this server */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description A dataset with this name holds different content */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Too many files or upload too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Only CSV or Parquet files are accepted */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Invalid file name, plan or import */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Another import is being checked */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listImportedDatasets: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description ImportedDatasetList */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportedDatasetList"];
+                };
+            };
+            /** @description No dataset bootstrapped */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

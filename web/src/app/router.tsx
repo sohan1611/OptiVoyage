@@ -115,6 +115,14 @@ const liveOpsRoute = createRoute({
   }),
   component: lazyRouteComponent(() => import('@/pages/live-ops')),
 });
+const ordersRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: 'orders',
+  validateSearch: (search: Record<string, unknown>): { order?: string } => ({
+    order: searchText(search.order),
+  }),
+  component: lazyRouteComponent(() => import('@/pages/orders')),
+});
 const proofRoute = createRoute({
   getParentRoute: () => appRoute,
   path: 'proof',
@@ -149,6 +157,7 @@ const routeTree = rootRoute.addChildren([
     riskRoute,
     pricingRoute,
     liveOpsRoute,
+    ordersRoute,
     proofRoute,
     dataSourcesRoute,
     settingsRoute,

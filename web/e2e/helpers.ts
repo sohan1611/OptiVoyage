@@ -12,6 +12,7 @@ export const routes = [
   ['/app/risk', 'Risk Lab'],
   ['/app/pricing', 'Pricing & Timing'],
   ['/app/live-ops', 'Live Ops'],
+  ['/app/orders', 'Procurement orders'],
   ['/app/proof', 'Proof'],
   ['/app/data-sources', 'Data sources'],
   ['/app/settings', 'Settings'],

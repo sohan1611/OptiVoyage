@@ -189,7 +189,7 @@ describe('console shell', () => {
         'Plan',
         ['Optimizer Studio', 'Compare plans', 'Pricing & Timing', 'Risk Lab'],
       ],
-      ['Execute', ['Live Ops']],
+      ['Execute', ['Live Ops', 'Procurement orders']],
       ['Evaluate', ['Proof', 'Model Lab']],
       ['Admin', ['Data sources', 'Settings']],
     ] as const;

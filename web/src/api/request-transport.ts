@@ -1,3 +1,5 @@
+import { demoRoleHeader, requireSignIn, useIdentity } from './identity';
+
 const WAKE_AFTER_MS = 4_000;
 const REQUEST_TIMEOUT_MS = 65_000;
 const MAX_GET_ATTEMPTS = 4;
@@ -59,6 +61,9 @@ async function shouldRetry(response: Response) {
 
 /** Bounds a request including backoff, retrying transient failures for GET only. */
 export async function requestWithRecovery(request: Request): Promise<Response> {
+  const { token, mode, demoRole, revision, session } = useIdentity.getState();
+  if (token) request.headers.set('Authorization', 'Bearer ' + token);
+  else if (mode !== 'token') request.headers.set(demoRoleHeader, demoRole);
   const deadline = new AbortController();
   const signal = AbortSignal.any([request.signal, deadline.signal]);
   const timeout = setTimeout(() => deadline.abort(), REQUEST_TIMEOUT_MS);
@@ -81,6 +86,9 @@ export async function requestWithRecovery(request: Request): Promise<Response> {
             !response.headers.get('content-type')?.includes('text/event-stream')
           )
             await response.clone().arrayBuffer();
+          if (response.status === 401) requireSignIn(revision);
+          else if (session !== useIdentity.getState().session)
+            throw new DOMException('The account has changed.', 'AbortError');
           return response;
         }
         void response.body?.cancel().catch(() => undefined);

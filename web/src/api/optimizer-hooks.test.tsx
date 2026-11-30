@@ -7,6 +7,7 @@ import { server } from '@/mocks/node';
 import { mockPlan } from '@/mocks/fixtures';
 import { getMockJob } from '@/mocks/optimizer-fixtures';
 import { api } from './client';
+import { demoRoleHeader, setDemoRole } from './identity';
 import { toPlanRequest } from './requests';
 import { useFastPlan, useJob } from './optimizer-hooks';
 import type { JobEvent, PlanInput, PlanRequest } from './types';
@@ -44,6 +45,26 @@ afterEach(() => {
 });
 
 describe('optimizer jobs', () => {
+  it('polls with identity headers when native job events cannot carry the selected role', async () => {
+    vi.stubGlobal('EventSource', TestEventSource);
+    const accepted = await api.exactPlan({ budget: 50_000_000 });
+    setDemoRole('analyst');
+    const seen: (string | null)[] = [];
+    server.use(
+      http.get('*/api/v1/jobs/:job_id', ({ request }) => {
+        seen.push(request.headers.get(demoRoleHeader));
+        return HttpResponse.json(getMockJob(accepted.job_id));
+      }),
+    );
+    const { result } = renderHook(() => useJob(accepted), setup());
+    await waitFor(() =>
+      expect(result.current.data?.job_id).toBe(accepted.job_id),
+    );
+    expect(result.current.polling).toBe(true);
+    expect(seen).toEqual(['analyst']);
+    expect(TestEventSource.instances).toHaveLength(0);
+  });
+
   it('updates progress from named events and fetches the result reference on completion', async () => {
     vi.stubGlobal('EventSource', TestEventSource);
     const accepted = await api.exactPlan({ budget: 50_000_000 });

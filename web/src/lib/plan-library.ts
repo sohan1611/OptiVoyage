@@ -1,3 +1,4 @@
+import { useIdentity } from '@/api/identity';
 import { create } from 'zustand';
 import { z } from 'zod';
 import type { MetaResponse } from '@/api/types';
@@ -40,11 +41,19 @@ export function readPlanLibrary(): PlanLibraryEntry[] {
 }
 
 export const usePlanLibrary = create<{ entries: PlanLibraryEntry[] }>(() => ({
-  entries: readPlanLibrary(),
+  entries: useIdentity.getState().mode === 'token' ? [] : readPlanLibrary(),
 }));
 
+useIdentity.subscribe((next, previous) => {
+  if (next.session !== previous.session)
+    usePlanLibrary.setState({
+      entries: next.mode === 'token' ? [] : readPlanLibrary(),
+    });
+});
+
 function saveLibrary(entries: PlanLibraryEntry[]) {
-  writePreference(planLibraryKey, JSON.stringify(entries));
+  if (useIdentity.getState().mode !== 'token')
+    writePreference(planLibraryKey, JSON.stringify(entries));
   usePlanLibrary.setState({ entries });
 }
 
@@ -76,7 +85,9 @@ export function labelPlan(id: string, label: string) {
 
 export function resetPlanLibrary() {
   usePlanLibrary.setState({ entries: [] });
-  return removePreference(planLibraryKey);
+  return (
+    useIdentity.getState().mode === 'token' || removePreference(planLibraryKey)
+  );
 }
 
 export function forgetPlan(id: string) {

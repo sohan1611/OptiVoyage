@@ -73,7 +73,11 @@ export default function Pricing() {
     ...new Set([...weeks, ...(week ? [week] : [])]),
   ].sort();
   const ready = Boolean(
-    plan && catalog.data && metadata.data && product && week,
+    (plan || source.planCreationBlocked) &&
+    catalog.data &&
+    metadata.data &&
+    product &&
+    week,
   );
   const curve = usePricingCurve(
     ready ? product!.product_id : '',
@@ -101,7 +105,10 @@ export default function Pricing() {
         title="Pricing & Timing"
         description="Choose selling prices and purchase windows that turn pre-bought inventory into margin."
       />
-      {sourceError || !plan || !catalog.data || !metadata.data ? (
+      {sourceError ||
+      (!plan && !source.planCreationBlocked) ||
+      !catalog.data ||
+      !metadata.data ? (
         <AnalysisState
           label="pricing selection"
           error={sourceError}
@@ -124,7 +131,7 @@ export default function Pricing() {
             <div className="md:col-span-2">
               <PlanPicker
                 plans={source.plans}
-                value={plan.plan_id}
+                value={plan?.plan_id ?? ''}
                 onChange={(plan) => void navigate({ search: { plan } })}
               />
             </div>
@@ -135,7 +142,10 @@ export default function Pricing() {
                 value={product?.product_id ?? ''}
                 onChange={(event) =>
                   void navigate({
-                    search: { plan: plan.plan_id, product: event.target.value },
+                    search: {
+                      plan: plan?.plan_id,
+                      product: event.target.value,
+                    },
                   })
                 }
               >
@@ -154,7 +164,7 @@ export default function Pricing() {
                 onChange={(event) =>
                   void navigate({
                     search: {
-                      plan: plan.plan_id,
+                      plan: plan?.plan_id,
                       product: product?.product_id,
                       week: event.target.value,
                     },

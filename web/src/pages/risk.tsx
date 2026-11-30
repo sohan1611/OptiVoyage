@@ -23,7 +23,15 @@ export default function Risk() {
           onChange={source.select}
         />
       </Card>
-      {!plan ? (
+      {!plan && source.planCreationBlocked ? (
+        <EmptyState
+          title="Select a plan to review risk"
+          description={
+            source.planCreationBlocked +
+            ' Open a saved plan from the page switcher.'
+          }
+        />
+      ) : !plan ? (
         <AnalysisState label="plan" error={source.error} retry={source.retry} />
       ) : plan.lines.length ? (
         <RiskSimulation plan={plan} />

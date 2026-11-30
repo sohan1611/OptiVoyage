@@ -1,3 +1,5 @@
+import { usePermission } from '@/api/identity-hooks';
+import { PermissionNotice } from '@/components/ui/permission-notice';
 import { PrintPlan } from '@/components/plan/print-plan';
 import { DestinationMap } from '@/components/command-center/destination-map';
 import {
@@ -30,6 +32,7 @@ import { formatNumber } from '@/lib/format';
 
 export default function CommandCenter() {
   const metadata = useMeta();
+  const planWrite = usePermission('plan:write');
   const budget = usePlanningStore((state) => state.budget);
   const setBudget = usePlanningStore((state) => state.setBudget);
   const { id, query } = useSelectedPlan();
@@ -44,6 +47,7 @@ export default function CommandCenter() {
   const plan = query.data;
   const started = useRef(false);
   const submit = (request: PlanInput, replace = false) => {
+    if (!planWrite.allowed) return;
     mutate(
       { ...request, mode: 'fast' },
       {
@@ -58,7 +62,7 @@ export default function CommandCenter() {
   const optimize = (value: number, replace = false) =>
     submit({ ...(plan?.request ?? defaults), budget: value }, replace);
   useEffect(() => {
-    if (!metadata.data || id || started.current) return;
+    if (!planWrite.allowed || !metadata.data || id || started.current) return;
     started.current = true;
     optimize(defaults.budget, true);
   });
@@ -66,7 +70,7 @@ export default function CommandCenter() {
   const budgetError = fieldErrors.budget;
   const offerEdits: OfferEdits | undefined = plan && {
     request: plan.request,
-    busy: isPending,
+    busy: isPending || !planWrite.allowed,
     errors: fieldErrors,
     change: (patch) => submit({ ...plan.request, ...patch }),
   };
@@ -80,7 +84,7 @@ export default function CommandCenter() {
   const loading =
     metadata.isPending ||
     query.isLoading ||
-    (!plan && (isPending || (!planError && !error)));
+    (!plan && (isPending || (!planWrite.reason && !planError && !error)));
   const retry = () => {
     if (metadata.error || !metadata.data) void metadata.refetch();
     else if (query.error || query.isLoading) void query.refetch();
@@ -103,6 +107,7 @@ export default function CommandCenter() {
               key={id}
               budget={plan?.request.budget ?? defaults.budget}
               pending={isPending}
+              disabled={!planWrite.allowed}
               onOptimize={optimize}
               serverError={budgetError}
               serverIssue={planError}
@@ -111,6 +116,13 @@ export default function CommandCenter() {
         }
         description="Put your budget to work. Review the inventory, expected returns and buying rationale before you commit."
       />
+      <PermissionNotice reason={planWrite.reason} />
+      {!plan && !loading && planWrite.reason && (
+        <p className="mb-4 text-sm text-subtle">
+          Open a saved plan using the page switcher to review its
+          recommendations.
+        </p>
+      )}
       {isPending && plan && (
         <LoadingState label="new budget estimate" height={0} retry={retry}>
           <p className="mb-4 text-sm text-subtle">

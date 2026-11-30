@@ -18,6 +18,9 @@ import type {
   SubmittedJob,
   SupplierParams,
   ImportPlan,
+  OrdersParams,
+  OrderAction,
+  OrderTransition,
 } from './types';
 
 export class ApiError extends Error {
@@ -113,6 +116,42 @@ function uploadForm(
 }
 
 export const api = {
+  me: async (signal?: AbortSignal) =>
+    unwrap(await client.GET('/me', { signal })),
+  orders: async (params: OrdersParams, signal?: AbortSignal) =>
+    unwrap(await client.GET('/orders', { params: { query: params }, signal })),
+  draftOrders: async (planId: string, key: string) =>
+    unwrap(
+      await client.POST('/orders', {
+        body: { plan_id: planId },
+        params: { header: idempotency(key) },
+      }),
+    ),
+  order: async (id: string, signal?: AbortSignal) =>
+    unwrap(
+      await client.GET('/orders/{order_id}', {
+        params: { path: { order_id: id } },
+        signal,
+      }),
+    ),
+  transitionOrder: async (
+    id: string,
+    action: OrderAction,
+    body: OrderTransition,
+  ) =>
+    unwrap(
+      await client.POST(`/orders/{order_id}/${action}`, {
+        params: { path: { order_id: id } },
+        body,
+      }),
+    ),
+  orderAudit: async (id: string, signal?: AbortSignal) =>
+    unwrap(
+      await client.GET('/audit', {
+        params: { query: { entity: 'order', entity_id: id, limit: 100 } },
+        signal,
+      }),
+    ),
   importSchema: async (signal?: AbortSignal) =>
     unwrap(await client.GET('/imports/schema', { signal })),
   importedDatasets: async (signal?: AbortSignal) =>

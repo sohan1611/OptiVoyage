@@ -1,4 +1,14 @@
 import type { components, operations } from './schema';
+export type Me = components['schemas']['Me'];
+export type Role = Me['role'];
+export type PurchaseOrder = components['schemas']['PurchaseOrder'];
+export type OrderState = components['schemas']['OrderState'];
+export type OrdersParams = NonNullable<
+  operations['listOrders']['parameters']['query']
+>;
+export type OrderTransition = components['schemas']['OrderTransition'];
+export type OrderAction = 'submit' | 'approve' | 'reject' | 'cancel';
+export type AuditTrail = components['schemas']['AuditTrail'];
 export type AssistantContext = components['schemas']['AssistantContext'];
 export type AssistantMessage = components['schemas']['AssistantMessage'];
 export type AssistantRequest = components['schemas']['AssistantRequest'];

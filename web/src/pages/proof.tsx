@@ -1,3 +1,5 @@
+import { usePermission } from '@/api/identity-hooks';
+import { PermissionNotice } from '@/components/ui/permission-notice';
 import { Amount } from '@/components/ui/amount';
 import { useEffect } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
@@ -28,6 +30,7 @@ import { ErrorCard } from '@/components/ui/error-card';
 export default function Proof() {
   const cache = useQueryClient();
   const latest = useLatestBacktest();
+  const planWrite = usePermission('plan:write');
   const create = useCreateBacktest();
   const freshBacktest = useCapability('fresh_backtest');
   const metadata = useMeta();
@@ -45,7 +48,13 @@ export default function Proof() {
     if (report.data) cache.setQueryData(operationsKeys.latest, report.data);
   }, [report.data, cache]);
   const run = () => {
-    if (create.isPending || tracker.isRunning) return;
+    if (
+      !planWrite.allowed ||
+      create.isPending ||
+      tracker.isRunning ||
+      isUnavailable(freshBacktest)
+    )
+      return;
     create.mutate(
       {
         budget:
@@ -78,6 +87,7 @@ export default function Proof() {
           <>
             <Button
               disabled={
+                !planWrite.allowed ||
                 create.isPending ||
                 tracker.isRunning ||
                 isUnavailable(freshBacktest)
@@ -90,6 +100,7 @@ export default function Proof() {
           </>
         }
       />
+      <PermissionNotice reason={planWrite.reason} />
       <CapabilityNotice capability={freshBacktest} feature="Fresh backtests" />
       {data && <p className="text-sm text-subtle">{temporaryStorage}</p>}
       {data &&
@@ -104,7 +115,12 @@ export default function Proof() {
             <Button
               variant="outline"
               size="sm"
-              disabled={create.isPending || tracker.isRunning}
+              disabled={
+                !planWrite.allowed ||
+                isUnavailable(freshBacktest) ||
+                create.isPending ||
+                tracker.isRunning
+              }
               onClick={run}
             >
               Recompute backtest

@@ -1,6 +1,7 @@
 import { useCallback, useEffect } from 'react';
 import { useNavigate, useSearch } from '@tanstack/react-router';
 import { create } from 'zustand';
+import { useIdentity } from './identity';
 import { usePlan } from './hooks';
 import { rememberPlan } from '@/lib/plan-library';
 
@@ -12,6 +13,11 @@ export const usePlanningStore = create<PlanningState>((set) => ({
   budget: null,
   setBudget: (budget) => set({ budget }),
 }));
+
+useIdentity.subscribe((next, previous) => {
+  if (next.session !== previous.session)
+    usePlanningStore.setState({ budget: null });
+});
 
 /** Reads the active plan from navigation. The store keeps the editable working budget. */
 export function useSelectedPlan() {

@@ -52,6 +52,14 @@ export default function LiveOps() {
           recompute={() => setSession()}
           action="Choose a new session"
         />
+      ) : !sessionId && !plan && source.planCreationBlocked ? (
+        <EmptyState
+          title="Select a plan to view Live Ops"
+          description={
+            source.planCreationBlocked +
+            ' Open a saved plan from the page switcher.'
+          }
+        />
       ) : restoring || !plan || (sessionId && !id) ? (
         <div className="space-y-3">
           <QueryState

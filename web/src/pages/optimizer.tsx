@@ -7,6 +7,8 @@ import { QueryState } from '@/components/ui/query-state';
 import { useEffect, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
+import { usePermission } from '@/api/identity-hooks';
+import { PermissionNotice } from '@/components/ui/permission-notice';
 import { useJobSession } from '@/api/job-session';
 import { planFieldErrors } from '@/api/plan-validation';
 import { newPlanDefaults } from '@/lib/planning-preferences';
@@ -74,9 +76,10 @@ function OptimizerWorkspace({
   shortlist?: string[];
 }) {
   const navigate = useNavigate({ from: '/app/optimizer' });
+  const planWrite = usePermission('plan:write');
   const [constraints, setConstraints] = useState(filters);
   const [budgetInvalid, setBudgetInvalid] = useState(false);
-  const { id: selectedId, select } = useSelectedPlan();
+  const { id: selectedId, query: selected, select } = useSelectedPlan();
   const cache = useQueryClient();
   const metadata = useMeta();
   const destinations = useDestinations();
@@ -100,7 +103,10 @@ function OptimizerWorkspace({
     mode: 'fast',
     include_offer_ids: shortlist,
   });
-  const fast = useFastPlan(request, Boolean(metadata.data) && !budgetInvalid);
+  const fast = useFastPlan(
+    request,
+    planWrite.allowed && Boolean(metadata.data) && !budgetInvalid,
+  );
   const exact = useExactPlan();
   const exactSubmission = useJobSession('exact');
   const exactJob = useJob(exactSubmission.accepted);
@@ -127,7 +133,9 @@ function OptimizerWorkspace({
   const exactPlan = exactMatches ? exactResult.data : undefined;
   const holdingPrevious = Boolean(fast.isUpdating || fast.error);
   const plan =
-    exactPlan ?? (holdingPrevious ? (previousPlan ?? fast.data) : fast.data);
+    exactPlan ??
+    (holdingPrevious ? (previousPlan ?? fast.data) : fast.data) ??
+    (planWrite.reason ? selected.data : undefined);
   useEffect(() => {
     if (selectedId || !plan || fast.isUpdating) return;
     const key = queryKeys.plan(plan.plan_id);
@@ -150,6 +158,7 @@ function OptimizerWorkspace({
   );
   const launchExact = () => {
     if (
+      planWrite.allowed &&
       !invalid &&
       fast.data &&
       !fast.isUpdating &&
@@ -171,12 +180,18 @@ function OptimizerWorkspace({
       );
   };
   const launchFrontier = () => {
-    if (!invalid && !frontier.isPending && !frontierJob.isRunning)
+    if (
+      planWrite.allowed &&
+      !invalid &&
+      !frontier.isPending &&
+      !frontierJob.isRunning
+    )
       frontier.mutate(frontierRequest, {
         onSuccess: (job) => frontierSubmission.remember(job, frontierKey),
       });
   };
   const update = (patch: Partial<PlanRequest>) => {
+    if (!planWrite.allowed) return;
     if (plan) setPreviousPlan(plan);
     if (patch.budget !== undefined) setBudget(patch.budget);
     setConstraints((current) => ({ ...current, ...patch }));
@@ -197,7 +212,7 @@ function OptimizerWorkspace({
   };
   const offerEdits: OfferEdits = {
     request,
-    busy: fast.isUpdating || budgetInvalid,
+    busy: !planWrite.allowed || fast.isUpdating || budgetInvalid,
     errors: fieldErrors,
     change: ({ include_offer_ids, ...patch }) => {
       update(patch);
@@ -218,6 +233,7 @@ function OptimizerWorkspace({
         title="Optimizer Studio"
         description="Explore the trade-off between expected returns and portfolio downside, then run an exact risk-aware allocation."
       />
+      <PermissionNotice reason={planWrite.reason} />
       {!sourceError && (metadata.isPending || destinations.isPending) && (
         <QueryState
           label="planning inputs"
@@ -248,7 +264,9 @@ function OptimizerWorkspace({
           onBudgetInvalid={setBudgetInvalid}
           fieldErrors={fieldErrors}
           onExact={launchExact}
+          readOnly={!planWrite.allowed}
           exactDisabled={
+            !planWrite.allowed ||
             invalid ||
             !fast.data ||
             fast.isUpdating ||
@@ -388,7 +406,9 @@ function OptimizerWorkspace({
               description={
                 plan
                   ? 'Broaden the destination or kind filters, or raise the concentration caps.'
-                  : 'Set your budget and risk appetite to build a fast estimate.'
+                  : planWrite.reason
+                    ? 'Open a saved plan from the page switcher to review its allocation.'
+                    : 'Set your budget and risk appetite to build a fast estimate.'
               }
             />
           )}
@@ -404,6 +424,7 @@ function OptimizerWorkspace({
               <Button
                 variant="outline"
                 disabled={
+                  !planWrite.allowed ||
                   !metadata.data ||
                   invalid ||
                   Boolean(sourceError) ||

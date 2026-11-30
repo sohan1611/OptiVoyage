@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { demoRoleHeader, setDemoRole } from './identity';
 import { hasSlowRequests, requestWithRecovery } from './request-transport';
 
 const url = 'http://localhost/api/v1/meta';
@@ -6,6 +7,25 @@ const url = 'http://localhost/api/v1/meta';
 afterEach(() => vi.useRealTimers());
 
 describe('request recovery', () => {
+  it('keeps multipart data and attaches the active demo role', async () => {
+    setDemoRole('admin');
+    const form = new FormData();
+    form.append('plan', 'fixture mapping');
+    const fetch = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(Response.json({}));
+    await requestWithRecovery(new Request(url, { method: 'POST', body: form }));
+    const request = fetch.mock.calls[0]?.[0];
+    expect(request).toBeInstanceOf(Request);
+    if (!(request instanceof Request))
+      throw new Error('Expected a multipart Request.');
+    expect(request.headers.get(demoRoleHeader)).toBe('admin');
+    expect(request.headers.get('content-type')).toContain(
+      'multipart/form-data; boundary=',
+    );
+    expect((await request.formData()).get('plan')).toBe('fixture mapping');
+  });
+
   it('backs off after network errors and gateway failures and stops after four attempts', async () => {
     vi.useFakeTimers();
     const fetch = vi

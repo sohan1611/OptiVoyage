@@ -1,0 +1,292 @@
+import { useRef, useState } from 'react';
+import { Link, useNavigate, useSearch } from '@tanstack/react-router';
+import { useMe, usePermission } from '@/api/identity-hooks';
+import { useIdentity } from '@/api/identity';
+import { useDraftOrders, useOrder, useOrders } from '@/api/order-hooks';
+import type { OrderState } from '@/api/types';
+import { usePlanLibrary } from '@/lib/plan-library';
+import { formatNumber } from '@/lib/format';
+import { PageHeader } from '@/components/layout/page-header';
+import { OrderDetail } from '@/components/orders/order-detail';
+import {
+  orderStateLabels,
+  orderStateVariants,
+  orderTimestamp,
+} from '@/components/orders/order-labels';
+import { Amount } from '@/components/ui/amount';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
+import { EmptyState } from '@/components/ui/empty-state';
+import { ErrorCard } from '@/components/ui/error-card';
+import { PermissionNotice } from '@/components/ui/permission-notice';
+import { QueryState } from '@/components/ui/query-state';
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from '@/components/ui/sheet';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table';
+
+export default function Orders() {
+  const { plan, order } = useSearch({ from: '/app/orders' });
+  const navigate = useNavigate({ from: '/app/orders' });
+  const [selectedFilter, setSelectedFilter] = useState<string>();
+  const [state, setState] = useState<OrderState | ''>('');
+  const library = usePlanLibrary((store) => store.entries);
+  const filter = useRef<HTMLSelectElement>(null);
+  const opener = useRef<HTMLAnchorElement>(null);
+  const { data: me } = useMe();
+  const signIn = useIdentity((identity) => identity.signIn);
+  const draftPermission = usePermission('order:draft');
+  const planFilter = selectedFilter ?? plan ?? '';
+  const list = useOrders({
+    plan_id: planFilter || undefined,
+    state: state || undefined,
+  });
+  const detail = useOrder(order);
+  const create = useDraftOrders();
+  const knownPlans = new Map<string, string>();
+  if (plan) knownPlans.set(plan, 'Selected plan · ' + plan);
+  for (const entry of library)
+    if (!knownPlans.has(entry.id))
+      knownPlans.set(entry.id, entry.label ?? entry.id);
+  for (const item of list.data?.items ?? [])
+    if (!knownPlans.has(item.plan_id))
+      knownPlans.set(item.plan_id, item.plan_id);
+  if (planFilter && !knownPlans.has(planFilter))
+    knownPlans.set(planFilter, planFilter);
+  const createDrafts = () => {
+    if (!plan || !draftPermission.allowed || create.isPending) return;
+    create.mutate(plan, {
+      onSuccess: () => {
+        setSelectedFilter(undefined);
+        setState('');
+      },
+    });
+  };
+
+  return (
+    <div className="min-w-0 space-y-5">
+      <PageHeader
+        eyebrow="Execute / Procurement"
+        title="Procurement orders"
+        description="Turn a saved plan into supplier drafts, then track submission and approval."
+        actions={
+          <Button
+            className="rounded-full"
+            onClick={createDrafts}
+            disabled={!plan || !draftPermission.allowed || create.isPending}
+            title={
+              draftPermission.reason ??
+              (!plan ? 'Select a saved plan first.' : undefined)
+            }
+          >
+            {create.isPending
+              ? 'Creating drafts…'
+              : 'Create drafts from selected plan'}
+          </Button>
+        }
+      />
+      {draftPermission.reason && (
+        <PermissionNotice reason={draftPermission.reason} />
+      )}
+      {!plan && (
+        <p className="text-sm text-subtle">
+          Select a saved plan in Command Center or the page switcher to create
+          drafts.
+        </p>
+      )}
+      {create.error && (
+        <ErrorCard
+          error={create.error}
+          retry={createDrafts}
+          retryLabel="Retry creating drafts"
+        />
+      )}
+      {create.data && (
+        <p role="status" className="text-sm text-success">
+          Created {formatNumber(create.data.items.length)} supplier{' '}
+          {create.data.items.length === 1 ? 'draft' : 'drafts'}.
+        </p>
+      )}
+      <Card className="min-w-0 space-y-4 rounded-[28px] p-5 sm:p-7">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <h2 className="font-display text-xl font-semibold">Orders</h2>
+            {me && (
+              <p className="mt-1 text-sm text-subtle">
+                Approval threshold <Amount value={me.approval_threshold_inr} />
+              </p>
+            )}
+          </div>
+          <div className="flex min-w-0 flex-wrap gap-3">
+            <label className="grid max-w-full min-w-0 gap-1 text-sm font-medium">
+              Plan filter
+              <select
+                ref={filter}
+                value={planFilter}
+                onChange={(event) => setSelectedFilter(event.target.value)}
+                className="h-10 max-w-64 min-w-0 rounded-full border bg-canvas-strip px-3 text-sm"
+              >
+                <option value="">All plans</option>
+                {[...knownPlans].map(([id, label]) => (
+                  <option key={id} value={id}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="grid min-w-0 gap-1 text-sm font-medium">
+              Order state
+              <select
+                value={state}
+                onChange={(event) => {
+                  const value = event.target.value;
+                  setState(
+                    (Object.keys(orderStateLabels) as OrderState[]).find(
+                      (option) => option === value,
+                    ) ?? '',
+                  );
+                }}
+                className="h-10 min-w-0 rounded-full border bg-canvas-strip px-3 text-sm"
+              >
+                <option value="">All states</option>
+                {Object.entries(orderStateLabels).map(([key, label]) => (
+                  <option key={key} value={key}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+        </div>
+        {signIn ? (
+          <EmptyState
+            title="Sign in to view procurement orders"
+            description="Use the account menu to sign in with your workspace access token."
+          />
+        ) : list.error || !list.data ? (
+          <QueryState
+            error={list.error}
+            label="procurement orders"
+            retry={() => void list.refetch()}
+          />
+        ) : list.data.items.length ? (
+          <Table aria-label="Procurement orders">
+            <TableHeader>
+              <TableRow>
+                {[
+                  'Supplier',
+                  'Lines',
+                  'Total (INR)',
+                  'State',
+                  'Requires approval',
+                  'Created by',
+                  'Updated',
+                ].map((label) => (
+                  <TableHead
+                    key={label}
+                    scope="col"
+                    className="whitespace-nowrap"
+                  >
+                    {label}
+                  </TableHead>
+                ))}
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {list.data.items.map((item) => (
+                <TableRow key={item.order_id}>
+                  <TableHead scope="row" className="min-w-36">
+                    <Link
+                      to="/app/orders"
+                      search={(search) => ({ ...search, order: item.order_id })}
+                      onClick={(event) => {
+                        opener.current = event.currentTarget;
+                      }}
+                      className="text-info underline underline-offset-4"
+                    >
+                      {item.supplier_name}
+                    </Link>
+                    <p className="mt-1 text-xs break-all text-subtle">
+                      {item.order_id}
+                    </p>
+                  </TableHead>
+                  <TableCell>{formatNumber(item.lines.length)}</TableCell>
+                  <TableCell className="whitespace-nowrap">
+                    <Amount value={item.total_inr} />
+                  </TableCell>
+                  <TableCell className="whitespace-nowrap">
+                    <Badge variant={orderStateVariants[item.state]}>
+                      {orderStateLabels[item.state]}
+                    </Badge>
+                  </TableCell>
+                  <TableCell>{item.requires_approval ? 'Yes' : 'No'}</TableCell>
+                  <TableCell>{item.created_by}</TableCell>
+                  <TableCell className="whitespace-nowrap">
+                    <time dateTime={item.updated_at}>
+                      {orderTimestamp(item.updated_at)}
+                    </time>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        ) : (
+          <EmptyState
+            title="No orders match these filters"
+            description="Change the plan or state filter, or create drafts from the selected plan."
+          />
+        )}
+      </Card>
+      <Sheet
+        open={Boolean(order) && !signIn}
+        onOpenChange={(open) => {
+          if (!open)
+            void navigate({
+              search: (search) => ({ ...search, order: undefined }),
+              replace: true,
+            });
+        }}
+      >
+        <SheetContent
+          className="w-[min(44rem,calc(100vw-1rem))]"
+          closeLabel="Close procurement order"
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            if (opener.current?.isConnected) opener.current.focus();
+            else filter.current?.focus();
+          }}
+        >
+          <SheetHeader>
+            <SheetTitle>
+              {detail.data?.supplier_name ?? 'Procurement order'}
+            </SheetTitle>
+            <SheetDescription className="break-all">{order}</SheetDescription>
+          </SheetHeader>
+          {detail.data && !detail.error ? (
+            <OrderDetail order={detail.data} />
+          ) : (
+            <div className="px-6 pb-5">
+              <QueryState
+                error={detail.error}
+                label="procurement order"
+                retry={() => void detail.refetch()}
+              />
+            </div>
+          )}
+        </SheetContent>
+      </Sheet>
+    </div>
+  );
+}

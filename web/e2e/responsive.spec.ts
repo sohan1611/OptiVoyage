@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { routes } from './helpers';
+import { routes, waitForPlan } from './helpers';
 
 async function checkWidth(page: Page, label: string) {
   await page.waitForFunction(() => document.fonts.status === 'loaded');
@@ -31,7 +31,17 @@ for (const width of [360, 768, 1440]) {
       path.startsWith('/app/'),
     )) {
       await test.step(path, async () => {
-        await page.goto(path);
+        if (path === '/app/orders') {
+          await page.goto('/app/command-center');
+          await waitForPlan(page);
+          await page.keyboard.press('Control+k');
+          const switcher = page.getByRole('dialog', { name: 'Switch page' });
+          await switcher.getByRole('combobox').fill('Procurement orders');
+          await page.keyboard.press('Enter');
+          await expect(switcher).toBeHidden();
+        } else {
+          await page.goto(path);
+        }
         await expect(
           page.getByRole('heading', { level: 1, name: heading }),
         ).toBeVisible();
@@ -65,6 +75,21 @@ for (const width of [360, 768, 1440]) {
           await table.getByRole('link').first().click();
           await expect(page.getByRole('dialog')).toContainText('Not modelled');
           await checkWidth(page, path + ' detail sheet');
+        }
+        if (path === '/app/orders') {
+          await page
+            .getByRole('button', { name: 'Create drafts from selected plan' })
+            .click();
+          const orders = page.getByRole('table', {
+            name: 'Procurement orders',
+          });
+          await expect(orders).toBeVisible();
+          await checkWidth(page, path + ' order list');
+          await orders.getByRole('link').first().click();
+          await expect(
+            page.getByRole('table', { name: 'Procurement order lines' }),
+          ).toBeVisible();
+          await checkWidth(page, path + ' order detail');
         }
         if (path === '/app/live-ops') {
           await page.getByRole('button', { name: 'Start session' }).click();

@@ -5,6 +5,8 @@ import {
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query';
+import { useJobPolling } from './identity';
+import { usePermission } from './identity-hooks';
 import { api, ApiError } from './client';
 import { queryKeys } from './hooks';
 import { rememberPlan } from '@/lib/plan-library';
@@ -91,6 +93,8 @@ const jobExpired = (error: unknown) =>
 /** Tracks progress over SSE, refreshes result references on completion, and polls after stream failure. */
 export function useJob(accepted: JobAccepted | undefined) {
   const cache = useQueryClient();
+  const identityPolling = useJobPolling();
+  const planWrite = usePermission('plan:write').allowed;
   const [pollingId, setPollingId] = useState<string | null>(null);
   const [event, setEvent] = useState<JobEvent>();
   const id = accepted?.job_id ?? '';
@@ -101,7 +105,8 @@ export function useJob(accepted: JobAccepted | undefined) {
     queryFn: ({ signal }) => api.job(id, signal),
     refetchInterval: (query) =>
       id &&
-      (typeof EventSource === 'undefined' ||
+      (identityPolling ||
+        typeof EventSource === 'undefined' ||
         pollingId === id ||
         isJobFinished(liveEvent?.status)) &&
       !query.state.error &&
@@ -114,7 +119,8 @@ export function useJob(accepted: JobAccepted | undefined) {
   const terminal = expired || isJobFinished(query.data?.status);
   const eventsUrl = accepted?.events_url;
   useEffect(() => {
-    if (!id || !eventsUrl || terminal || pollingId === id) return;
+    if (!id || !eventsUrl || terminal || identityPolling || pollingId === id)
+      return;
     return subscribeJob(
       { job_id: id, events_url: eventsUrl, status_url: '' },
       (next) => {
@@ -133,7 +139,7 @@ export function useJob(accepted: JobAccepted | undefined) {
         void cache.invalidateQueries({ queryKey: optimizerKeys.job(id) });
       },
     );
-  }, [id, eventsUrl, terminal, cache, pollingId]);
+  }, [id, eventsUrl, terminal, cache, identityPolling, pollingId]);
   const cancel = useMutation({
     mutationFn: () => api.cancelJob(id),
     onSuccess: async () => {
@@ -169,6 +175,8 @@ export function useJob(accepted: JobAccepted | undefined) {
       setPollingId(id);
       void query.refetch();
     },
-    polling: typeof EventSource === 'undefined' || pollingId === id,
+    polling:
+      identityPolling || typeof EventSource === 'undefined' || pollingId === id,
+    canCancel: planWrite,
   };
 }

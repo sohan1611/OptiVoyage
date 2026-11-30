@@ -18,12 +18,14 @@ const asInput = (value: number) =>
 export function BudgetControl({
   budget,
   pending,
+  disabled = false,
   onOptimize,
   serverError,
   serverIssue,
 }: {
   budget: number;
   pending: boolean;
+  disabled?: boolean;
   onOptimize: (budget: number) => void;
   serverError?: string;
   serverIssue: Error | null;
@@ -43,7 +45,7 @@ export function BudgetControl({
       <form
         onSubmit={(event) => {
           event.preventDefault();
-          if (pending || error || result.value === null) return;
+          if (disabled || pending || error || result.value === null) return;
           setDraft(asInput(result.value));
           onOptimize(result.value);
         }}
@@ -67,7 +69,7 @@ export function BudgetControl({
                   'bg-navy text-navy-foreground hover:bg-navy',
               )}
               onClick={() => edit(asInput(value))}
-              disabled={pending}
+              disabled={pending || disabled}
             >
               {<Amount value={value} withinButton />}
             </Button>
@@ -81,6 +83,7 @@ export function BudgetControl({
             id="plan-budget"
             className="h-9 min-w-[150px] flex-1 rounded-full border-transparent bg-canvas-strip px-4 font-medium tabular-nums"
             value={text}
+            disabled={disabled}
             onChange={(event) => edit(event.target.value)}
             onBlur={() => {
               if (result.value !== null) setDraft(asInput(result.value));
@@ -92,7 +95,7 @@ export function BudgetControl({
           <Button
             type="submit"
             className="h-9 rounded-full px-4"
-            disabled={pending || Boolean(error)}
+            disabled={disabled || pending || Boolean(error)}
           >
             <Zap aria-hidden="true" />
             {pending ? 'Optimizing…' : 'Optimize'}

@@ -1,3 +1,4 @@
+import { useIdentity } from '@/api/identity';
 import { z } from 'zod';
 import { assistantStorageKey } from '@/lib/storage';
 
@@ -38,6 +39,8 @@ export type Conversation = z.infer<typeof threadSchema>;
 export type ConversationMessage = Conversation['messages'][number];
 
 export function readConversation(): Conversation {
+  if (useIdentity.getState().mode === 'token')
+    return { shareContext: true, messages: [] };
   try {
     const saved: unknown = JSON.parse(
       sessionStorage.getItem(assistantStorageKey) ?? 'null',
@@ -51,6 +54,7 @@ export function readConversation(): Conversation {
 }
 
 export function saveConversation(conversation: Conversation) {
+  if (useIdentity.getState().mode === 'token') return;
   try {
     if (conversation.shareContext && !conversation.messages.length)
       sessionStorage.removeItem(assistantStorageKey);

@@ -1,3 +1,5 @@
+import { createOrderHandlers, resetOrderMocks } from './order-handlers';
+import { mockDenied, mockMe } from './identity';
 import { mockSupplier, mockSuppliers } from './supplier-fixtures';
 import { assistantHandler } from './assistant-handler';
 import { createOperationsHandlers } from './operations-handlers';
@@ -54,6 +56,7 @@ export function resetPlans() {
   resetOptimizerMocks();
   resetOperationsMocks();
   resetImportMocks();
+  resetOrderMocks();
 }
 const date = z.iso
   .date()
@@ -213,6 +216,12 @@ export function createHandlers(browserLatency = false) {
     }),
     http.post('*/api/v1/imports', async ({ request }) => {
       await pause();
+      const denied = mockDenied(
+        mockMe(request),
+        'data:publish',
+        'publish imported datasets',
+      );
+      if (denied) return denied;
       const { files, plan, name } = await uploads(request);
       if (!plan)
         return problem(
@@ -249,6 +258,7 @@ export function createHandlers(browserLatency = false) {
       return HttpResponse.json(existing ?? dataset, { status: 201 });
     }),
     ...createOperationsHandlers(pause),
+    ...createOrderHandlers(pause),
     assistantHandler('ready', pause),
     http.get('*/api/v1/risk/stress-tests', async () => {
       await pause();
@@ -256,6 +266,12 @@ export function createHandlers(browserLatency = false) {
     }),
     http.post('*/api/v1/risk/simulate', async ({ request }) => {
       await pause();
+      const denied = mockDenied(
+        mockMe(request),
+        'plan:write',
+        'create plans or run analyses',
+      );
+      if (denied) return denied;
       const parsed = z
         .object({
           plan_id: z.string().min(1),
@@ -479,6 +495,12 @@ export function createHandlers(browserLatency = false) {
     }),
     http.post('*/api/v1/plans/frontier', async ({ request }) => {
       await pause();
+      const denied = mockDenied(
+        mockMe(request),
+        'plan:write',
+        'create plans or run analyses',
+      );
+      if (denied) return denied;
       let body: unknown;
       try {
         body = await request.json();
@@ -564,6 +586,12 @@ export function createHandlers(browserLatency = false) {
     }),
     http.post('*/api/v1/plans', async ({ request }) => {
       await pause();
+      const denied = mockDenied(
+        mockMe(request),
+        'plan:write',
+        'create plans or run analyses',
+      );
+      if (denied) return denied;
       let body: unknown;
       try {
         body = await request.json();

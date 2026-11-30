@@ -234,4 +234,41 @@ test('builds and exports a plan, explores demand and operates the inventory', as
     expect(ledger.suggestedFilename()).toMatch(/^optivoyage-ledger-.+\.csv$/);
     expect(await ledger.failure()).toBeNull();
   });
+
+  await test.step('Draft, submit and approve a supplier order with a second role', async () => {
+    const selectedPlan = new URL(page.url()).searchParams.get('plan');
+    await navigate(page, 'Procurement orders');
+    expect(new URL(page.url()).searchParams.get('plan')).toBe(selectedPlan);
+    await page
+      .getByRole('button', { name: 'Create drafts from selected plan' })
+      .click();
+    const orders = page.getByRole('table', { name: 'Procurement orders' });
+    const requiringApproval = orders
+      .getByRole('row')
+      .filter({ has: page.getByRole('cell', { name: 'Yes', exact: true }) });
+    const link = requiringApproval.first().getByRole('link');
+    await expect(link).toBeVisible();
+    const supplier = await link.innerText();
+    await link.click();
+    const detail = page.getByRole('dialog', { name: supplier });
+    await detail.getByRole('button', { name: 'Submit', exact: true }).click();
+    await expect(
+      detail.getByText('Pending approval', { exact: true }),
+    ).toBeVisible();
+    await detail
+      .getByRole('button', { name: 'Close procurement order' })
+      .click();
+    await page.getByRole('button', { name: 'Account and appearance' }).click();
+    await page
+      .getByRole('menuitemradio', { name: 'Approver', exact: true })
+      .click();
+    await orders.getByRole('link', { name: supplier, exact: true }).click();
+    await detail.getByRole('button', { name: 'Approve', exact: true }).click();
+    const history = detail.getByRole('region', { name: 'Audit history' });
+    await expect(history.getByText('Chain verified')).toBeVisible();
+    await expect(history.getByText('Approved', { exact: true })).toBeVisible();
+    await expect(
+      detail.getByText('Approved', { exact: true }).first(),
+    ).toBeVisible();
+  });
 });

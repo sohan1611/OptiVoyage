@@ -5,6 +5,7 @@ import {
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query';
+import { usePermission } from './identity-hooks';
 import { api } from './client';
 import { queryKeys, useMeta } from './hooks';
 import { newPlanDefaults } from '@/lib/planning-preferences';
@@ -53,9 +54,14 @@ export function useAnalysisPlans(enabled = true) {
   const plans = [...unique.values()];
   const metadata = useMeta();
   const budget = usePlanningStore((state) => state.budget);
+  const planWrite = usePermission('plan:write');
   const fast = useFastPlan(
     newPlanDefaults(metadata.data?.default_budget ?? 50_000_000, budget),
-    enabled && !id && plans.length === 0 && Boolean(metadata.data),
+    planWrite.allowed &&
+      enabled &&
+      !id &&
+      plans.length === 0 &&
+      Boolean(metadata.data),
   );
   const plan = id ? (query.data ?? unique.get(id)) : plans[0];
   useEffect(() => {
@@ -70,10 +76,11 @@ export function useAnalysisPlans(enabled = true) {
     plan,
     plans,
     select,
+    planCreationBlocked: !id && !plan ? planWrite.reason : undefined,
     error: id ? query.error : plan ? null : (metadata.error ?? fast.error),
     retry: () => {
       if (id) void query.refetch();
-      else if (metadata.data) void fast.refetch();
+      else if (metadata.data && planWrite.allowed) void fast.refetch();
       else void metadata.refetch();
     },
   };

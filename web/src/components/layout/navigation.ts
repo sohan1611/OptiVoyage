@@ -8,6 +8,7 @@ import {
   ShieldCheck,
   Tags,
   Radio,
+  ClipboardList,
   Fingerprint,
   Settings,
   Building2,
@@ -44,7 +45,10 @@ export const navigation = [
   },
   {
     group: 'Execute',
-    items: [{ slug: 'live-ops', title: 'Live Ops', icon: Radio }],
+    items: [
+      { slug: 'live-ops', title: 'Live Ops', icon: Radio },
+      { slug: 'orders', title: 'Procurement orders', icon: ClipboardList },
+    ],
   },
   {
     group: 'Evaluate',

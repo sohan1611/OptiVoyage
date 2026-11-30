@@ -1,3 +1,5 @@
+import { usePermission } from '@/api/identity-hooks';
+import { PermissionNotice } from '@/components/ui/permission-notice';
 import { SkeletonGrid } from '@/components/ui/skeleton-grid';
 import { EmptyState } from '@/components/ui/empty-state';
 import { useMemo, useState } from 'react';
@@ -16,6 +18,7 @@ import { formatNumber } from '@/lib/format';
 
 const pageSize = 500;
 export default function Opportunities() {
+  const planWrite = usePermission('plan:write');
   const [destination, setDestination] = useState('');
   const [kind, setKind] = useState<KindFilter>('all');
   const [minScore, setMinScore] = useState(0);
@@ -158,11 +161,18 @@ export default function Opportunities() {
           <Button variant="outline" onClick={() => setShortlist([])}>
             Clear selection
           </Button>
-          <Button asChild>
-            <Link to="/app/optimizer" search={{ include_offer_ids: shortlist }}>
-              Optimize with {formatNumber(shortlist.length)} selected
-            </Link>
-          </Button>
+          {planWrite.allowed ? (
+            <Button asChild>
+              <Link
+                to="/app/optimizer"
+                search={{ include_offer_ids: shortlist }}
+              >
+                Optimize with {formatNumber(shortlist.length)} selected
+              </Link>
+            </Button>
+          ) : (
+            <PermissionNotice reason={planWrite.reason} />
+          )}
         </div>
       )}
     </div>

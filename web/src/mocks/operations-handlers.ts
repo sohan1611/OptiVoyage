@@ -1,3 +1,4 @@
+import { mockDenied, mockMe } from './identity';
 import { http, HttpResponse } from 'msw';
 import { z } from 'zod';
 import type {
@@ -95,6 +96,12 @@ export function createOperationsHandlers(pause: () => Promise<void>) {
     }),
     http.post('*/api/v1/backtests', async ({ request }) => {
       await pause();
+      const denied = mockDenied(
+        mockMe(request),
+        'plan:write',
+        'create plans or run analyses',
+      );
+      if (denied) return denied;
       const parsed = backtestRequest.safeParse(await json(request));
       if (!parsed.success) return failure(422, parsed.error.message);
       const input: BacktestRequest = parsed.data;
@@ -113,6 +120,12 @@ export function createOperationsHandlers(pause: () => Promise<void>) {
     }),
     http.post('*/api/v1/sim/sessions', async ({ request }) => {
       await pause();
+      const denied = mockDenied(
+        mockMe(request),
+        'ops:write',
+        'operate live inventory sessions',
+      );
+      if (denied) return denied;
       const parsed = z
         .object({
           plan_id: z.string().min(1),
@@ -144,6 +157,12 @@ export function createOperationsHandlers(pause: () => Promise<void>) {
       '*/api/v1/sim/sessions/:session_id/advance',
       async ({ params, request }) => {
         await pause();
+        const denied = mockDenied(
+          mockMe(request),
+          'ops:write',
+          'operate live inventory sessions',
+        );
+        if (denied) return denied;
         const state = sessions.get(String(params.session_id));
         if (!state) return failure(404, 'Start a new simulation session.');
         const key = request.headers.get('Idempotency-Key');
@@ -218,6 +237,12 @@ export function createOperationsHandlers(pause: () => Promise<void>) {
       '*/api/v1/sim/sessions/:session_id/actions',
       async ({ params, request }) => {
         await pause();
+        const denied = mockDenied(
+          mockMe(request),
+          'ops:write',
+          'operate live inventory sessions',
+        );
+        if (denied) return denied;
         const state = sessions.get(String(params.session_id));
         if (!state) return failure(404, 'Start a new simulation session.');
         const parsed = z

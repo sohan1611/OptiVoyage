@@ -1,3 +1,5 @@
+import { usePermission } from '@/api/identity-hooks';
+import { PermissionNotice } from '@/components/ui/permission-notice';
 import { Amount } from '@/components/ui/amount';
 import { GlossaryLabel } from '@/components/ui/glossary';
 import { EmptyState } from '@/components/ui/empty-state';
@@ -26,6 +28,7 @@ import { CapabilityNotice } from '@/components/ui/capability-notice';
 export function RiskSimulation({ plan }: { plan: PlanResponse }) {
   const tests = useStressTests();
   const simulation = useSimulateRisk();
+  const planWrite = usePermission('plan:write');
   const stressCapability = useCapability('stress_tests');
   const stressDisabled = isUnavailable(stressCapability);
   const [selection, setSelection] = useState<{
@@ -34,13 +37,15 @@ export function RiskSimulation({ plan }: { plan: PlanResponse }) {
   }>();
   const selected =
     !stressDisabled && selection?.planId === plan.plan_id ? selection.ids : [];
-  const simulate = () =>
+  const simulate = () => {
+    if (!planWrite.allowed) return;
     simulation.mutate({
       plan_id: plan.plan_id,
       n_scenarios: 10_000,
       seed: 42,
       stress_ids: selected,
     });
+  };
   const previousPlanId =
     simulation.data?.plan_id ?? simulation.variables?.plan_id;
   const matchesPlan = previousPlanId === plan.plan_id;
@@ -64,6 +69,7 @@ export function RiskSimulation({ plan }: { plan: PlanResponse }) {
           </p>
         </CardHeader>
         <CardContent className="space-y-4">
+          <PermissionNotice reason={planWrite.reason} />
           <CapabilityNotice
             capability={stressCapability}
             feature="Stress overlays"
@@ -72,7 +78,7 @@ export function RiskSimulation({ plan }: { plan: PlanResponse }) {
             tests.data.length ? (
               <fieldset
                 className="grid gap-3 lg:grid-cols-2"
-                disabled={simulation.isPending}
+                disabled={!planWrite.allowed || simulation.isPending}
               >
                 <legend className="sr-only">Scenario shocks</legend>
                 {tests.data.map((test) => (
@@ -124,17 +130,22 @@ export function RiskSimulation({ plan }: { plan: PlanResponse }) {
             />
           )}
           <div className="flex flex-wrap items-center gap-3">
-            <Button onClick={simulate} disabled={simulation.isPending}>
+            <Button
+              onClick={simulate}
+              disabled={!planWrite.allowed || simulation.isPending}
+            >
               {simulation.isPending
                 ? 'Simulating scenarios…'
                 : 'Simulate 10,000 scenarios'}
             </Button>
-            <a
-              className={buttonVariants({ variant: 'outline' })}
-              href={`/app/optimizer?${stressQuery.toString()}&plan=${encodeURIComponent(plan.plan_id)}`}
-            >
-              Re-optimize under stress
-            </a>
+            {planWrite.allowed && (
+              <a
+                className={buttonVariants({ variant: 'outline' })}
+                href={`/app/optimizer?${stressQuery.toString()}&plan=${encodeURIComponent(plan.plan_id)}`}
+              >
+                Re-optimize under stress
+              </a>
+            )}
           </div>
           {simulation.isPending && (
             <p role="status" className="text-sm text-subtle">

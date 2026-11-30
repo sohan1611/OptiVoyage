@@ -78,7 +78,7 @@ export function JobProgress({
             {tracker.polling ? 'Polling every second' : 'Live progress'}
           </span>
         )}
-        {expired && restart && (
+        {expired && restart && tracker.canCancel && (
           <Button variant="outline" size="sm" onClick={restart}>
             Run again
           </Button>
@@ -97,7 +97,12 @@ export function JobProgress({
           <Button
             variant="outline"
             size="sm"
-            disabled={tracker.cancel.isPending}
+            disabled={!tracker.canCancel || tracker.cancel.isPending}
+            title={
+              !tracker.canCancel
+                ? 'Your role does not have permission to cancel analyses.'
+                : undefined
+            }
             onClick={() => tracker.cancel.mutate()}
           >
             {tracker.cancel.isPending ? 'Cancelling…' : 'Cancel'}
@@ -108,7 +113,9 @@ export function JobProgress({
         <div className="mt-3">
           <OptimizerError
             error={tracker.cancel.error}
-            retry={() => tracker.cancel.mutate()}
+            retry={() => {
+              if (tracker.canCancel) tracker.cancel.mutate();
+            }}
           />
         </div>
       )}

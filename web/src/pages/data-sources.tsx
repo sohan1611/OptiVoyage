@@ -1,3 +1,5 @@
+import { usePermission } from '@/api/identity-hooks';
+import { PermissionNotice } from '@/components/ui/permission-notice';
 import { useId, useMemo, useState, type ReactNode } from 'react';
 import { useMeta } from '@/api/hooks';
 import {
@@ -312,6 +314,7 @@ function Wizard({ schema }: { schema: ImportSchema }) {
   const preview = usePreviewImport();
   const validate = useValidateImport();
   const publish = usePublishImport();
+  const canPublish = usePermission('data:publish');
   const [files, setFiles] = useState<File[]>([]);
   const [previews, setPreviews] = useState<ImportFilePreview[]>([]);
   const [draft, setDraft] = useState<ImportDraft | null>(null);
@@ -587,6 +590,7 @@ function Wizard({ schema }: { schema: ImportSchema }) {
               capability={schema.publish}
               feature="Publishing imports"
             />
+            <PermissionNotice reason={canPublish.reason} />
             <div className="flex flex-wrap items-end gap-3">
               <Field label="Dataset name">
                 {(id) => (
@@ -602,9 +606,12 @@ function Wizard({ schema }: { schema: ImportSchema }) {
               </Field>
               <Button
                 onClick={() =>
-                  plan && publish.mutate({ plan, name, files: usedFiles })
+                  canPublish.allowed &&
+                  plan &&
+                  publish.mutate({ plan, name, files: usedFiles })
                 }
                 disabled={
+                  !canPublish.allowed ||
                   !schema.publish.available ||
                   !fresh ||
                   !checked?.result.valid ||

@@ -1,3 +1,5 @@
+import { usePermission } from '@/api/identity-hooks';
+import { PermissionNotice } from '@/components/ui/permission-notice';
 import { useAssistantInventory } from '@/components/assistant/inventory-context';
 import { downloadSnapshot } from '@/lib/download';
 import { useMeta } from '@/api/hooks';
@@ -35,6 +37,7 @@ export function LiveSession({
   onSession: (id: string) => void;
 }) {
   const { resolvedTheme } = useTheme();
+  const ops = usePermission('ops:write');
   const meta = useMeta();
   const simulation = useSimulation(plan.plan_id, sessionId, onSession);
   const { session, clock, alerts, timeline, action, preview } = simulation;
@@ -57,6 +60,7 @@ export function LiveSession({
     : 0;
   const last = current ? weekDistance(current.start_week, current.end_week) : 0;
   const busy =
+    !ops.allowed ||
     clock.isPending ||
     action.isPending ||
     preview.isPending ||
@@ -66,9 +70,12 @@ export function LiveSession({
   const playback = usePlayback(
     advance,
     busy || Boolean(clock.error || action.error),
-    current?.status === 'finished' || Boolean(clock.error || action.error),
+    !ops.allowed ||
+      current?.status === 'finished' ||
+      Boolean(clock.error || action.error),
   );
   const seek = (target: number | 'start') => {
+    if (!ops.allowed) return;
     playback.pause();
     action.reset();
     preview.reset();
@@ -89,11 +96,13 @@ export function LiveSession({
     allow_budget_overrun: Boolean(accept && choice?.allowOverrun),
   });
   const requestPreview = (alert: SimAlert, choice: ActionChoice) => {
+    if (!ops.allowed) return;
     playback.pause();
     action.reset();
     preview.mutate(actionBody(alert, true, choice));
   };
   const respond = (alert: SimAlert, accept: boolean, choice?: ActionChoice) => {
+    if (!ops.allowed) return;
     playback.pause();
     preview.reset();
     action.mutate({
@@ -111,8 +120,11 @@ export function LiveSession({
       : undefined;
   return (
     <div className="space-y-5">
+      <PermissionNotice reason={ops.reason} />
       {!sessionId && !current && !clock.isPending && (
-        <Button onClick={() => seek('start')}>Start session</Button>
+        <Button disabled={!ops.allowed} onClick={() => seek('start')}>
+          Start session
+        </Button>
       )}
       {clock.error && (
         <ErrorCard
@@ -187,6 +199,7 @@ export function LiveSession({
               <Button
                 variant="outline"
                 disabled={
+                  !ops.allowed ||
                   playback.reduced ||
                   current.status === 'finished' ||
                   Boolean(clock.error || action.error) ||
@@ -234,7 +247,8 @@ export function LiveSession({
                 <ErrorCard
                   error={action.error}
                   retry={() => {
-                    if (action.variables) action.mutate(action.variables);
+                    if (ops.allowed && action.variables)
+                      action.mutate(action.variables);
                   }}
                   retryLabel="Retry action"
                 />
@@ -243,7 +257,8 @@ export function LiveSession({
                 <ErrorCard
                   error={preview.error}
                   retry={() => {
-                    if (preview.variables) preview.mutate(preview.variables);
+                    if (ops.allowed && preview.variables)
+                      preview.mutate(preview.variables);
                   }}
                   retryLabel="Retry preview"
                 />

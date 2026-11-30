@@ -1,3 +1,4 @@
+import { demoRoleKey, useIdentity } from '@/api/identity';
 import { server } from '@/mocks/node';
 import {
   builtInPreferences,
@@ -45,6 +46,8 @@ Element.prototype.scrollIntoView = vi.fn();
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
 beforeEach(() => {
   window.sessionStorage.clear();
+  window.localStorage.removeItem(demoRoleKey);
+  useIdentity.setState(useIdentity.getInitialState(), true);
   window.localStorage.removeItem(planLibraryKey);
   usePlanLibrary.setState({ entries: [] });
   savePlanningPreferences(builtInPreferences);

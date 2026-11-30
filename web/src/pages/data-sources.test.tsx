@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { createMemoryHistory, RouterProvider } from '@tanstack/react-router';
 import { http, HttpResponse } from 'msw';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { setDemoRole } from '@/api/identity';
 import { createAppRouter } from '@/app/router';
 import { Providers } from '@/app/providers';
 import { importSchema } from '@/mocks/import-fixtures';
@@ -88,6 +89,7 @@ async function uploadAndRead(files: File[]) {
 
 describe('Data sources', () => {
   it('maps uploaded files, checks every row and publishes a named dataset', async () => {
+    setDemoRole('admin');
     await openDataSources();
     expect(
       await screen.findByText(/No imported datasets on this server yet/),

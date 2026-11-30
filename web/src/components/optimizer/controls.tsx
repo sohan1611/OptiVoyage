@@ -24,6 +24,7 @@ type Props = {
   onBudgetInvalid: (invalid: boolean) => void;
   fieldErrors: PlanFieldErrors;
   exactDisabled: boolean;
+  readOnly?: boolean;
 };
 export function OptimizerControls({
   request,
@@ -33,6 +34,7 @@ export function OptimizerControls({
   onBudgetInvalid,
   fieldErrors,
   exactDisabled,
+  readOnly = false,
 }: Props) {
   const [draft, setDraft] = useState<{ budget: number; text: string }>();
   const budgetText =
@@ -46,13 +48,14 @@ export function OptimizerControls({
   return (
     <Card className="min-w-0 self-start p-5">
       <h2 className="mb-5 font-display text-lg font-bold">Planning controls</h2>
-      <div className="space-y-6">
+      <fieldset className="space-y-6" disabled={readOnly}>
         <div>
           <Label htmlFor="optimizer-budget">Maximum budget (₹)</Label>
           <p className="my-2 font-mono text-xl font-semibold">
             {<Amount value={request.budget} />}
           </p>
           <Slider
+            disabled={readOnly}
             aria-label="Maximum budget"
             aria-valuetext={formatExactINR(request.budget)}
             min={0}
@@ -116,6 +119,7 @@ export function OptimizerControls({
             </span>
           </p>
           <Slider
+            disabled={readOnly}
             aria-label="Risk appetite λ"
             aria-describedby={
               fieldErrors.risk_aversion ? 'optimizer-risk-error' : undefined
@@ -176,6 +180,7 @@ export function OptimizerControls({
                   </span>
                 </p>
                 <Slider
+                  disabled={readOnly}
                   aria-label={label}
                   aria-describedby={
                     fieldErrors[field] ? field + '-error' : undefined
@@ -290,7 +295,7 @@ export function OptimizerControls({
           Changes refresh the fast estimate automatically. Exact optimization
           evaluates portfolio downside across scenarios.
         </p>
-      </div>
+      </fieldset>
     </Card>
   );
 }

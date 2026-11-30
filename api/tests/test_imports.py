@@ -162,6 +162,7 @@ def test_upload_limits_missing_files_and_bad_plans(
 def test_publish_is_atomic_listed_and_never_replaces_content(
     client: TestClient, tables: dict[str, pd.DataFrame], tmp_path: Path
 ) -> None:
+    client.headers["X-OptiVoyage-Demo-Role"] = "admin"
     client.app.state.settings = client.app.state.settings.model_copy(  # type: ignore[attr-defined]
         update={"artifacts_dir": tmp_path}
     )
@@ -194,6 +195,7 @@ def test_publish_is_atomic_listed_and_never_replaces_content(
 def test_free_profile_validates_but_does_not_publish(
     client: TestClient, tables: dict[str, pd.DataFrame]
 ) -> None:
+    client.headers["X-OptiVoyage-Demo-Role"] = "admin"
     state = client.app.state  # type: ignore[attr-defined]
     state.settings = state.settings.model_copy(update={"profile": "free"})
     capability = client.get("/api/v1/meta").json()["capabilities"]["import_publish"]
@@ -204,3 +206,8 @@ def test_free_profile_validates_but_does_not_publish(
     assert client.post(f"{URL}/validate", data={"plan": plan}, files=files).json()["valid"]
     response = client.post(URL, data={"plan": plan, "name": "agency-q4"}, files=files)
     assert response.status_code == 403
+    assert "does not store datasets" in response.json()["detail"]
+    client.headers["X-OptiVoyage-Demo-Role"] = "analyst"
+    denied = client.post(URL, data={"plan": plan, "name": "agency-q4"}, files=files)
+    assert denied.status_code == 403
+    assert "analyst role cannot publish" in denied.json()["detail"]

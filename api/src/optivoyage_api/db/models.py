@@ -24,6 +24,7 @@ class Plan(Base):
     request: Mapped[dict[str, object]] = mapped_column(JSON)
     metrics: Mapped[dict[str, object]] = mapped_column(JSON)
     allocation: Mapped[dict[str, object]] = mapped_column(JSON)
+    tenant_id: Mapped[str | None] = mapped_column(String(64), index=True, nullable=True)
 
 
 class PlanLine(Base):
@@ -39,7 +40,7 @@ class PlanLine(Base):
 
 
 class AuditLog(Base):
-    """Transactional record of mutations to persisted entities."""
+    """Append-only, hash-chained record of mutations, attributed to tenant, user and role."""
 
     __tablename__ = "audit_log"
 
@@ -49,6 +50,11 @@ class AuditLog(Base):
     entity: Mapped[str] = mapped_column(String(80))
     entity_id: Mapped[str] = mapped_column(String(36))
     payload: Mapped[dict[str, object]] = mapped_column(JSON)
+    tenant_id: Mapped[str | None] = mapped_column(String(64), index=True, nullable=True)
+    actor: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    role: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    prev_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
 
 
 class Frontier(Base):
@@ -59,6 +65,7 @@ class Frontier(Base):
     frontier_id: Mapped[str] = mapped_column(String(36), primary_key=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     payload: Mapped[dict[str, object]] = mapped_column(JSON)
+    tenant_id: Mapped[str | None] = mapped_column(String(64), index=True, nullable=True)
 
 
 class Backtest(Base):
@@ -69,6 +76,7 @@ class Backtest(Base):
     backtest_id: Mapped[str] = mapped_column(String(36), primary_key=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
     payload: Mapped[dict[str, object]] = mapped_column(JSON)
+    tenant_id: Mapped[str | None] = mapped_column(String(64), index=True, nullable=True)
 
 
 class SimSession(Base):
@@ -80,3 +88,24 @@ class SimSession(Base):
     plan_id: Mapped[str] = mapped_column(String(36), ForeignKey("plans.plan_id"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     state: Mapped[dict[str, object]] = mapped_column(JSON)
+    tenant_id: Mapped[str | None] = mapped_column(String(64), index=True, nullable=True)
+
+
+class Order(Base):
+    """A supplier-specific procurement order drafted from a plan, with approval state."""
+
+    __tablename__ = "orders"
+
+    order_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True)
+    plan_id: Mapped[str] = mapped_column(String(36), ForeignKey("plans.plan_id"), index=True)
+    supplier_id: Mapped[str] = mapped_column(String(64))
+    state: Mapped[str] = mapped_column(String(20))
+    version: Mapped[int] = mapped_column(Integer)
+    total: Mapped[float] = mapped_column(Float)
+    created_by: Mapped[str] = mapped_column(String(120))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    idempotency_key: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    request_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    payload: Mapped[dict[str, object]] = mapped_column(JSON)

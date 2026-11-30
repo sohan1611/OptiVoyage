@@ -57,3 +57,45 @@ Export writes a header with per-table row counts; restore loads into an empty, m
 database in one transaction and fails if counts differ or the target is not empty.
 `api/tests/test_security.py::test_backup_restore_drill` runs this drill in CI. PostgreSQL
 deployments should also schedule native `pg_dump` backups and rehearse a restore monthly.
+
+## Identity, roles and tenants
+
+`OPTIVOYAGE_AUTH_MODE=off` (the public demo) puts every request in the `demo` tenant and
+takes the role from the `X-OptiVoyage-Demo-Role` header (default `buyer`). It exists so
+reviewers can walk through approvals; it is not authentication.
+
+`OPTIVOYAGE_AUTH_MODE=token` requires `Authorization: Bearer <token>`. Configure tokens as
+SHA-256 digests only, for example:
+
+```bash
+OPTIVOYAGE_AUTH_TOKENS='[{"tenant":"acme","user":"asha","role":"buyer","token_sha256":"<sha256 hex>"}]'
+```
+
+| Role | Can |
+|---|---|
+| analyst | read, create plans and analyses |
+| buyer | analyst + operate live sessions, draft and submit orders |
+| approver | read, approve or reject orders, read the audit trail |
+| admin | everything, including publishing imported datasets |
+
+Plans, frontiers, backtests, sessions, jobs, orders and audit entries belong to a tenant;
+another tenant's records answer `404`. Precomputed sample reports are shared read-only.
+Each tenant may run at most `MAX_ACTIVE_JOBS_PER_TENANT` computations at once (`429`).
+`GET /api/v1/me` returns the caller's tenant, role and permissions.
+
+## Procurement approvals
+
+`POST /api/v1/orders` drafts one order per supplier from a saved plan (idempotent with
+`Idempotency-Key`). Submitting approves automatically below `APPROVAL_THRESHOLD_INR`
+(default ₹10 L); larger orders wait for an approver, who can never be the person who
+drafted or submitted them. Rejections need a reason. Every transition checks
+`expected_version` and revalidates that no offer expired before the as-of week. Approved
+orders are decision records: supplier submission stays disabled until an authorized
+integration exists.
+
+## Audit trail
+
+Every create and transition appends an entry with tenant, user, role and a SHA-256 hash
+chained to the previous entry. Database triggers reject UPDATE and DELETE on `audit_log`.
+`GET /api/v1/audit` (approver, admin) returns the tenant's entries and whether the whole
+chain verifies.

@@ -76,7 +76,7 @@ def main() -> None:
         args.report_path.write_text(report.model_dump_json(), encoding="utf-8")
     database = open_database(database_url)
     try:
-        BacktestStore(database).put(report)
+        BacktestStore(database).put(report, shared=True)
     finally:
         database.dispose()
 

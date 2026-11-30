@@ -2,7 +2,7 @@
 
 from typing import Annotated, cast
 
-from fastapi import APIRouter, File, Form, Request, UploadFile
+from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
 from pydantic import ValidationError
 
 from optivoyage_api.errors import ProblemError, problem_responses
@@ -15,6 +15,7 @@ from optivoyage_api.schemas.imports import (
     ImportSchema,
     ImportValidation,
 )
+from optivoyage_api.security.identity import allow
 from optivoyage_api.services.imports import (
     import_schema,
     list_imported,
@@ -60,6 +61,7 @@ def get_import_schema(request: Request, context: Context) -> ImportSchema:
     "/imports/preview",
     response_model=ImportPreview,
     operation_id="previewImport",
+    dependencies=[Depends(allow("plan:write"))],
     responses=problem_responses(413, 415, 422, 429),
 )
 def preview_import(request: Request, files: Files) -> ImportPreview:
@@ -71,6 +73,7 @@ def preview_import(request: Request, files: Files) -> ImportPreview:
     "/imports/validate",
     response_model=ImportValidation,
     operation_id="validateImport",
+    dependencies=[Depends(allow("plan:write"))],
     responses=problem_responses(413, 415, 422, 429),
 )
 def validate_import_files(request: Request, plan: PlanField, files: Files) -> ImportValidation:
@@ -83,6 +86,7 @@ def validate_import_files(request: Request, plan: PlanField, files: Files) -> Im
     response_model=ImportedDataset,
     status_code=201,
     operation_id="publishImport",
+    dependencies=[Depends(allow("data:publish"))],
     responses=problem_responses(403, 409, 413, 415, 422, 429),
 )
 def publish_import_files(

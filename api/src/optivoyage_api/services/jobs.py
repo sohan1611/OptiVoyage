@@ -3,6 +3,7 @@
 import logging
 from collections.abc import Callable, Iterator
 from concurrent.futures import CancelledError, ThreadPoolExecutor
+from contextvars import copy_context
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
@@ -13,6 +14,7 @@ from uuid import uuid4
 from optivoyage_api.errors import ProblemError
 from optivoyage_api.schemas.analytics import Job, JobEvent, JobKind, JobStatus
 from optivoyage_api.schemas.models import JobAccepted, Problem
+from optivoyage_api.security.identity import current
 
 logger = logging.getLogger(__name__)
 TERMINAL = {JobStatus.SUCCEEDED, JobStatus.FAILED, JobStatus.CANCELED, JobStatus.EXPIRED}
@@ -26,6 +28,7 @@ class _Record:
     job: Job
     events: list[JobEvent] = field(default_factory=list)
     fingerprint: str | None = None
+    tenant: str = "demo"
 
 
 def request_fingerprint(payload: object) -> str:
@@ -37,13 +40,18 @@ class JobManager:
     """Run at most workers tasks with a bounded queue; retain terminal records for TTL seconds."""
 
     def __init__(
-        self, workers: int = 2, ttl_seconds: float = 3600, queue_capacity: int = 32
+        self,
+        workers: int = 2,
+        ttl_seconds: float = 3600,
+        queue_capacity: int = 32,
+        max_active_per_tenant: int | None = None,
     ) -> None:
+        self._per_tenant = max_active_per_tenant
         self._executor = ThreadPoolExecutor(max_workers=workers, thread_name_prefix="planning")
         self._slots = BoundedSemaphore(workers + queue_capacity)
         self._condition = Condition()
         self._records: dict[str, _Record] = {}
-        self._keys: dict[tuple[JobKind, str], str] = {}
+        self._keys: dict[tuple[str, JobKind, str], str] = {}
         self._ttl = timedelta(seconds=ttl_seconds)
         self._closed = False
         self._totals = {"succeeded": 0, "failed": 0, "canceled": 0}
@@ -66,7 +74,8 @@ class JobManager:
     def _lookup(self, job_id: str) -> _Record:
         self._expire()
         record = self._records.get(job_id)
-        if record is None:
+        # Another tenant's job is indistinguishable from an unknown one.
+        if record is None or record.tenant != current().tenant:
             raise ProblemError(404, "Not Found", f"Unknown job: {job_id}")
         return record
 
@@ -85,7 +94,8 @@ class JobManager:
     ) -> tuple[JobAccepted, bool]:
         with self._condition:
             self._expire()
-            key_scope = (kind, key) if key is not None else None
+            tenant = current().tenant
+            key_scope = (tenant, kind, key) if key is not None else None
             previous = self._keys.get(key_scope) if key_scope is not None else None
             if previous is not None:
                 if self._records[previous].fingerprint != fingerprint:
@@ -96,13 +106,24 @@ class JobManager:
             if fingerprint is not None:
                 for job_id, record in self._records.items():
                     if (
-                        record.job.kind == kind
+                        record.tenant == tenant
+                        and record.job.kind == kind
                         and record.fingerprint == fingerprint
                         and record.job.status not in TERMINAL
                     ):
                         if key_scope is not None:
                             self._keys[key_scope] = job_id
                         return self._accepted(job_id), True
+            active = sum(
+                r.tenant == tenant and r.job.status not in TERMINAL for r in self._records.values()
+            )
+            if self._per_tenant is not None and active >= self._per_tenant:
+                raise ProblemError(
+                    429,
+                    "Too Many Requests",
+                    f"Your organization already has {active} computations running; "
+                    "wait for one to finish.",
+                )
             if self._closed or not self._slots.acquire(blocking=False):
                 raise ProblemError(503, "Service Unavailable", "Job queue is full or shutting down")
             job_id = str(uuid4())
@@ -121,10 +142,12 @@ class JobManager:
                     error=None,
                 ),
                 fingerprint=fingerprint,
+                tenant=tenant,
             )
             self._records[job_id] = record
             try:
-                self._executor.submit(self._run, record, work)
+                # The worker inherits the caller's identity, so results are owned correctly.
+                self._executor.submit(copy_context().run, self._run, record, work)
             except RuntimeError:
                 del self._records[job_id]
                 self._slots.release()

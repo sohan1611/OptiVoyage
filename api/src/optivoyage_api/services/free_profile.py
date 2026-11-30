@@ -111,4 +111,4 @@ def restore_backtest(settings: Settings, reports: BacktestStore) -> None:
         raise RuntimeError(
             "Free hosting requires a precomputed backtest. Rebuild the image with OPTIVOYAGE_PROFILE=free."
         )
-    reports.put(BacktestReport.model_validate_json(path.read_text(encoding="utf-8")))
+    reports.put(BacktestReport.model_validate_json(path.read_text(encoding="utf-8")), shared=True)

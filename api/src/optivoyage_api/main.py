@@ -21,15 +21,17 @@ from optivoyage_api.routers.health import create_router
 from optivoyage_api.routers.imports import router as imports_router
 from optivoyage_api.routers.intelligence import router as intelligence_router
 from optivoyage_api.routers.m4 import router as m4_router
+from optivoyage_api.routers.orders import router as orders_router
 from optivoyage_api.routers.planning import router
 from optivoyage_api.schemas.analytics import JobEvent
-from optivoyage_api.security.middleware import SecurityMiddleware
+from optivoyage_api.security.middleware import IdentityMiddleware, SecurityMiddleware
 from optivoyage_api.services.analytics import ReadCache
 from optivoyage_api.services.assistant.chat import Assistant, create_chat_client
 from optivoyage_api.services.backtests import BacktestStore
 from optivoyage_api.services.intelligence import IntelligenceCache
 from optivoyage_api.services.jobs import JobManager
 from optivoyage_api.services.memory import ComputeGate, release_memory
+from optivoyage_api.services.orders import OrderStore
 from optivoyage_api.services.plans import PlanCache
 from optivoyage_api.services.sessions import SessionStore
 from optivoyage_api.settings import Settings, get_settings
@@ -111,12 +113,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 price_extrapolation=active_settings.price_extrapolation,
             )
             app.state.intelligence_cache = IntelligenceCache()
+            app.state.orders = OrderStore(
+                database,
+                app.state.planning_context.store,
+                active_settings.approval_threshold_inr,
+            )
             app.state.settings = active_settings
             app.state.analytics_cache = ReadCache(4 if active_settings.profile == "free" else 64)
             app.state.jobs = JobManager(
                 active_settings.job_workers,
                 active_settings.job_ttl_seconds,
                 active_settings.job_queue_capacity,
+                active_settings.max_active_jobs_per_tenant,
             )
             if active_settings.profile == "free":
                 from optivoyage_api.services.baked import BakedStore
@@ -143,6 +151,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             app.state.intelligence_cache = None
             app.state.backtests = None
             app.state.sim_sessions = None
+            app.state.orders = None
             app.state.database = None
             database.dispose()
 
@@ -154,6 +163,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         redoc_url=None,
         lifespan=lifespan,
     )
+    application.add_middleware(IdentityMiddleware, settings=active_settings)
     application.add_middleware(SecurityMiddleware, settings=active_settings)
     if active_settings.cors_origins:
         # Added last so it is outermost: limit and auth problems still carry CORS headers.
@@ -174,6 +184,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(intelligence_router, prefix="/api/v1")
     application.include_router(m4_router, prefix="/api/v1")
     application.include_router(imports_router, prefix="/api/v1")
+    application.include_router(orders_router, prefix="/api/v1")
     return application
 
 

@@ -28,6 +28,7 @@ from optivoyage_api.schemas.m4 import (
     SimSessionRequest,
 )
 from optivoyage_api.schemas.models import IdempotencyKey, JobAccepted, Monday
+from optivoyage_api.security.identity import allow
 from optivoyage_api.services.backtests import BacktestStore, effective_request
 from optivoyage_api.services.free_profile import require_paid
 from optivoyage_api.services.jobs import Commit, Progress
@@ -66,6 +67,7 @@ Sessions = Annotated[SessionStore, Depends(get_sessions)]
     response_model=JobAccepted,
     status_code=202,
     operation_id="createBacktest",
+    dependencies=[Depends(allow("plan:write"))],
     responses={200: {"model": JobAccepted}, **problem_responses(409, 422, 503)},
 )
 def create_backtest(
@@ -129,6 +131,7 @@ def get_backtest(backtest_id: str, reports: Backtests) -> BacktestReport:
     response_model=SimSession,
     status_code=201,
     operation_id="createSimSession",
+    dependencies=[Depends(allow("ops:write"))],
     responses=problem_responses(404, 422),
 )
 def create_session(body: SimSessionRequest, request: Request, sessions: Sessions) -> SimSession:
@@ -155,6 +158,7 @@ def get_session(session_id: str, sessions: Sessions) -> SimSession:
     "/sim/sessions/{session_id}/advance",
     response_model=SimSession,
     operation_id="advanceSimSession",
+    dependencies=[Depends(allow("ops:write"))],
     responses=problem_responses(404, 409, 422),
 )
 def advance_session(
@@ -199,6 +203,7 @@ def list_alerts(session_id: str, sessions: Sessions) -> list[SimAlert]:
     "/sim/sessions/{session_id}/actions",
     response_model=SimActionResult,
     operation_id="applySimAction",
+    dependencies=[Depends(allow("ops:write"))],
     responses=problem_responses(404, 409, 422),
 )
 def apply_action(

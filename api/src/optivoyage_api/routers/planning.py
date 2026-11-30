@@ -30,6 +30,7 @@ from optivoyage_api.schemas.models import (
     ProductKind,
     ProductPage,
 )
+from optivoyage_api.security.identity import allow
 from optivoyage_api.services.analytics import (
     normalized_filters,
     parameters,
@@ -161,6 +162,7 @@ def products(
     response_model=PlanResponse,
     status_code=201,
     operation_id="createPlan",
+    dependencies=[Depends(allow("plan:write"))],
     responses={
         200: {"model": JobAccepted},
         202: {"model": JobAccepted},

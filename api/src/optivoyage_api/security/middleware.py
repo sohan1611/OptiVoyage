@@ -10,6 +10,8 @@ from collections.abc import Awaitable, Callable, MutableMapping, Sequence
 from typing import Any
 from uuid import uuid4
 
+from optivoyage_api.errors import ProblemError
+from optivoyage_api.security import identity
 from optivoyage_api.settings import Settings
 
 type Scope = MutableMapping[str, Any]
@@ -210,3 +212,41 @@ class SecurityMiddleware:
                 (time.perf_counter() - started) * 1000,
                 request_id,
             )
+
+
+OPEN_PATHS = ("/api/v1/health", "/api/v1/ready", "/api/v1/openapi.json", "/api/docs")
+
+
+class IdentityMiddleware:
+    """Resolve the caller once per request and bind it for handlers and the jobs they start."""
+
+    def __init__(self, app: ASGIApp, settings: Settings) -> None:
+        self.app = app
+        self.settings = settings
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        path = str(scope.get("path", ""))
+        if (
+            scope["type"] != "http"
+            or scope.get("method") == "OPTIONS"
+            or path.startswith(OPEN_PATHS)
+        ):
+            await self.app(scope, receive, send)
+            return
+        headers = {
+            name.decode("latin-1").lower(): value.decode("latin-1")
+            for name, value in scope.get("headers", [])
+        }
+        try:
+            principal = identity.resolve(self.settings, headers)
+        except ProblemError as exc:
+            extra = [(b"www-authenticate", b"Bearer")] if exc.status == 401 else []
+            start, body = problem(exc.status, exc.title, exc.detail or exc.title, extra)
+            await send(start)
+            await send(body)
+            return
+        token = identity.use(principal)
+        try:
+            await self.app(scope, receive, send)
+        finally:
+            identity.reset(token)

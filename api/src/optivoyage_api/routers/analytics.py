@@ -21,6 +21,7 @@ from optivoyage_api.schemas.analytics import (
     TimingAnalysis,
 )
 from optivoyage_api.schemas.models import IdempotencyKey, JobAccepted, Monday
+from optivoyage_api.security.identity import allow
 from optivoyage_api.services.analytics import (
     ReadCache,
     plan_risk,
@@ -60,6 +61,7 @@ def get_job(job_id: ResourceId, jobs: Jobs) -> Job:
     "/jobs/{job_id}",
     status_code=204,
     operation_id="cancelJob",
+    dependencies=[Depends(allow("plan:write"))],
     responses=problem_responses(404, 409, 422),
 )
 def cancel_job(job_id: ResourceId, jobs: Jobs) -> Response:
@@ -100,6 +102,7 @@ def job_events(job_id: ResourceId, jobs: Jobs) -> StreamingResponse:
     status_code=202,
     response_model=JobAccepted,
     operation_id="createFrontier",
+    dependencies=[Depends(allow("plan:write"))],
     responses={200: {"model": JobAccepted}, **problem_responses(409, 422, 503)},
 )
 def create_frontier(
@@ -164,6 +167,7 @@ def get_frontier(frontier_id: ResourceId, cache: Cache) -> Frontier:
     "/risk/simulate",
     response_model=RiskReport,
     operation_id="simulateRisk",
+    dependencies=[Depends(allow("plan:write"))],
     responses=problem_responses(404, 422, 503),
 )
 def simulate_risk(

@@ -25,10 +25,12 @@ from optivoyage.ops.models import (
 from optivoyage.ops.session import OpsSession
 from optivoyage.pipeline.planning import PlanLine
 from optivoyage.pricing.response import DEFAULT_PRICE_EXTRAPOLATION, PriceExtrapolation
-from optivoyage_api.db.models import AuditLog, Plan
+from optivoyage_api.db.models import Plan
 from optivoyage_api.db.models import SimSession as SessionRecord
 from optivoyage_api.errors import ProblemError
 from optivoyage_api.schemas.m4 import InventoryLedger, SimActionResult, SimSession
+from optivoyage_api.security.identity import current, visible
+from optivoyage_api.services import audit
 from optivoyage_api.services.jobs import request_fingerprint
 from optivoyage_api.services.plans import PlanCache
 
@@ -76,23 +78,30 @@ class SessionStore:
         self.engine, self.store, self.capacity = engine, store, capacity
         self._price_extrapolation = price_extrapolation
         self._cache: OrderedDict[str, _StoredSession] = OrderedDict()
+        self._owners: dict[str, str | None] = {}
         self._lock = RLock()
 
-    def _retain(self, value: _StoredSession) -> None:
+    def _retain(self, value: _StoredSession, owner: str | None) -> None:
         identifier = value.engine.summary().session_id
         self._cache[identifier] = value
+        self._owners[identifier] = owner
         self._cache.move_to_end(identifier)
         while len(self._cache) > self.capacity:
-            self._cache.popitem(last=False)
+            evicted, _ = self._cache.popitem(last=False)
+            self._owners.pop(evicted, None)
 
     def _load(self, identifier: str, *, fresh: bool = False) -> _StoredSession:
+        unknown = ProblemError(404, "Not Found", f"Unknown simulation session: {identifier}")
         if not fresh and identifier in self._cache:
+            if not visible(self._owners.get(identifier)):
+                raise unknown
             self._cache.move_to_end(identifier)
             return self._cache[identifier]
         with Session(self.engine) as session:
             record = session.get(SessionRecord, identifier)
-            if record is None:
-                raise ProblemError(404, "Not Found", f"Unknown simulation session: {identifier}")
+            if record is None or not visible(record.tenant_id):
+                raise unknown
+            owner = record.tenant_id
             state = record.state
             if state.get("plan_budget") is None:
                 plan = session.get(Plan, record.plan_id)
@@ -109,14 +118,14 @@ class SessionStore:
                     for key, receipt in replays.items()
                 },
             )
-        self._retain(value)
+        self._retain(value, owner)
         return value
 
     def _persist(
         self, value: _StoredSession, action: str, previous_revision: int | None = None
     ) -> None:
         summary, now = value.summary(), datetime.now(UTC)
-        with Session(self.engine) as session, session.begin():
+        with audit.transaction(self.engine) as session:
             if action == "create":
                 session.add(
                     SessionRecord(
@@ -124,6 +133,7 @@ class SessionStore:
                         plan_id=summary.plan_id,
                         created_at=now,
                         state=value.to_dict(),
+                        tenant_id=current().tenant,
                     )
                 )
             else:
@@ -142,16 +152,15 @@ class SessionStore:
                     raise ProblemError(
                         409, "Conflict", "expected_version is stale; reload the session and retry"
                     )
-            session.add(
-                AuditLog(
-                    at=now,
-                    action=action,
-                    entity="sim_session",
-                    entity_id=summary.session_id,
-                    payload={"current_week": summary.current_week.isoformat()},
-                )
+            audit.record(
+                session,
+                action,
+                "sim_session",
+                summary.session_id,
+                {"current_week": summary.current_week.isoformat()},
+                at=now,
             )
-        self._retain(value)
+        self._retain(value, current().tenant)
 
     def create(self, request: SimSessionRequest, plans: PlanCache) -> SimSession:
         """Create from durable plan lines; identical requests resume the existing session."""

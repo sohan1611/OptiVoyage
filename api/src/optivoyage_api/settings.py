@@ -6,7 +6,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Literal, Self
 
-from pydantic import Field, SecretStr, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 from optivoyage.optimize.sale_price import DEFAULT_SALE_PRICE_CALIBRATION
@@ -14,6 +14,17 @@ from optivoyage.pricing.response import DEFAULT_PRICE_EXTRAPOLATION, PriceExtrap
 
 if TYPE_CHECKING:
     from optivoyage.data import DatasetStore
+
+
+class AuthToken(BaseModel):
+    """One access token, stored only as its SHA-256 hex digest."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    tenant: str = Field(min_length=1, max_length=64, pattern=r"^[a-z0-9][a-z0-9_-]*$")
+    user: str = Field(min_length=1, max_length=120)
+    role: Literal["buyer", "analyst", "approver", "admin"]
+    token_sha256: str = Field(pattern=r"^[0-9a-fA-F]{64}$")
 
 
 @dataclass(frozen=True, slots=True)
@@ -47,6 +58,10 @@ class Settings(BaseSettings):
     max_request_bytes: int = Field(1_000_000, ge=1024)
     rate_limit_requests_per_minute: int = Field(1200, ge=0)
     rate_limit_writes_per_minute: int = Field(120, ge=0)
+    auth_mode: Literal["off", "token"] = "off"
+    auth_tokens: list[AuthToken] = Field(default_factory=list)
+    approval_threshold_inr: float = Field(1_000_000, gt=0, allow_inf_nan=False)
+    max_active_jobs_per_tenant: int = Field(4, ge=1)
     seed: int = 7
     preset: str = "small"
     dataset: str | None = None
@@ -82,6 +97,13 @@ class Settings(BaseSettings):
             and endpoint.model.strip()
             and endpoint.key.get_secret_value().strip()
         )
+
+    @model_validator(mode="after")
+    def token_mode_has_tokens(self) -> Self:
+        """Token mode without configured tokens would lock everyone out."""
+        if self.auth_mode == "token" and not self.auth_tokens:
+            raise ValueError("OPTIVOYAGE_AUTH_MODE=token requires OPTIVOYAGE_AUTH_TOKENS")
+        return self
 
     @model_validator(mode="after")
     def dataset_selection(self) -> Self:

@@ -991,6 +991,258 @@ paths:
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
+  /me:
+    get:
+      operationId: getMe
+      tags: [orders]
+      summary: Return the caller's tenant, role, permissions and the approval threshold.
+      responses:
+        "200":
+          description: Me
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Me'}
+  /orders:
+    get:
+      operationId: listOrders
+      tags: [orders]
+      summary: List the tenant's orders, optionally for one plan or state.
+      parameters:
+        - {name: plan_id, in: query, required: false, schema: {anyOf: [{type: string}, {type: 'null'}]}}
+        - {name: state, in: query, required: false, schema: {anyOf: [{$ref: '#/components/schemas/OrderState'}, {type: 'null'}]}}
+      responses:
+        "200":
+          description: OrderList
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/OrderList'}
+    post:
+      operationId: draftOrders
+      tags: [orders]
+      summary: Draft one order per supplier from a saved plan; replaying an Idempotency-Key returns the drafts.
+      parameters:
+        - {name: Idempotency-Key, in: header, required: false, schema: {type: string, minLength: 1, maxLength: 128}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/OrderDraftRequest'}
+      responses:
+        "201":
+          description: OrderList
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/OrderList'}
+        "403":
+          description: Role not permitted or separation of duties
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "404":
+          description: Unknown or another tenant's resource
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "409":
+          description: Stale version, wrong state, expired quote or reused key
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "422":
+          description: Invalid request
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+  /orders/{order_id}:
+    get:
+      operationId: getOrder
+      tags: [orders]
+      summary: Return one of the tenant's orders.
+      parameters:
+        - {name: order_id, in: path, required: true, schema: {type: string}}
+      responses:
+        "200":
+          description: PurchaseOrder
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PurchaseOrder'}
+        "404":
+          description: Unknown or another tenant's resource
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+  /orders/{order_id}/submit:
+    post:
+      operationId: submitOrder
+      tags: [orders]
+      summary: Submit a draft; below the approval threshold it is approved automatically.
+      parameters:
+        - {name: order_id, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/OrderTransition'}
+      responses:
+        "200":
+          description: PurchaseOrder
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PurchaseOrder'}
+        "403":
+          description: Role not permitted or separation of duties
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "404":
+          description: Unknown or another tenant's resource
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "409":
+          description: Stale version, wrong state, expired quote or reused key
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "422":
+          description: Invalid request
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+  /orders/{order_id}/approve:
+    post:
+      operationId: approveOrder
+      tags: [orders]
+      summary: Approve a pending order; never by its drafter or submitter.
+      parameters:
+        - {name: order_id, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/OrderTransition'}
+      responses:
+        "200":
+          description: PurchaseOrder
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PurchaseOrder'}
+        "403":
+          description: Role not permitted or separation of duties
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "404":
+          description: Unknown or another tenant's resource
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "409":
+          description: Stale version, wrong state, expired quote or reused key
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "422":
+          description: Invalid request
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+  /orders/{order_id}/reject:
+    post:
+      operationId: rejectOrder
+      tags: [orders]
+      summary: Reject a pending order with a reason.
+      parameters:
+        - {name: order_id, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/OrderTransition'}
+      responses:
+        "200":
+          description: PurchaseOrder
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PurchaseOrder'}
+        "403":
+          description: Role not permitted or separation of duties
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "404":
+          description: Unknown or another tenant's resource
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "409":
+          description: Stale version, wrong state, expired quote or reused key
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "422":
+          description: Invalid request
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+  /orders/{order_id}/cancel:
+    post:
+      operationId: cancelOrder
+      tags: [orders]
+      summary: Withdraw a draft or pending order.
+      parameters:
+        - {name: order_id, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/OrderTransition'}
+      responses:
+        "200":
+          description: PurchaseOrder
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PurchaseOrder'}
+        "403":
+          description: Role not permitted or separation of duties
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "404":
+          description: Unknown or another tenant's resource
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "409":
+          description: Stale version, wrong state, expired quote or reused key
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "422":
+          description: Invalid request
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+  /audit:
+    get:
+      operationId: getAuditTrail
+      tags: [orders]
+      summary: The tenant's newest audit entries and whether the whole append-only chain verifies.
+      parameters:
+        - {name: entity, in: query, required: false, schema: {anyOf: [{type: string}, {type: 'null'}]}}
+        - {name: entity_id, in: query, required: false, schema: {anyOf: [{type: string}, {type: 'null'}]}}
+        - {name: limit, in: query, required: false, schema: {type: integer, minimum: 1, maximum: 500, default: 100}}
+      responses:
+        "200":
+          description: AuditTrail
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AuditTrail'}
+        "403":
+          description: Role not permitted or separation of duties
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
 components:
   parameters:
     IdempotencyKey:
@@ -2260,3 +2512,98 @@ components:
       properties:
         active_dataset: {type: string}
         items: {items: {$ref: '#/components/schemas/ImportedDataset'}, type: array}
+    OrderState: {type: string, enum: [draft, pending_approval, approved, rejected, canceled], description: Draft → (submit) → pending_approval or approved → approved/rejected; cancel before.}
+    OrderLine:
+      type: object
+      description: One supplier offer quantity copied from a plan line, priced in INR.
+      required: [line_id, offer_id, product_id, product_name, kind, destination_id, travel_week, quantity, unit_cost, line_total, buy_by, quote_valid]
+      properties:
+        line_id: {type: string}
+        offer_id: {type: string}
+        product_id: {type: string}
+        product_name: {type: string}
+        kind: {$ref: '#/components/schemas/ProductKind'}
+        destination_id: {type: string}
+        travel_week: {type: string, format: date}
+        quantity: {type: integer}
+        unit_cost: {type: number}
+        line_total: {type: number}
+        buy_by: {type: string, format: date}
+        quote_valid: {type: boolean, description: False when the offer expired before the as-of week.}
+    PurchaseOrder:
+      type: object
+      description: A supplier-specific draft order with its approval state and contractual terms.
+      required: [order_id, plan_id, supplier_id, supplier_name, state, version, total_inr, approval_threshold_inr, requires_approval, lines, payment_terms, release_days, refund_share, not_modeled, created_by, created_at, updated_at, submitted_by, decided_by, decision_note, supplier_submission]
+      properties:
+        order_id: {type: string}
+        plan_id: {type: string}
+        supplier_id: {type: string}
+        supplier_name: {type: string}
+        state: {$ref: '#/components/schemas/OrderState'}
+        version: {type: integer}
+        total_inr: {type: number}
+        approval_threshold_inr: {type: number}
+        requires_approval: {type: boolean}
+        lines: {items: {$ref: '#/components/schemas/OrderLine'}, type: array}
+        payment_terms: {anyOf: [{type: string}, {type: 'null'}]}
+        release_days: {anyOf: [{type: integer}, {type: 'null'}]}
+        refund_share: {anyOf: [{type: number}, {type: 'null'}]}
+        not_modeled: {items: {type: string}, type: array}
+        created_by: {type: string}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+        submitted_by: {anyOf: [{type: string}, {type: 'null'}]}
+        decided_by: {anyOf: [{type: string}, {type: 'null'}]}
+        decision_note: {anyOf: [{type: string}, {type: 'null'}]}
+        supplier_submission: {type: string}
+    OrderList:
+      type: object
+      description: Orders visible to the caller's tenant, newest first.
+      required: [items]
+      properties:
+        items: {items: {$ref: '#/components/schemas/PurchaseOrder'}, type: array}
+    OrderDraftRequest:
+      type: object
+      description: Create one draft order per supplier from a saved plan's lines.
+      required: [plan_id]
+      properties:
+        plan_id: {type: string, maxLength: 64, minLength: 1}
+    OrderTransition:
+      type: object
+      description: Optimistic concurrency and an optional note (required to reject).
+      properties:
+        expected_version: {anyOf: [{type: integer, minimum: 1.0}, {type: 'null'}]}
+        note: {anyOf: [{type: string, maxLength: 500}, {type: 'null'}]}
+    AuditEvent:
+      type: object
+      description: One immutable audit entry.
+      required: [id, at, action, entity, entity_id, actor, role, payload, hash]
+      properties:
+        id: {type: integer}
+        at: {type: string, format: date-time}
+        action: {type: string}
+        entity: {type: string}
+        entity_id: {type: string}
+        actor: {anyOf: [{type: string}, {type: 'null'}]}
+        role: {anyOf: [{type: string}, {type: 'null'}]}
+        payload: {additionalProperties: true, type: object}
+        hash: {anyOf: [{type: string}, {type: 'null'}]}
+    AuditTrail:
+      type: object
+      description: The tenant's entries and whether the full append-only chain verifies.
+      required: [verified, legacy_entries, items]
+      properties:
+        verified: {type: boolean}
+        legacy_entries: {type: integer}
+        items: {items: {$ref: '#/components/schemas/AuditEvent'}, type: array}
+    Me:
+      type: object
+      description: The caller's tenant, role and permissions.
+      required: [tenant, user, role, permissions, auth_mode, approval_threshold_inr]
+      properties:
+        tenant: {type: string}
+        user: {type: string}
+        role: {type: string, enum: [buyer, analyst, approver, admin]}
+        permissions: {items: {type: string}, type: array}
+        auth_mode: {type: string, enum: ['off', token]}
+        approval_threshold_inr: {type: number}

@@ -18,6 +18,10 @@ const low: SimAlert = {
   recommended_action: 'reprice',
   expected_impact: 100,
   status: 'open',
+  exposure: 800,
+  weeks_to_travel: 3,
+  priority: 200,
+  repeats: 2,
 };
 const high: SimAlert = {
   ...low,
@@ -26,6 +30,10 @@ const high: SimAlert = {
   travel_week: '2027-01-11',
   severity: 'critical',
   expected_impact: 500,
+  exposure: 2500,
+  weeks_to_travel: 4,
+  priority: 500,
+  repeats: 0,
 };
 const handled: SimAlert = {
   ...high,
@@ -55,13 +63,30 @@ function visibleAlertIds() {
 }
 
 describe('Alert inbox', () => {
-  it('sorts by impact or travel week and filters handled alerts and severity', async () => {
-    render(<AlertInbox {...props} />);
-    expect(visibleAlertIds()).toEqual(['high', 'low']);
-    await userEvent.selectOptions(
-      screen.getByRole('combobox', { name: 'Sort alerts' }),
-      'week',
+  it('defaults to priority and keeps impact, travel week and inbox filters available', async () => {
+    render(
+      <AlertInbox
+        {...props}
+        alerts={[{ ...low, exposure: 3000, priority: 750 }, high, handled]}
+      />,
     );
+    expect(visibleAlertIds()).toEqual(['low', 'high']);
+    const lowRow = within(
+      screen.getByRole('heading', { name: /Early travel/ }).closest('li')!,
+    );
+    expect(lowRow.getByText('×2')).toBeVisible();
+    expect(lowRow.getByText('₹3,000')).toBeVisible();
+    expect(lowRow.getByText('3', { exact: true })).toBeVisible();
+    await userEvent.hover(
+      lowRow.getByRole('button', { name: '2 earlier occurrences' }),
+    );
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(
+      'Earlier open occurrences',
+    );
+    const sort = screen.getByRole('combobox', { name: 'Sort alerts' });
+    await userEvent.selectOptions(sort, 'impact');
+    expect(visibleAlertIds()).toEqual(['high', 'low']);
+    await userEvent.selectOptions(sort, 'week');
     expect(visibleAlertIds()).toEqual(['low', 'high']);
     const input = screen.getByRole('spinbutton', {
       name: /Price multiplier for High impact/,

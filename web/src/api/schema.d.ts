@@ -634,6 +634,23 @@ export interface components {
              * @default null
              */
             horizon_end: string | null;
+            /**
+             * @description Shortlist of current offer IDs. Null allows all candidates and an empty list allows none.
+             * @default null
+             */
+            include_offer_ids: string[] | null;
+            /**
+             * @description Current offer IDs to exclude from the candidate list.
+             * @default null
+             */
+            exclude_offer_ids: string[] | null;
+            /**
+             * @description Minimum purchased units by current offer ID. Units must be in whole lots and purchases must also meet the offer's activation minimum.
+             * @default null
+             */
+            locked_quantities: {
+                [key: string]: number;
+            } | null;
         };
         ReasonCode: {
             /** @enum {string} */
@@ -731,6 +748,37 @@ export interface components {
         };
         /** @enum {string} */
         EmptyReason: "budget_below_cheapest_lot" | "no_open_offers" | "caps_exclude_everything" | "no_allocation_selected" | "legacy_empty_plan";
+        ConstraintDiagnostic: {
+            /** @enum {string} */
+            name: "budget" | "destination_share" | "supplier_share" | "offer_availability" | "lot_rounding";
+            /** @description Limit in INR or budget fraction or number of purchased lines. */
+            limit: number;
+            /** @description Final use in the same units as the limit. */
+            used: number;
+            /** @description Limit minus use in the same units. */
+            slack: number;
+            /** @description Money and group caps bind within INR 1e-7. Availability checks the exact purchased line count. Lot rounding binds when positive INR could be used by relaxing lot sizes. */
+            binding: boolean;
+            detail: string;
+        };
+        /** @enum {string} */
+        ExclusionReason: "negative_margin" | "risk_penalty" | "budget_exhausted" | "destination_cap" | "supplier_cap" | "no_availability" | "excluded_by_request" | "other";
+        ExcludedOffer: {
+            offer_id: string;
+            product_id: string;
+            product_name: string;
+            destination_name: string;
+            supplier_name: string;
+            kind: components["schemas"]["ProductKind"];
+            /** Format: date */
+            travel_week: string;
+            /** @description Acquisition cost in INR per unit. */
+            unit_cost: number;
+            /** @description Expected INR profit per ordered unit for the smallest allowed order. */
+            expected_unit_margin: number;
+            reason: components["schemas"]["ExclusionReason"];
+            detail: string;
+        };
         PlanResponse: {
             plan_id: string;
             /** Format: date-time */
@@ -742,6 +790,10 @@ export interface components {
             solver: components["schemas"]["SolverInfo"];
             /** @description Reason code when the plan bought no inventory */
             empty_reason: components["schemas"]["EmptyReason"] | null;
+            /** @description Final allocation diagnostics. Older saved plans may have an empty list. */
+            constraints: components["schemas"]["ConstraintDiagnostic"][];
+            /** @description Highest-scoring unpurchased candidates with first-order explanations. Older saved plans may have an empty list. */
+            excluded: components["schemas"]["ExcludedOffer"][];
         };
         HeatmapCell: {
             destination_id: string;
@@ -812,6 +864,12 @@ export interface components {
             drivers: components["schemas"]["Driver"][];
             model: components["schemas"]["ModelInfo"];
         };
+        /** @description Multiply demand_gap by unit_margin and then by sell_through_probability to recover the score. */
+        ScoreComponents: {
+            demand_gap: number;
+            unit_margin: number;
+            sell_through_probability: number;
+        };
         Opportunity: {
             /** @description product_id + travel week */
             item_id: string;
@@ -833,6 +891,17 @@ export interface components {
             margin: number;
             sell_through_probability: number;
             reasons: components["schemas"]["ReasonCode"][];
+            score_components: components["schemas"]["ScoreComponents"];
+            demand_p10: number;
+            demand_p90: number;
+            supplier_id: string | null;
+            supplier_name: string | null;
+            offer_id: string | null;
+            available_units: number;
+            /** Format: date */
+            buy_by: string | null;
+            /** @description Whole weeks from the offer week to travel. */
+            lead_weeks: number | null;
         };
         OpportunityPage: {
             items: components["schemas"]["Opportunity"][];
@@ -963,6 +1032,23 @@ export interface components {
              * @default null
              */
             horizon_end: string | null;
+            /**
+             * @description Shortlist of current offer IDs. Null allows all candidates and an empty list allows none.
+             * @default null
+             */
+            include_offer_ids: string[] | null;
+            /**
+             * @description Current offer IDs to exclude from the candidate list.
+             * @default null
+             */
+            exclude_offer_ids: string[] | null;
+            /**
+             * @description Whole-lot minimum purchases by current offer ID. Locks must fit every requested frontier budget and cap.
+             * @default null
+             */
+            locked_quantities: {
+                [key: string]: number;
+            } | null;
         };
         FrontierPoint: {
             risk_aversion: number;
@@ -1006,7 +1092,7 @@ export interface components {
         RiskContribution: {
             line_id: string;
             destination_id: string;
-            /** @description Contribution to portfolio CVaR in INR */
+            /** @description Signed contribution to portfolio tail loss in INR. Positive adds loss and negative offsets it. */
             cvar_contribution: number;
             /** @description Expected net sales proceeds plus recovery on unsold units minus acquisition spend in INR */
             expected_profit: number;
@@ -1016,7 +1102,7 @@ export interface components {
             spend: number;
             /** @description Expected net sales proceeds plus recovery on unsold units minus acquisition spend in INR */
             expected_profit: number;
-            /** @description Contribution to portfolio CVaR in INR */
+            /** @description Signed contribution to portfolio tail loss in INR. Positive adds loss and negative offsets it. */
             cvar_contribution: number;
         };
         StressResult: {
@@ -1050,6 +1136,10 @@ export interface components {
             contributions: components["schemas"]["RiskContribution"][];
             by_destination: components["schemas"]["DestinationRisk"][];
             stress_results: components["schemas"]["StressResult"][];
+            /** @description Largest destination's fraction of total spend. Zero for no spend. */
+            largest_destination_spend_share: number;
+            /** @description Largest supplier's fraction of total spend. Zero for no spend. */
+            largest_supplier_spend_share: number;
         };
         StressTest: {
             stress_id: string;
@@ -1302,6 +1392,14 @@ export interface components {
             expected_impact: number;
             /** @enum {string} */
             status: "open" | "accepted" | "dismissed";
+            /** @description Acquisition cost of unsold inventory in INR at the alert week. */
+            exposure: number | null;
+            /** @description Whole weeks until travel at the alert week. */
+            weeks_to_travel: number | null;
+            /** @description Exposure divided by (1 + weeks_to_travel). */
+            priority: number | null;
+            /** @description Number of earlier open occurrences merged into this alert. */
+            repeats: number;
         };
         SimActionRequest: {
             alert_id: string;
@@ -1652,6 +1750,10 @@ export interface operations {
                 kind?: components["schemas"]["ProductKind"];
                 limit?: number;
                 offset?: number;
+                /** @description Repeat to filter by item IDs. */
+                item_ids?: string[];
+                /** @description Repeat to filter by offer IDs. */
+                offer_ids?: string[];
             };
             header?: never;
             path?: never;
@@ -2400,7 +2502,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Simulation alerts and recommended actions */
+            /** @description Open alerts by descending priority followed by closed alerts. A repeated open signal retains its newest occurrence and counts the earlier occurrences in repeats. */
             200: {
                 headers: {
                     [name: string]: unknown;

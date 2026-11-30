@@ -1,7 +1,8 @@
 import { SkeletonGrid } from '@/components/ui/skeleton-grid';
 import { EmptyState } from '@/components/ui/empty-state';
 import { useMemo, useState } from 'react';
-import { useDestinations, useOpportunities } from '@/api/hooks';
+import { Link } from '@tanstack/react-router';
+import { useDestinations, useMeta, useOpportunities } from '@/api/hooks';
 import { QueryState } from '@/components/demand/query-state';
 import { PageHeader } from '@/components/layout/page-header';
 import {
@@ -19,7 +20,15 @@ export default function Opportunities() {
   const [kind, setKind] = useState<KindFilter>('all');
   const [minScore, setMinScore] = useState(0);
   const [offset, setOffset] = useState(0);
+  const [shortlist, setShortlist] = useState<string[]>([]);
+  const toggleOffer = (offerId: string) =>
+    setShortlist((previous) =>
+      previous.includes(offerId)
+        ? previous.filter((id) => id !== offerId)
+        : [...previous, offerId],
+    );
   const destinations = useDestinations();
+  const metadata = useMeta();
   const query = useOpportunities({
     limit: pageSize,
     offset,
@@ -99,6 +108,9 @@ export default function Opportunities() {
                 ...query.data.items.map((item) => item.score),
               )}
               offset={offset}
+              shortlist={shortlist}
+              onToggleOffer={toggleOffer}
+              asOf={metadata.data?.dataset.as_of}
             />
           ) : (
             <EmptyState
@@ -140,6 +152,18 @@ export default function Opportunities() {
             </nav>
           )}
         </>
+      )}
+      {shortlist.length > 0 && (
+        <div className="sticky bottom-3 z-20 flex flex-wrap justify-end gap-2 rounded-xl border bg-card p-3 shadow-soft">
+          <Button variant="outline" onClick={() => setShortlist([])}>
+            Clear selection
+          </Button>
+          <Button asChild>
+            <Link to="/app/optimizer" search={{ include_offer_ids: shortlist }}>
+              Optimize with {formatNumber(shortlist.length)} selected
+            </Link>
+          </Button>
+        </div>
       )}
     </div>
   );

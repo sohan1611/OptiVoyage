@@ -1,4 +1,4 @@
-﻿import { useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { format, parseISO } from 'date-fns';
 import {
   createSortedRowModel,
@@ -151,10 +151,16 @@ export function OpportunitiesTable({
   items,
   maxScore,
   offset = 0,
+  shortlist,
+  onToggleOffer,
+  asOf,
 }: {
   items: Opportunity[];
   maxScore: number;
   offset?: number;
+  shortlist: string[];
+  onToggleOffer: (offerId: string) => void;
+  asOf?: string;
 }) {
   const [selected, setSelected] = useState<Opportunity | null>(null);
   const scroll = useRef<HTMLDivElement>(null);
@@ -211,6 +217,9 @@ export function OpportunitiesTable({
           <thead className="sticky top-0 z-10 bg-secondary">
             {table.getHeaderGroups().map((group) => (
               <tr key={group.id}>
+                <th scope="col" className="border-b px-4 font-medium">
+                  Shortlist
+                </th>
                 {group.headers.map((header) => (
                   <th
                     key={header.id}
@@ -245,7 +254,7 @@ export function OpportunitiesTable({
           <tbody>
             {top > 0 && (
               <tr aria-hidden="true">
-                <td colSpan={columns.length} style={{ height: top }} />
+                <td colSpan={columns.length + 1} style={{ height: top }} />
               </tr>
             )}
             {visible.map(({ row, index }) => (
@@ -259,6 +268,23 @@ export function OpportunitiesTable({
                   setSelected(row.original);
                 }}
               >
+                <td className="px-4">
+                  <input
+                    type="checkbox"
+                    aria-label={`Shortlist ${row.original.product_name}, week of ${row.original.travel_week}`}
+                    className="size-4 accent-primary focus-visible:outline-2 focus-visible:outline-ring"
+                    disabled={!row.original.offer_id}
+                    checked={
+                      row.original.offer_id != null &&
+                      shortlist.includes(row.original.offer_id)
+                    }
+                    onClick={(event) => event.stopPropagation()}
+                    onChange={() => {
+                      if (row.original.offer_id)
+                        onToggleOffer(row.original.offer_id);
+                    }}
+                  />
+                </td>
                 {row.getAllCells().map((cell) => (
                   <td key={cell.id} className="h-[72px] px-4 whitespace-nowrap">
                     <table.FlexRender cell={cell} />
@@ -268,7 +294,7 @@ export function OpportunitiesTable({
             ))}
             {bottom > 0 && (
               <tr aria-hidden="true">
-                <td colSpan={columns.length} style={{ height: bottom }} />
+                <td colSpan={columns.length + 1} style={{ height: bottom }} />
               </tr>
             )}
           </tbody>
@@ -277,6 +303,11 @@ export function OpportunitiesTable({
       {/* eslint-enable jsx-a11y/no-noninteractive-tabindex */}
       <OpportunityDetails
         item={selected}
+        asOf={asOf}
+        shortlisted={
+          selected?.offer_id != null && shortlist.includes(selected.offer_id)
+        }
+        onToggleOffer={onToggleOffer}
         onClose={() => setSelected(null)}
         restoreFocus={() => trigger.current?.focus()}
       />

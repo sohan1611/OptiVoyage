@@ -66,6 +66,32 @@ describe('plan comparison', () => {
     expect(csv).not.toContain('₹');
   });
 
+  it('includes shortlist, exclusions and lock quantities in the settings diff and CSV', () => {
+    const a = mockPlan({ budget: 25_000_000 });
+    const b = {
+      ...a,
+      request: {
+        ...a.request,
+        include_offer_ids: ['offer-a', 'offer-b'],
+        exclude_offer_ids: ['offer-b'],
+        locked_quantities: { 'offer-a': 8 },
+      },
+    };
+    const comparison = comparePlans(a, b);
+    expect(
+      comparison.settings.filter(({ label }) =>
+        ['Shortlist', 'Excluded offers', 'Quantity locks'].includes(label),
+      ),
+    ).toEqual([
+      { label: 'Shortlist', a: 'All', b: '2 offers · offer-a, offer-b' },
+      { label: 'Excluded offers', a: 'None', b: 'offer-b' },
+      { label: 'Quantity locks', a: 'None', b: 'offer-a · 8 units' },
+    ]);
+    expect(comparisonCsv(comparison)).toContain(
+      '"Quantity locks","None","offer-a · 8 units","Different"',
+    );
+  });
+
   it('compares tail risk only for two exact solutions and warns about differing assumptions', () => {
     const a = mockPlan({ budget: 25_000_000, mode: 'exact' });
     const b = mockPlan({ budget: 50_000_000, mode: 'exact' });

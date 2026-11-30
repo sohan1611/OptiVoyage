@@ -17,7 +17,13 @@ import { z } from 'zod';
 import type { components } from '@/api/schema';
 import { toFrontierRequest, toPlanRequest } from '@/api/requests';
 import type { JobAccepted, PlanResponse, Problem } from '@/api/types';
-import { destinations, meta, mockPlan, products } from './fixtures';
+import {
+  destinations,
+  meta,
+  mockOfferControlError,
+  mockPlan,
+  products,
+} from './fixtures';
 
 const weeksInclude = (week: string) => heatmap.weeks.includes(week);
 import {
@@ -39,6 +45,14 @@ const date = z.iso
     (value) => new Date(`${value}T00:00:00Z`).getUTCDay() === 1,
     'Travel weeks must be Mondays',
   );
+const offerControls = {
+  include_offer_ids: z.array(z.string()).nullable().optional(),
+  exclude_offer_ids: z.array(z.string()).nullable().optional(),
+  locked_quantities: z
+    .record(z.string(), z.number().int().nonnegative())
+    .nullable()
+    .optional(),
+};
 const requestSchema = z
   .object({
     budget: z.number().finite().positive().max(10_000_000_000),
@@ -54,6 +68,7 @@ const requestSchema = z
       .optional(),
     horizon_start: date.nullable().optional(),
     horizon_end: date.nullable().optional(),
+    ...offerControls,
   })
   .refine(
     (value) =>
@@ -83,6 +98,7 @@ const frontierSchema = z
       .optional(),
     horizon_start: date.nullable().optional(),
     horizon_end: date.nullable().optional(),
+    ...offerControls,
   })
   .refine(
     (value) =>
@@ -232,9 +248,10 @@ export function createHandlers(browserLatency = false) {
     ),
     http.get('*/api/v1/opportunities', async ({ request }) => {
       await pause();
-      const parsed = querySchema.safeParse(
-        Object.fromEntries(new URL(request.url).searchParams),
-      );
+      const params = new URL(request.url).searchParams;
+      const itemIds = params.getAll('item_ids');
+      const offerIds = params.getAll('offer_ids');
+      const parsed = querySchema.safeParse(Object.fromEntries(params));
       if (!parsed.success)
         return problem(
           422,
@@ -246,7 +263,10 @@ export function createHandlers(browserLatency = false) {
       const items = opportunities.filter(
         (item) =>
           (!destination_id || item.destination_id === destination_id) &&
-          (!kind || item.kind === kind),
+          (!kind || item.kind === kind) &&
+          (!itemIds.length || itemIds.includes(item.item_id)) &&
+          (!offerIds.length ||
+            (item.offer_id != null && offerIds.includes(item.offer_id))),
       );
       return HttpResponse.json({
         items: items.slice(offset, offset + limit),
@@ -320,10 +340,16 @@ export function createHandlers(browserLatency = false) {
       }
       const result = frontierSchema.safeParse(body);
       if (!result.success) return validationProblem(result.error, request.url);
-      return HttpResponse.json(
-        createMockJob(toFrontierRequest(result.data), 'frontier'),
-        { status: 202 },
+      const input = toFrontierRequest(result.data);
+      const error = mockOfferControlError(
+        input,
+        Math.min(...(input.budget_multipliers ?? [1])),
       );
+      if (error)
+        return problem(422, 'Invalid offer controls', error, request.url);
+      return HttpResponse.json(createMockJob(input, 'frontier'), {
+        status: 202,
+      });
     }),
     http.get('*/api/v1/plans/frontier/:frontier_id', ({ params, request }) => {
       const frontier = frontiers.get(String(params.frontier_id));
@@ -400,6 +426,9 @@ export function createHandlers(browserLatency = false) {
       const result = requestSchema.safeParse(body);
       if (!result.success) return validationProblem(result.error, request.url);
       const input = toPlanRequest(result.data);
+      const error = mockOfferControlError(input);
+      if (error)
+        return problem(422, 'Invalid offer controls', error, request.url);
       if (input.mode === 'exact')
         return HttpResponse.json(createMockJob(input, 'exact_plan'), {
           status: 202,

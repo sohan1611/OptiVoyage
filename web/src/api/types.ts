@@ -1,5 +1,8 @@
 import type { components, operations } from './schema';
 export type PlanResponse = components['schemas']['PlanResponse'];
+export type ConstraintDiagnostic =
+  components['schemas']['ConstraintDiagnostic'];
+export type ExcludedOffer = components['schemas']['ExcludedOffer'];
 export type PlanLine = components['schemas']['PlanLine'];
 export type PlanRequest = components['schemas']['PlanRequest'];
 export type MetaResponse = components['schemas']['MetaResponse'];

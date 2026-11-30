@@ -10,14 +10,21 @@ import {
   SheetHeader,
   SheetTitle,
 } from '@/components/ui/sheet';
+import {
+  ExcludeOfferButton,
+  LockOffer,
+  type OfferEdits,
+} from './offer-controls';
 import { formatINR, formatNumber, formatPct } from '@/lib/format';
 
 export function LineDetails({
   line,
   onClose,
+  offerEdits,
 }: {
   line: PlanLine | null;
   onClose: () => void;
+  offerEdits?: OfferEdits;
 }) {
   const opener = useRef<HTMLElement>(null);
   const fields: [string, string][] = line
@@ -93,6 +100,15 @@ export function LineDetails({
                 </Badge>
               ))}
             </div>
+            {offerEdits && (
+              <div className="mb-6 space-y-4 border-b pb-4">
+                <LockOffer key={line.line_id} line={line} edits={offerEdits} />
+                <ExcludeOfferButton
+                  offerId={line.offer_id}
+                  edits={offerEdits}
+                />
+              </div>
+            )}
             <dl className="space-y-3">
               {fields.map(([label, value]) => (
                 <div

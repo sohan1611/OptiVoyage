@@ -18,6 +18,7 @@ import { GlossaryDefinition } from '@/components/ui/glossary';
 import { Card, CardHeader, CardTitle } from '@/components/ui/card';
 import { formatINR, formatNumber, formatPct } from '@/lib/format';
 import { downloadPlanCsv } from './csv';
+import type { OfferEdits } from './offer-controls';
 import { LineDetails } from './line-details';
 
 const features = tableFeatures({
@@ -94,12 +95,14 @@ export function BuyPlanTable({
   plan,
   meta,
   exportAllowed = true,
+  offerEdits,
   linkedLineId,
   onCloseLinkedLine,
 }: {
   plan: PlanResponse;
   meta?: MetaResponse;
   exportAllowed?: boolean;
+  offerEdits?: OfferEdits;
   linkedLineId?: string;
   onCloseLinkedLine?: () => void;
 }) {
@@ -252,6 +255,7 @@ export function BuyPlanTable({
       </Card>
       <LineDetails
         line={linkedLine ?? selected}
+        offerEdits={offerEdits}
         onClose={() => {
           setSelected(null);
           if (linkedLine) onCloseLinkedLine?.();

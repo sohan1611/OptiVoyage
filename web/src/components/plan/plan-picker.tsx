@@ -2,7 +2,7 @@ import { Link } from '@tanstack/react-router';
 import { usePlanLibrary } from '@/lib/plan-library';
 import { solverLabel } from '@/lib/solver';
 import { temporaryStorage } from '@/lib/provenance';
-import { formatINR } from '@/lib/format';
+import { formatINR, formatNumber } from '@/lib/format';
 import type { PlanResponse } from '@/api/types';
 
 export function PlanPicker({
@@ -43,6 +43,17 @@ export function PlanPicker({
                   : ''}
               {plan.request.mode === 'exact' ? 'Exact' : 'Fast'} ·{' '}
               {formatINR(plan.metrics.budget)} · {solverLabel(plan.solver)} ·{' '}
+              {plan.request.include_offer_ids != null
+                ? `Shortlist ${formatNumber(plan.request.include_offer_ids.length)} · `
+                : ''}
+              {plan.request.exclude_offer_ids?.length
+                ? `Exclusions ${formatNumber(plan.request.exclude_offer_ids.length)} · `
+                : ''}
+              {Object.values(plan.request.locked_quantities ?? {}).some(
+                (units) => units > 0,
+              )
+                ? `Locks ${formatNumber(Object.values(plan.request.locked_quantities ?? {}).filter((units) => units > 0).length)} · `
+                : ''}
               {plan.plan_id}
             </option>
           ))}

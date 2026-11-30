@@ -4,6 +4,8 @@ import { RouterProvider, createMemoryHistory } from '@tanstack/react-router';
 import { beforeEach, describe, it, expect, vi } from 'vitest';
 import { createAppRouter } from './router';
 import { Providers } from './providers';
+import { api } from '@/api/client';
+import { opportunities } from '@/mocks/demand-fixtures';
 import { mockPlan } from '@/mocks/fixtures';
 import { plans } from '@/mocks/optimizer-fixtures';
 import { allNavItems } from '@/components/layout/navigation';
@@ -84,6 +86,53 @@ describe('console shell', () => {
       product: line.product_id,
       week: line.travel_week,
     });
+  });
+  it('round-trips the keyboard-selected shortlist through the optimizer URL and clears it', async () => {
+    const started = await openRoute('/app/opportunities');
+    const table = within(
+      await screen.findByRole('table', { name: 'Opportunities' }),
+    );
+    const [first, second] = table.getAllByRole('checkbox');
+    first!.focus();
+    await userEvent.keyboard(' ');
+    expect(first).toBeChecked();
+    await userEvent.click(second!);
+    expect(second).toBeChecked();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    const ids = opportunities.slice(0, 2).map((item) => item.offer_id!);
+    const optimize = screen.getByRole('link', {
+      name: 'Optimize with 2 selected',
+    });
+    await userEvent.click(optimize);
+    await screen.findByRole('heading', { name: 'Optimizer Studio' });
+    expect(started.router.state.location.search.include_offer_ids).toEqual(ids);
+    const href = started.router.state.location.href;
+    started.unmount();
+    const run = vi.spyOn(api, 'fastPlan');
+    const reopened = await openRoute(href);
+    const chip = await screen.findByRole('button', {
+      name: 'Remove shortlist of 2 offers',
+    });
+    expect(chip).toHaveTextContent('Shortlist: 2 offers');
+    await waitFor(() =>
+      expect(run).toHaveBeenCalledWith(
+        expect.objectContaining({ include_offer_ids: ids }),
+        expect.any(AbortSignal),
+      ),
+    );
+    await waitFor(() => expect(chip).toBeEnabled());
+    await userEvent.click(chip);
+    await waitFor(() =>
+      expect(
+        reopened.router.state.location.search.include_offer_ids,
+      ).toBeUndefined(),
+    );
+    await waitFor(() =>
+      expect(run).toHaveBeenLastCalledWith(
+        expect.objectContaining({ include_offer_ids: null }),
+        expect.any(AbortSignal),
+      ),
+    );
   });
   it('renders every nav link', async () => {
     await openRoute();

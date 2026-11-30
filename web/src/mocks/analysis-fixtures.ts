@@ -116,7 +116,12 @@ export function mockRisk(plan: PlanResponse, request: RiskRequest): RiskReport {
     expected_profit: line.expected_profit * (1 - impact),
   }));
   const byDestination = new Map<string, RiskReport['by_destination'][number]>();
+  const supplierSpend = new Map<string, number>();
   for (const line of plan.lines) {
+    supplierSpend.set(
+      line.supplier_id,
+      (supplierSpend.get(line.supplier_id) ?? 0) + line.spend,
+    );
     const destination = byDestination.get(line.destination_id) ?? {
       destination_id: line.destination_id,
       spend: 0,
@@ -154,6 +159,13 @@ export function mockRisk(plan: PlanResponse, request: RiskRequest): RiskReport {
     histogram,
     contributions,
     by_destination: [...byDestination.values()],
+    largest_destination_spend_share: spend
+      ? Math.max(0, ...[...byDestination.values()].map((row) => row.spend)) /
+        spend
+      : 0,
+    largest_supplier_spend_share: spend
+      ? Math.max(0, ...supplierSpend.values()) / spend
+      : 0,
     stress_results: selected.map((id) => ({
       stress_id: id,
       label: stressTests.find((test) => test.stress_id === id)!.label,

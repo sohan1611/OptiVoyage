@@ -69,6 +69,51 @@ describe('Risk Lab', () => {
     ).toBeInTheDocument();
     expect(screen.getByText(/Baseline simulation/)).toBeInTheDocument();
   });
+  it('shows spend concentration against both plan caps with a warning only for the higher share', async () => {
+    const baseline = mockPlan({ budget: 25_000_000 });
+    const [a, b] = baseline.lines;
+    const plan = mockPlan({
+      budget: 25_000_000,
+      max_destination_share: 0.25,
+      max_supplier_share: 0.2,
+      include_offer_ids: [a!.offer_id, b!.offer_id],
+      exclude_offer_ids: [b!.offer_id],
+      locked_quantities: { [a!.offer_id]: a!.lot_size },
+    });
+    const report = {
+      ...mockRisk(plan, {
+        plan_id: plan.plan_id,
+        n_scenarios: 10_000,
+        seed: 42,
+        stress_ids: [],
+      }),
+      largest_destination_spend_share: 0.36,
+      largest_supplier_spend_share: 0.17,
+    };
+    server.use(
+      http.post('*/api/v1/risk/simulate', () => HttpResponse.json(report)),
+    );
+    openRisk([plan]);
+    await simulate();
+    await screen.findByRole('heading', { name: 'Spend concentration' });
+    expect(
+      screen.getByRole('option', {
+        name: /Shortlist 2 · Exclusions 1 · Locks 1/,
+      }),
+    ).toHaveProperty('selected', true);
+    const destination = screen.getByText(
+      'Largest destination share',
+    ).parentElement;
+    const supplier = screen.getByText('Largest supplier share').parentElement;
+    expect(destination).toHaveTextContent('36.0%');
+    expect(destination).toHaveTextContent('Plan cap 25.0%');
+    expect(destination).toHaveTextContent(
+      'Share of spend above the plan cap percentage',
+    );
+    expect(supplier).toHaveTextContent('17.0%');
+    expect(supplier).toHaveTextContent('Plan cap 20.0%');
+    expect(supplier).not.toHaveTextContent('Share of spend above');
+  });
   it('defaults to the newest cached plan, sends selected stress IDs, and clears results when plan or shocks change', async () => {
     const older = mockPlan({ budget: 25_000_000 });
     const latest = mockPlan({

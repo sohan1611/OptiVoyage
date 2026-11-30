@@ -5,6 +5,8 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { formatINR, formatNumber, formatPct } from '@/lib/format';
 
+import { constraintNames } from '@/components/plan/constraint-format';
+
 const linkStyle = 'text-info underline underline-offset-4';
 
 function largestSupplier(lines: PlanLine[]) {
@@ -71,6 +73,8 @@ export function DecisionSummary({
 }) {
   const data = plan ? decision(plan) : undefined;
   const search = { plan: plan?.plan_id };
+  const binding =
+    plan?.constraints?.filter((constraint) => constraint.binding) ?? [];
   const singleDueLine = data?.due.length === 1 ? data.due[0] : undefined;
   return (
     <Card
@@ -104,6 +108,20 @@ export function DecisionSummary({
                 {plan?.lines.length
                   ? 'Purchase deadlines unavailable.'
                   : 'No purchases recommended for this plan.'}
+              </p>
+            )}
+            {binding.length > 0 && (
+              <p>
+                <Link
+                  to="/app/command-center"
+                  search={search}
+                  hash="plan-diagnostics"
+                  className={linkStyle}
+                >
+                  Binding constraints
+                </Link>
+                {' · '}
+                {binding.map(({ name }) => constraintNames[name]).join(', ')}
               </p>
             )}
             <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">

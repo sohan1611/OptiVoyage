@@ -11,6 +11,9 @@ const planFields = [
   'kinds',
   'horizon_start',
   'horizon_end',
+  'include_offer_ids',
+  'exclude_offer_ids',
+  'locked_quantities',
 ] as const satisfies readonly (keyof PlanRequest)[];
 export type PlanField = (typeof planFields)[number];
 export type PlanFieldErrors = Partial<Record<PlanField, string>>;
@@ -32,8 +35,12 @@ export function planFieldErrors(error: unknown): PlanFieldErrors {
     const mentioned = planFields.filter((field) =>
       new RegExp(`\\b${field}\\b`, 'i').test(detail),
     );
-    if (mentioned.length === 1 && !fields[mentioned[0]!])
-      fields[mentioned[0]!] = detail;
+    const leading = mentioned.find((field) =>
+      detail.trimStart().startsWith(field),
+    );
+    const field =
+      leading ?? (mentioned.length === 1 ? mentioned[0] : undefined);
+    if (field && !fields[field]) fields[field] = detail;
   }
   return fields;
 }

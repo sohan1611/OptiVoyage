@@ -6,7 +6,13 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { EmptyState } from '@/components/ui/empty-state';
 import { QueryState } from '@/components/ui/query-state';
-import { formatNumber, formatSignedINR } from '@/lib/format';
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from '@/components/ui/tooltip';
+import { formatINR, formatNumber, formatSignedINR } from '@/lib/format';
 import { AlertActions, type ActionChoice } from './alert-actions';
 
 const snoozeSchema = z.object({ week: z.string(), ids: z.array(z.string()) });
@@ -55,7 +61,7 @@ export function AlertInbox({
   onPickup,
 }: InboxProps) {
   const [status, setStatus] = useState('open');
-  const [order, setOrder] = useState('impact');
+  const [order, setOrder] = useState('priority');
   const [severity, setSeverity] = useState('');
   const [snoozes, setSnoozes] = useState(() => readSnoozes(sessionId));
   const statusControl = useRef<HTMLSelectElement>(null);
@@ -85,9 +91,15 @@ export function AlertInbox({
   const sorted = [...(alerts ?? [])].sort((a, b) => {
     const byImpact = b.expected_impact - a.expected_impact;
     const byWeek = a.travel_week.localeCompare(b.travel_week);
+    const byPriority = (b.priority ?? -Infinity) - (a.priority ?? -Infinity);
+    const primary =
+      order === 'priority'
+        ? byPriority
+        : order === 'impact'
+          ? byImpact
+          : byWeek;
     return (
-      (order === 'impact' ? byImpact || byWeek : byWeek || byImpact) ||
-      a.alert_id.localeCompare(b.alert_id)
+      primary || byWeek || byImpact || a.alert_id.localeCompare(b.alert_id)
     );
   });
   const matches = (alert: SimAlert) =>
@@ -124,6 +136,7 @@ export function AlertInbox({
             value={order}
             onChange={(event) => setOrder(event.target.value)}
           >
+            <option value="priority">Priority</option>
             <option value="impact">Expected impact</option>
             <option value="week">Travel week</option>
           </select>
@@ -173,6 +186,26 @@ export function AlertInbox({
                       {alert.severity}
                     </Badge>
                     <Badge variant="outline">{alert.status}</Badge>
+                    {alert.repeats > 0 && (
+                      <TooltipProvider>
+                        <Tooltip>
+                          <TooltipTrigger asChild>
+                            <button
+                              type="button"
+                              className="rounded-md"
+                              aria-label={`${formatNumber(alert.repeats)} earlier occurrences`}
+                            >
+                              <Badge variant="secondary">
+                                ×{formatNumber(alert.repeats)}
+                              </Badge>
+                            </button>
+                          </TooltipTrigger>
+                          <TooltipContent>
+                            Earlier open occurrences merged into this alert
+                          </TooltipContent>
+                        </Tooltip>
+                      </TooltipProvider>
+                    )}
                     <span className="text-xs text-subtle">{alert.week}</span>
                   </div>
                   <h3 className="mt-3 text-sm font-semibold">
@@ -184,6 +217,24 @@ export function AlertInbox({
                     · Expected profit impact{' '}
                     {formatSignedINR(alert.expected_impact)}
                   </p>
+                  <dl className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-sm">
+                    <div>
+                      <dt className="text-subtle">Exposure</dt>
+                      <dd>
+                        {alert.exposure == null
+                          ? 'Unknown'
+                          : formatINR(alert.exposure)}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-subtle">Weeks to travel</dt>
+                      <dd>
+                        {alert.weeks_to_travel == null
+                          ? 'Unknown'
+                          : formatNumber(alert.weeks_to_travel)}
+                      </dd>
+                    </div>
+                  </dl>
                   {alert.status === 'open' && alert.week === week ? (
                     <AlertActions
                       alert={alert}

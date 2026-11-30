@@ -4,10 +4,9 @@ import { CapabilityNotice } from '@/components/ui/capability-notice';
 import { PrintPlan } from '@/components/plan/print-plan';
 import { EmptyState } from '@/components/ui/empty-state';
 import { QueryState } from '@/components/ui/query-state';
-import { optimizerSearch } from '@/components/optimizer/search';
 import { useEffect, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { Link, useLocation } from '@tanstack/react-router';
+import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import { useJobSession } from '@/api/job-session';
 import { planFieldErrors } from '@/api/plan-validation';
 import { newPlanDefaults } from '@/lib/planning-preferences';
@@ -39,6 +38,8 @@ import {
 } from '@/components/optimizer/job-progress';
 import { OptimizerKpis, PlanDelta } from '@/components/optimizer/results';
 import { BuyPlanTable } from '@/components/plan/buy-plan-table';
+import { OfferChips, type OfferEdits } from '@/components/plan/offer-controls';
+import { PlanDiagnostics } from '@/components/plan/plan-diagnostics';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -49,12 +50,30 @@ function jobError(problem: Problem | null | undefined) {
     : new Error('The job failed. Retry the optimization.');
 }
 export default function Optimizer() {
-  const search = useLocation({ select: (location) => location.searchStr });
-  const filters = optimizerSearch(search);
-  return <OptimizerWorkspace key={JSON.stringify(filters)} filters={filters} />;
+  const { budget, risk_aversion, include_offer_ids } = useSearch({
+    from: '/app/optimizer',
+  });
+  const filters = {
+    ...(budget === undefined ? {} : { budget }),
+    ...(risk_aversion === undefined ? {} : { risk_aversion }),
+  };
+  return (
+    <OptimizerWorkspace
+      key={JSON.stringify(filters)}
+      filters={filters}
+      shortlist={include_offer_ids}
+    />
+  );
 }
 
-function OptimizerWorkspace({ filters }: { filters: Partial<PlanRequest> }) {
+function OptimizerWorkspace({
+  filters,
+  shortlist,
+}: {
+  filters: Partial<PlanRequest>;
+  shortlist?: string[];
+}) {
+  const navigate = useNavigate({ from: '/app/optimizer' });
   const [constraints, setConstraints] = useState(filters);
   const [budgetInvalid, setBudgetInvalid] = useState(false);
   const { id: selectedId, select } = useSelectedPlan();
@@ -75,7 +94,12 @@ function OptimizerWorkspace({ filters }: { filters: Partial<PlanRequest> }) {
     metadata.data?.default_budget ?? 50_000_000,
     storedBudget,
   );
-  const request = toPlanRequest({ ...defaults, ...constraints, mode: 'fast' });
+  const request = toPlanRequest({
+    ...defaults,
+    ...constraints,
+    mode: 'fast',
+    include_offer_ids: shortlist,
+  });
   const fast = useFastPlan(request, Boolean(metadata.data) && !budgetInvalid);
   const exact = useExactPlan();
   const exactSubmission = useJobSession('exact');
@@ -171,6 +195,19 @@ function OptimizerWorkspace({ filters }: { filters: Partial<PlanRequest> }) {
         : null,
     ),
   };
+  const offerEdits: OfferEdits = {
+    request,
+    busy: fast.isUpdating || budgetInvalid,
+    errors: fieldErrors,
+    change: ({ include_offer_ids, ...patch }) => {
+      update(patch);
+      if (include_offer_ids === null)
+        void navigate({
+          search: (search) => ({ ...search, include_offer_ids: undefined }),
+          replace: true,
+        });
+    },
+  };
   const invalid = budgetInvalid || Object.keys(fieldErrors).length > 0;
   const exportAllowed = Boolean(plan && plan.plan_id === selectedId);
   return (
@@ -222,6 +259,7 @@ function OptimizerWorkspace({ filters }: { filters: Partial<PlanRequest> }) {
           }
         />
         <div className="min-w-0 space-y-5">
+          <OfferChips edits={offerEdits} />
           <div className="flex min-h-7 flex-wrap items-center gap-3">
             {plan && (
               <Badge variant={displayingExact ? 'success' : 'info'}>
@@ -463,12 +501,14 @@ function OptimizerWorkspace({ filters }: { filters: Partial<PlanRequest> }) {
                   it for exports and downstream analysis.
                 </p>
               )}
+              <PlanDiagnostics plan={plan} edits={offerEdits} />
               {plan.lines.length > 0 && (
                 <BuyPlanTable
                   key={plan.plan_id}
                   plan={plan}
                   meta={metadata.data}
                   exportAllowed={exportAllowed}
+                  offerEdits={offerEdits}
                 />
               )}
             </div>

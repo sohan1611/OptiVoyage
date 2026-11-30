@@ -38,6 +38,18 @@ export function RiskResults({
     ['Unsold cost', formatINR(report.expected_unsold_cost)],
     ['Lost sales', formatNumber(report.expected_lost_sales_units) + ' units'],
   ];
+  const concentration = [
+    [
+      'Largest destination share',
+      report.largest_destination_spend_share,
+      plan.request.max_destination_share,
+    ],
+    [
+      'Largest supplier share',
+      report.largest_supplier_spend_share,
+      plan.request.max_supplier_share,
+    ],
+  ] as const;
   return (
     <div className="space-y-5">
       <dl className="grid gap-3 sm:grid-cols-2 2xl:grid-cols-4">
@@ -52,6 +64,41 @@ export function RiskResults({
           </Card>
         ))}
       </dl>
+      <Card className="p-5">
+        <CardTitle>Spend concentration</CardTitle>
+        <p className="mt-2 text-sm text-subtle">
+          Concentration is a share of actual spend. Plan caps apply to the
+          maximum budget.
+        </p>
+        <dl className="mt-3 grid gap-3 sm:grid-cols-2">
+          {concentration.map(([label, share, cap]) => {
+            const above = share > cap;
+            return (
+              <div
+                key={label}
+                className={
+                  above
+                    ? 'rounded-md border border-warning/30 bg-warning/10 p-3'
+                    : 'rounded-md border p-3'
+                }
+              >
+                <dt className="text-sm font-medium">{label}</dt>
+                <dd className="mt-1 text-lg font-semibold">
+                  {formatPct(share)}
+                </dd>
+                <dd className="text-sm text-subtle">
+                  Plan cap {formatPct(cap)}
+                </dd>
+                {above && (
+                  <dd className="text-sm font-medium text-warning">
+                    Share of spend above the plan cap percentage
+                  </dd>
+                )}
+              </div>
+            );
+          })}
+        </dl>
+      </Card>
       <Card className="min-w-0 overflow-hidden">
         <CardHeader>
           <CardTitle>P&L distribution</CardTitle>

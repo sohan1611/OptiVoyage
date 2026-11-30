@@ -1,11 +1,11 @@
-﻿import type {
+import type {
   DemandHeatmap,
   ItemForecast,
   ModelMetrics,
   OpportunityPage,
   Product,
 } from '@/api/types';
-import { destinations, meta, products } from './fixtures';
+import { destinations, meta, mockOffers, products } from './fixtures';
 
 function weekAt(offset: number): string {
   const date = new Date(`${meta.dataset.horizon_start}T00:00:00Z`);
@@ -199,16 +199,36 @@ export const heatmap: DemandHeatmap = {
     }),
   ),
 };
+const rankedOffers = [
+  ...mockOffers.filter((_, index) => index % 2 === 0),
+  ...mockOffers.filter((_, index) => index % 2 !== 0),
+];
 export const opportunities: OpportunityPage['items'] = Array.from(
   { length: 60 },
   (_, i) => {
-    const product = products[i % products.length]!;
+    const offer = rankedOffers[i];
+    const productIndex = i % products.length;
+    const product = products[productIndex]!;
     const destination = destinations.find(
       (d) => d.destination_id === product.destination_id,
     )!;
-    const weekIndex = Math.floor(i / products.length) * 3 + (i % 3);
-    const point = itemForecasts[i % products.length]!.forecast[weekIndex]!;
+    const forecast = itemForecasts[productIndex]!.forecast;
+    const point = offer
+      ? forecast.find((entry) => entry.stay_week === offer.travel_week)!
+      : forecast.find(
+          (entry) =>
+            !mockOffers.some(
+              (candidate) =>
+                candidate.product === product &&
+                candidate.travel_week === entry.stay_week,
+            ),
+        )!;
     const market_rate = Math.round(product.base_rate * 1.3);
+    const unit_margin = market_rate - product.base_rate;
+    const sell_through_probability = 0.93 - i * 0.003;
+    const demand_gap = offer
+      ? (0.98 - i * 0.009) / (unit_margin * sell_through_probability)
+      : 0;
     return {
       item_id: `${product.product_id}-${point.stay_week}`,
       product_id: product.product_id,
@@ -217,14 +237,28 @@ export const opportunities: OpportunityPage['items'] = Array.from(
       destination_id: destination.destination_id,
       destination_name: destination.name,
       travel_week: point.stay_week,
-      score: 0.98 - i * 0.009,
+      score: demand_gap * unit_margin * sell_through_probability,
       demand_p50: point.q50,
-      demand_gap: Math.round(point.q50 * 0.25),
+      demand_p10: point.q10,
+      demand_p90: point.q90,
+      demand_gap,
+      score_components: { demand_gap, unit_margin, sell_through_probability },
+      offer_id: offer?.offer_id ?? null,
+      supplier_id: offer ? product.supplier_id : null,
+      supplier_name: offer ? product.supplier_name : null,
+      available_units: offer?.available_units ?? 0,
+      buy_by: offer?.buy_by ?? null,
+      lead_weeks: offer
+        ? Math.round(
+            (Date.parse(offer.travel_week) - Date.parse('2026-11-23')) /
+              604800000,
+          )
+        : null,
       unit_cost: product.base_rate,
       market_rate,
       rate_discount: 1 - product.base_rate / market_rate,
-      margin: market_rate - product.base_rate,
-      sell_through_probability: 0.93 - i * 0.003,
+      margin: unit_margin,
+      sell_through_probability,
       reasons: [
         { code: 'DEMAND_SURGE', label: 'Demand above the seasonal baseline' },
       ],

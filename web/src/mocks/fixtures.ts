@@ -230,13 +230,16 @@ const reasonPool: components['schemas']['ReasonCode'][] = [
   { code: 'SAFE_SALVAGE', label: 'Supplier buyback limits downside' },
   { code: 'HIGH_MARGIN', label: 'Strong expected contribution margin' },
 ];
-const candidates = products.flatMap((product, index) =>
+export const mockOffers = products.flatMap((product, index) =>
   [0, 1].map((slot) => {
     const date = new Date('2026-11-30T00:00:00Z');
     date.setUTCDate(date.getUTCDate() + ((index * 3 + slot * 7) % 18) * 7);
     return {
       product,
       travel_week: date.toISOString().slice(0, 10),
+      offer_id: `offer-${product.product_id}-${date.toISOString().slice(0, 10)}`,
+      buy_by: '2026-11-25',
+      available_units: product.capacity,
       margin: 0.15 + random() * 0.2,
       probability: 0.55 + random() * 0.4,
       sales: 0.87 + random() * 0.08,
@@ -260,13 +263,27 @@ export function normalizeRequest(request: PlanInput): PlanRequest {
     kinds: request.kinds ? [...new Set(request.kinds)].sort() : null,
     horizon_start: request.horizon_start ?? null,
     horizon_end: request.horizon_end ?? null,
+    include_offer_ids:
+      request.include_offer_ids == null
+        ? null
+        : [...new Set(request.include_offer_ids)].sort(),
+    exclude_offer_ids:
+      request.exclude_offer_ids == null
+        ? null
+        : [...new Set(request.exclude_offer_ids)].sort(),
+    locked_quantities:
+      request.locked_quantities == null
+        ? null
+        : Object.fromEntries(
+            Object.entries(request.locked_quantities).sort(([a], [b]) =>
+              a.localeCompare(b),
+            ),
+          ),
   };
 }
 
-/** Creates a deterministic INR plan from a fixed 48-offer catalog; integer blocks keep concentration caps valid against actual spend. */
-export function mockPlan(input: PlanInput): PlanResponse {
-  const request = normalizeRequest(input);
-  const selected = candidates.filter(
+function candidateOffers(request: PlanRequest) {
+  return mockOffers.filter(
     ({ product, travel_week }) =>
       (!request.destination_ids ||
         request.destination_ids.includes(product.destination_id)) &&
@@ -274,6 +291,231 @@ export function mockPlan(input: PlanInput): PlanResponse {
       travel_week >= (request.horizon_start ?? meta.dataset.horizon_start) &&
       travel_week <= (request.horizon_end ?? meta.dataset.horizon_end),
   );
+}
+
+type MockOffer = (typeof mockOffers)[number];
+function eligibleOffers(
+  request: PlanRequest,
+  candidates = candidateOffers(request),
+) {
+  return candidates.filter(
+    ({ offer_id }) =>
+      (request.include_offer_ids == null ||
+        request.include_offer_ids.includes(offer_id)) &&
+      !request.exclude_offer_ids?.includes(offer_id),
+  );
+}
+
+/** Checks the mock catalog and the INR capacity of explicit whole-lot locks. */
+export function mockOfferControlError(input: PlanInput, budgetMultiplier = 1) {
+  const request = normalizeRequest(input);
+  const ids = new Set(mockOffers.map((offer) => offer.offer_id));
+  for (const [field, values] of [
+    ['include_offer_ids', request.include_offer_ids ?? []],
+    ['exclude_offer_ids', request.exclude_offer_ids ?? []],
+    ['locked_quantities', Object.keys(request.locked_quantities ?? {})],
+  ] as const) {
+    const unknown = values.find((id) => !ids.has(id));
+    if (unknown)
+      return `${field} contains an unknown or closed offer: ${unknown}`;
+  }
+  const offers = new Map(
+    eligibleOffers(request).map((offer) => [offer.offer_id, offer]),
+  );
+  const budget = request.budget * budgetMultiplier;
+  const destinations = new Map<string, number>();
+  const suppliers = new Map<string, number>();
+  let spent = 0;
+  for (const [id, quantity] of Object.entries(
+    request.locked_quantities ?? {},
+  )) {
+    const offer = offers.get(id);
+    if (!offer)
+      return `locked_quantities must identify eligible candidates: ${id}`;
+    const { product, available_units } = offer;
+    if (
+      !Number.isInteger(quantity) ||
+      quantity < 0 ||
+      quantity % product.lot_size !== 0
+    )
+      return `locked_quantities for ${id} must be a nonnegative multiple of its lot size (${product.lot_size})`;
+    const floor = quantity ? Math.max(quantity, product.min_units) : 0;
+    if (floor > available_units)
+      return `locked_quantities for ${id} exceeds available units`;
+    const cost = floor * product.base_rate;
+    spent += cost;
+    destinations.set(
+      product.destination_id,
+      (destinations.get(product.destination_id) ?? 0) + cost,
+    );
+    suppliers.set(
+      product.supplier_id,
+      (suppliers.get(product.supplier_id) ?? 0) + cost,
+    );
+  }
+  if (spent > budget) return 'locked_quantities exceeds the budget';
+  if (
+    [...destinations.values()].some(
+      (value) => value > budget * request.max_destination_share,
+    )
+  )
+    return 'locked_quantities exceeds max_destination_share';
+  if (
+    [...suppliers.values()].some(
+      (value) => value > budget * request.max_supplier_share,
+    )
+  )
+    return 'locked_quantities exceeds max_supplier_share';
+  return undefined;
+}
+
+function controlledQuantities(request: PlanRequest, offers: MockOffer[]) {
+  const quantities = new Map<string, number>();
+  const destinations = new Map<string, number>();
+  const suppliers = new Map<string, number>();
+  let remaining = request.budget;
+  const reserve = (offer: MockOffer, units: number) => {
+    const { product, offer_id } = offer;
+    const cost = units * product.base_rate;
+    quantities.set(offer_id, (quantities.get(offer_id) ?? 0) + units);
+    remaining -= cost;
+    destinations.set(
+      product.destination_id,
+      (destinations.get(product.destination_id) ?? 0) + cost,
+    );
+    suppliers.set(
+      product.supplier_id,
+      (suppliers.get(product.supplier_id) ?? 0) + cost,
+    );
+  };
+  for (const offer of offers)
+    reserve(offer, request.locked_quantities?.[offer.offer_id] ?? 0);
+  const target = (request.budget * 0.94) / Math.max(1, offers.length);
+  for (const offer of offers) {
+    const { product, offer_id, available_units } = offer;
+    const room = Math.min(
+      remaining,
+      request.budget * request.max_destination_share -
+        (destinations.get(product.destination_id) ?? 0),
+      request.budget * request.max_supplier_share -
+        (suppliers.get(product.supplier_id) ?? 0),
+      target,
+    );
+    const units = Math.min(
+      available_units - (quantities.get(offer_id) ?? 0),
+      Math.floor(room / product.base_rate),
+    );
+    reserve(
+      offer,
+      Math.max(0, Math.floor(units / product.lot_size) * product.lot_size),
+    );
+  }
+  return quantities;
+}
+
+function diagnostics(
+  request: PlanRequest,
+  candidates: MockOffer[],
+  lines: PlanLine[],
+  spend: number,
+): Pick<PlanResponse, 'constraints' | 'excluded'> {
+  const byDestination = new Map<string, number>();
+  const bySupplier = new Map<string, number>();
+  const bought = new Set<string>();
+  const availability = new Map(
+    candidates.map((offer) => [offer.offer_id, offer.available_units]),
+  );
+  for (const line of lines) {
+    bought.add(line.offer_id);
+    byDestination.set(
+      line.destination_id,
+      (byDestination.get(line.destination_id) ?? 0) + line.spend,
+    );
+    bySupplier.set(
+      line.supplier_id,
+      (bySupplier.get(line.supplier_id) ?? 0) + line.spend,
+    );
+  }
+  const atLimit = lines.filter(
+    (line) => line.quantity === availability.get(line.offer_id),
+  ).length;
+  const row = (
+    name: PlanResponse['constraints'][number]['name'],
+    limit: number,
+    used: number,
+    detail: string,
+    binding = limit > 0 && Math.abs(limit - used) < 1e-7,
+  ) => ({ name, limit, used, slack: limit - used, detail, binding });
+  const open = new Set(
+    eligibleOffers(request, candidates).map((offer) => offer.offer_id),
+  );
+  return {
+    constraints: [
+      row('budget', request.budget, spend, 'Acquisition spend in INR.'),
+      row(
+        'destination_share',
+        request.max_destination_share,
+        Math.max(0, ...byDestination.values()) / request.budget,
+        'Largest destination spend as a fraction of the maximum budget.',
+      ),
+      row(
+        'supplier_share',
+        request.max_supplier_share,
+        Math.max(0, ...bySupplier.values()) / request.budget,
+        'Largest supplier spend as a fraction of the maximum budget.',
+      ),
+      row(
+        'offer_availability',
+        lines.length,
+        atLimit,
+        'Purchased lines at their available-units limit.',
+        atLimit > 0,
+      ),
+      row(
+        'lot_rounding',
+        request.budget - spend,
+        0,
+        'No smaller profitable block was identified.',
+        false,
+      ),
+    ],
+    excluded: candidates
+      .filter((offer) => !bought.has(offer.offer_id))
+      .sort((a, b) => b.probability * b.margin - a.probability * a.margin)
+      .slice(0, 50)
+      .map((offer) => ({
+        offer_id: offer.offer_id,
+        product_id: offer.product.product_id,
+        product_name: offer.product.name,
+        destination_name: destinations.find(
+          (item) => item.destination_id === offer.product.destination_id,
+        )!.name,
+        supplier_name: offer.product.supplier_name,
+        kind: offer.product.kind,
+        travel_week: offer.travel_week,
+        unit_cost: offer.product.base_rate,
+        expected_unit_margin: Math.round(
+          offer.product.base_rate * offer.margin,
+        ),
+        reason: !open.has(offer.offer_id) ? 'excluded_by_request' : 'other',
+        detail: open.has(offer.offer_id)
+          ? 'The final allocation did not purchase this offer.'
+          : 'This offer is outside the selected offer controls.',
+      })),
+  };
+}
+
+/** Creates a deterministic INR plan from a fixed 48-offer catalog; integer blocks keep concentration caps valid against actual spend. */
+export function mockPlan(input: PlanInput): PlanResponse {
+  const request = normalizeRequest(input);
+  const candidates = candidateOffers(request);
+  const selected = eligibleOffers(request, candidates);
+  const controlled =
+    request.include_offer_ids !== null ||
+    Boolean(request.exclude_offer_ids?.length) ||
+    Boolean(Object.keys(request.locked_quantities ?? {}).length)
+      ? controlledQuantities(request, selected)
+      : undefined;
   const groups = destinations
     .map((destination) => ({
       destination,
@@ -324,9 +566,10 @@ export function mockPlan(input: PlanInput): PlanResponse {
       const blocks =
         Math.floor(destinationBlocks / offers.length) +
         (index < destinationBlocks % offers.length ? 1 : 0);
-      const spend = blocks * 40000;
-      if (spend === 0) return;
-      const quantity = spend / product.base_rate;
+      const quantity =
+        controlled?.get(offer.offer_id) ?? (blocks * 40000) / product.base_rate;
+      if (quantity === 0) return;
+      const spend = quantity * product.base_rate;
       const selling_price = Math.round(
         (product.base_rate / (1 - offer.margin)) *
           (request.mode === 'exact'
@@ -345,8 +588,8 @@ export function mockPlan(input: PlanInput): PlanResponse {
         supplier_id: product.supplier_id,
         supplier_name: product.supplier_name,
         travel_week: offer.travel_week,
-        offer_id: `offer-${product.product_id}-${offer.travel_week}`,
-        buy_by: '2026-11-25',
+        offer_id: offer.offer_id,
+        buy_by: offer.buy_by,
         quantity,
         lot_size: product.lot_size,
         unit_cost: product.base_rate,
@@ -380,6 +623,7 @@ export function mockPlan(input: PlanInput): PlanResponse {
       (supplierSpend.get(line.supplier_id) ?? 0) + line.spend,
     );
   if (
+    !controlled &&
     [...supplierSpend.values()].some(
       (spend) =>
         spend > preliminarySpend * (request.max_supplier_share ?? 0.2) + 0.01,
@@ -488,5 +732,6 @@ export function mockPlan(input: PlanInput): PlanResponse {
             fallback_reason: null,
           },
     empty_reason: lines.length ? null : 'no_allocation_selected',
+    ...diagnostics(request, candidates, lines, spend),
   };
 }

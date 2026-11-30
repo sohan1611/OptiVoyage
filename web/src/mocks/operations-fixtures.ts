@@ -306,6 +306,16 @@ export function advanceSimulation(state: Simulation, weeks: number) {
           )
         : state.plan.lines.at(-1);
       if (line) {
+        const exposure = Math.max(
+          0,
+          line.spend - line.expected_sales * line.unit_cost,
+        );
+        const weeks = Math.max(
+          0,
+          Math.round(
+            (Date.parse(line.travel_week) - Date.parse(week)) / 604800000,
+          ),
+        );
         const alert: SimAlert = {
           alert_id: state.session.session_id + '-' + String(state.step),
           week,
@@ -318,6 +328,10 @@ export function advanceSimulation(state: Simulation, weeks: number) {
           message: scenario[4],
           expected_impact: Math.round(state.plan.metrics.spend * scenario[5]),
           status: 'open',
+          exposure,
+          weeks_to_travel: weeks,
+          priority: exposure / (1 + weeks),
+          repeats: 0,
         };
         state.alerts.push(alert);
         state.events.push({

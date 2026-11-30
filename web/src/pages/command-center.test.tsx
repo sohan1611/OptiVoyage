@@ -428,7 +428,9 @@ describe('Command Center', () => {
         name: 'No inventory fits this plan',
       }),
     ).toBeInTheDocument();
-    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('table', { name: 'Buy plan' }),
+    ).not.toBeInTheDocument();
     const summary = within(
       screen.getByRole('region', { name: 'What to do next' }),
     );
@@ -444,6 +446,203 @@ describe('Command Center', () => {
       screen.getByText(/No purchase improves risk-adjusted profit/),
     ).toBeInTheDocument();
   });
+  it('filters excluded offers, links binding constraints, and excludes from the diagnostic table', async () => {
+    const excludedIds = initial.lines.slice(0, 2).map((line) => line.offer_id);
+    const plan = mockPlan({
+      budget: 50_000_000,
+      include_offer_ids: [initial.lines[2]!.offer_id],
+    });
+    const [first, second] = plan.excluded.filter((offer) =>
+      excludedIds.includes(offer.offer_id),
+    );
+    plan.excluded = [
+      {
+        ...first!,
+        reason: 'supplier_cap',
+        detail: 'Supplier has reached its cap.',
+      },
+      {
+        ...second!,
+        reason: 'negative_margin',
+        detail: 'Expected proceeds fall below cost.',
+      },
+    ];
+    plan.constraints = [
+      {
+        name: 'supplier_share',
+        limit: 0.2,
+        used: 0.2,
+        slack: 0,
+        binding: true,
+        detail: 'Supplier reached its cap.',
+      },
+    ];
+    plans.set(plan.plan_id, plan);
+    const create = vi.fn();
+    server.use(
+      http.post('*/api/v1/plans', async ({ request }) => {
+        const input = (await request.json()) as PlanRequest;
+        create(input);
+        const result = mockPlan(input);
+        plans.set(result.plan_id, result);
+        return HttpResponse.json(result, { status: 201 });
+      }),
+    );
+    openDesk('?plan=' + plan.plan_id);
+    await screen.findByRole('heading', { name: 'Why this plan' });
+    expect(
+      screen.getByRole('link', { name: 'Binding constraints' }),
+    ).toHaveAttribute(
+      'href',
+      '/app/command-center?plan=' + plan.plan_id + '#plan-diagnostics',
+    );
+    const constraints = within(
+      screen.getByRole('table', { name: 'Plan constraints' }),
+    );
+    expect(
+      constraints.getByRole('row', { name: /Supplier share cap/ }),
+    ).toHaveTextContent('20.00%');
+    expect(
+      constraints.getByRole('row', { name: /Supplier share cap/ }),
+    ).toHaveTextContent('Binding');
+    await userEvent.selectOptions(
+      screen.getByRole('combobox', { name: 'Exclusion reason' }),
+      'negative_margin',
+    );
+    const table = within(screen.getByRole('table', { name: 'Not selected' }));
+    expect(table.getAllByRole('row')).toHaveLength(2);
+    expect(table.getByText('Expected proceeds fall below cost.')).toBeVisible();
+    await userEvent.click(
+      table.getByRole('button', { name: 'Exclude this offer' }),
+    );
+    await waitFor(() =>
+      expect(create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          include_offer_ids: plan.request.include_offer_ids,
+          exclude_offer_ids: [second!.offer_id],
+        }),
+      ),
+    );
+  });
+
+  it('shows the legacy diagnostics message for a saved plan with both arrays empty', async () => {
+    const old = { ...initial, constraints: [], excluded: [] };
+    plans.set(old.plan_id, old);
+    openDesk('?plan=' + old.plan_id);
+    expect(
+      await screen.findByText('Diagnostics not available for this saved plan'),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole('table', { name: 'Plan constraints' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('keeps the previous plan and maps a cap-related lock failure to the quantity field', async () => {
+    plans.set(initial.plan_id, initial);
+    openDesk('?plan=' + initial.plan_id);
+    const table = await ready();
+    const row = dataRows(table)[0]!;
+    const line = initial.lines.find(
+      (entry) => entry.line_id === row.dataset.lineId,
+    )!;
+    await userEvent.click(within(row).getByRole('button'));
+    const dialog = within(await screen.findByRole('dialog'));
+    const input = dialog.getByRole('spinbutton', {
+      name: 'Keep at least this many units',
+    });
+    const lock = dialog.getByRole('button', {
+      name: 'Lock quantity and re-plan',
+    });
+    await waitFor(() => expect(lock).toBeEnabled());
+    expect(input).toHaveAttribute('min', String(line.lot_size));
+    expect(input).toHaveAttribute('step', String(line.lot_size));
+    expect(input).toHaveAttribute('max', '50000');
+    const validation =
+      'locked_quantities exceeds max_supplier_share for ' + line.supplier_id;
+    const create = vi.fn();
+    server.use(
+      http.post(
+        '*/api/v1/plans',
+        async ({ request }) => {
+          create(await request.json());
+          return problem(422, 'Invalid offer controls', validation);
+        },
+        { once: true },
+      ),
+    );
+    fireEvent.change(input, { target: { value: String(line.lot_size) } });
+    await userEvent.click(lock);
+    await waitFor(() => expect(input).toHaveAccessibleDescription(validation));
+    expect(input).toHaveAttribute('aria-invalid', 'true');
+    expect(create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        locked_quantities: { [line.offer_id]: line.lot_size },
+      }),
+    );
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() =>
+      expect(screen.getByRole('table', { name: 'Buy plan' })).toBe(table),
+    );
+    await userEvent.click(within(row).getByRole('button'));
+    const retry = within(await screen.findByRole('dialog'));
+    fireEvent.change(retry.getByRole('spinbutton'), {
+      target: { value: String(line.lot_size) },
+    });
+    await userEvent.click(
+      retry.getByRole('button', { name: 'Lock quantity and re-plan' }),
+    );
+    const remove = await screen.findByRole('button', {
+      name: 'Remove quantity lock for ' + line.offer_id,
+    });
+    expect(remove).toBeEnabled();
+    await userEvent.click(remove);
+    await waitFor(() => expect(remove).not.toBeInTheDocument());
+  });
+
+  it('excludes a purchased offer from the line sheet and clears its conflicting lock', async () => {
+    const original = initial.lines[0]!;
+    const plan = mockPlan({
+      budget: 50_000_000,
+      locked_quantities: { [original.offer_id]: original.lot_size },
+    });
+    plans.set(plan.plan_id, plan);
+    const line = plan.lines.find(
+      (entry) => entry.offer_id === original.offer_id,
+    )!;
+    const create = vi.fn();
+    server.use(
+      http.post('*/api/v1/plans', async ({ request }) => {
+        const input = (await request.json()) as PlanRequest;
+        create(input);
+        const result = mockPlan(input);
+        plans.set(result.plan_id, result);
+        return HttpResponse.json(result, { status: 201 });
+      }),
+    );
+    openDesk(`?plan=${plan.plan_id}&line=${line.line_id}`);
+    const dialog = within(
+      await screen.findByRole('dialog', { name: line.product_name }),
+    );
+    expect(
+      dialog.getByText('Excluding clears this offer’s lock.'),
+    ).toBeVisible();
+    await userEvent.click(
+      dialog.getByRole('button', { name: 'Exclude this offer' }),
+    );
+    await waitFor(() =>
+      expect(create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          exclude_offer_ids: [line.offer_id],
+          locked_quantities: null,
+        }),
+      ),
+    );
+    await screen.findByRole('button', {
+      name: 'Remove exclusion for ' + line.offer_id,
+    });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
   it('virtualizes large plans and retains all rows for export', async () => {
     const large = {
       ...initial,

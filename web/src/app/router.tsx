@@ -1,3 +1,4 @@
+import { optimizerSearch } from '@/components/optimizer/search';
 import { LoadingState } from '@/components/ui/loading-state';
 import {
   createRootRoute,
@@ -55,6 +56,7 @@ const opportunitiesRoute = createRoute({
 const optimizerRoute = createRoute({
   getParentRoute: () => appRoute,
   path: 'optimizer',
+  validateSearch: optimizerSearch,
   component: lazyRouteComponent(() => import('@/pages/optimizer')),
 });
 const compareRoute = createRoute({

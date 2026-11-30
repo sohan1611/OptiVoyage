@@ -1,5 +1,6 @@
 import type { PlanLine, PlanResponse } from '@/api/types';
 import { encodeCsv, type CsvCell } from '@/lib/csv';
+import { formatNumber } from '@/lib/format';
 import { solverLabel } from '@/lib/solver';
 import type { PlanLibraryEntry } from '@/lib/plan-library';
 
@@ -24,6 +25,24 @@ const values = <T extends string>(
   items === null
     ? 'All'
     : [...new Set(items)].sort().map(label).join(', ') || 'None';
+
+function shortlist(ids: PlanResponse['request']['include_offer_ids']) {
+  if (ids == null) return 'All';
+  const distinct = [...new Set(ids)].sort();
+  return distinct.length
+    ? `${formatNumber(distinct.length)} ${distinct.length === 1 ? 'offer' : 'offers'} · ${distinct.join(', ')}`
+    : '0 offers';
+}
+
+function locks(quantities: PlanResponse['request']['locked_quantities']) {
+  return (
+    Object.entries(quantities ?? {})
+      .filter(([, units]) => units > 0)
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([id, units]) => `${id} · ${formatNumber(units)} units`)
+      .join(', ') || 'None'
+  );
+}
 
 function settings(a: PlanResponse, b: PlanResponse): Setting[] {
   const x = a.request;
@@ -69,6 +88,21 @@ function settings(a: PlanResponse, b: PlanResponse): Setting[] {
       label: 'Last travel week',
       a: x.horizon_end ?? 'Any',
       b: y.horizon_end ?? 'Any',
+    },
+    {
+      label: 'Shortlist',
+      a: shortlist(x.include_offer_ids),
+      b: shortlist(y.include_offer_ids),
+    },
+    {
+      label: 'Excluded offers',
+      a: values(x.exclude_offer_ids ?? []),
+      b: values(y.exclude_offer_ids ?? []),
+    },
+    {
+      label: 'Quantity locks',
+      a: locks(x.locked_quantities),
+      b: locks(y.locked_quantities),
     },
     {
       label: 'Solver status',

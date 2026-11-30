@@ -1,20 +1,33 @@
 import { MIN_BUDGET, MAX_BUDGET } from './budget';
-import type { PlanRequest } from '@/api/types';
 
-/** Reads optional optimizer controls from navigation, ignoring invalid or unbounded values. */
-export function optimizerSearch(search: string): Partial<PlanRequest> {
-  const params = new URLSearchParams(search);
-  const result: Partial<PlanRequest> = {};
-  const budget = Number(params.get('budget'));
-  const risk = Number(params.get('risk_aversion'));
-  if (
-    params.has('budget') &&
-    Number.isFinite(budget) &&
-    budget >= MIN_BUDGET &&
-    budget <= MAX_BUDGET
-  )
+type OptimizerSearch = {
+  budget?: number;
+  risk_aversion?: number;
+  include_offer_ids?: string[];
+};
+
+function numberParam(value: unknown) {
+  if (typeof value === 'number') return value;
+  return typeof value === 'string' && value.trim() ? Number(value) : Number.NaN;
+}
+
+/** Reads optional optimizer controls from navigation, keeping offer IDs intact. */
+export function optimizerSearch(
+  search: Record<string, unknown>,
+): OptimizerSearch {
+  const result: OptimizerSearch = {};
+  const budget = numberParam(search.budget);
+  const risk = numberParam(search.risk_aversion);
+  if (Number.isFinite(budget) && budget >= MIN_BUDGET && budget <= MAX_BUDGET)
     result.budget = budget;
-  if (params.get('risk_aversion')?.trim() && Number.isFinite(risk) && risk >= 0)
-    result.risk_aversion = risk;
+  if (Number.isFinite(risk) && risk >= 0) result.risk_aversion = risk;
+  const shortlist = search.include_offer_ids;
+  if (
+    Array.isArray(shortlist) &&
+    shortlist.every(
+      (id): id is string => typeof id === 'string' && Boolean(id.trim()),
+    )
+  )
+    result.include_offer_ids = [...new Set(shortlist)];
   return result;
 }

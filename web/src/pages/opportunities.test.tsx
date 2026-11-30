@@ -1,15 +1,9 @@
-﻿import {
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-  within,
-} from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClient } from '@tanstack/react-query';
 import { describe, expect, it, vi } from 'vitest';
 import { http, HttpResponse } from 'msw';
-import { ThemeProvider } from '@/app/theme-provider';
+import { renderWorkspace } from '@/test/render-workspace';
 import { opportunities } from '@/mocks/demand-fixtures';
 import { server } from '@/mocks/node';
 import { problem } from '@/mocks/handlers';
@@ -21,13 +15,7 @@ function openOpportunities(mode = 'light') {
   const cache = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
-  return render(
-    <QueryClientProvider client={cache}>
-      <ThemeProvider>
-        <Opportunities />
-      </ThemeProvider>
-    </QueryClientProvider>,
-  );
+  return renderWorkspace('/app/opportunities', Opportunities, cache);
 }
 function rows() {
   return within(screen.getByRole('table', { name: 'Opportunities' }))
@@ -138,16 +126,33 @@ describe('Opportunities', () => {
     expect(sheet).toHaveTextContent(items[0]!.reasons[0]!.label);
     expect(sheet).toHaveTextContent('Demand gap');
     expect(
-      within(sheet).getByRole('button', { name: 'Add to plan' }),
+      within(sheet).getByRole('heading', { name: 'Score breakdown' }),
+    ).toBeVisible();
+    expect(sheet).toHaveTextContent('Multiply these three terms');
+    expect(sheet).toHaveTextContent('Demand P10–P90');
+    expect(sheet).toHaveTextContent(items[0]!.supplier_name!);
+    expect(
+      await within(sheet).findByText(/25 Nov 2026 \(0 weeks left\)/),
+    ).toBeVisible();
+    expect(sheet).toHaveTextContent(formatNumber(items[0]!.available_units));
+    const add = within(sheet).getByRole('button', { name: 'Add to shortlist' });
+    await user.click(add);
+    expect(
+      within(sheet).getByRole('button', { name: 'Remove from shortlist' }),
+    ).toBeEnabled();
+  });
+  it('displays unknown opportunity fields and disables selection without an offer', async () => {
+    const item = opportunities.find((entry) => entry.offer_id === null)!;
+    serveItems([item]);
+    openOpportunities();
+    await screen.findByRole('table', { name: 'Opportunities' });
+    expect(within(rows()[0]!).getByRole('checkbox')).toBeDisabled();
+    await userEvent.click(within(rows()[0]!).getByRole('button'));
+    const sheet = within(screen.getByRole('dialog'));
+    expect(sheet.getAllByText('Unknown')).toHaveLength(3);
+    expect(
+      sheet.getByRole('button', { name: 'Add to shortlist' }),
     ).toBeDisabled();
-    await user.hover(
-      within(sheet).getByLabelText(
-        'Plan editing arrives with Optimizer Studio',
-      ),
-    );
-    expect(await screen.findByRole('tooltip')).toHaveTextContent(
-      'Plan editing arrives with Optimizer Studio',
-    );
   });
   it('opens details from the keyboard and returns focus when closed', async () => {
     openOpportunities();
@@ -161,17 +166,25 @@ describe('Opportunities', () => {
     expect(button).toHaveFocus();
   });
   it('shows skeletons, retries errors and handles empty filters', async () => {
+    let failRequest!: () => void;
+    const response = new Promise<void>((resolve) => {
+      failRequest = resolve;
+    });
     server.use(
       http.get(
         '*/api/v1/opportunities',
-        () => problem(503, 'Unavailable', 'Opportunities retry.'),
+        async () => {
+          await response;
+          return problem(503, 'Unavailable', 'Opportunities retry.');
+        },
         { once: true },
       ),
     );
     openOpportunities();
     expect(
-      screen.getByRole('status', { name: 'Loading opportunities' }),
+      await screen.findByRole('status', { name: 'Loading opportunities' }),
     ).toBeInTheDocument();
+    failRequest();
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Opportunities retry.',
     );
@@ -240,7 +253,7 @@ describe('Opportunities', () => {
     await user.click(screen.getByRole('button', { name: 'Next page' }));
     await waitFor(() => expect(rows()).toHaveLength(1));
     expect(rows()[0]).toHaveAttribute('data-item-id', 'candidate-500');
-    expect(within(rows()[0]!).getAllByRole('cell')[0]).toHaveTextContent('501');
+    expect(within(rows()[0]!).getAllByRole('cell')[1]).toHaveTextContent('501');
     expect(screen.getByRole('button', { name: 'Next page' })).toBeDisabled();
     await user.click(screen.getByRole('button', { name: 'Previous page' }));
     await waitFor(() =>

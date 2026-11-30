@@ -10,6 +10,9 @@ import { useEffect, useRef } from 'react';
 import { format, parseISO } from 'date-fns';
 import { useCreatePlan, useMeta } from '@/api/hooks';
 import { planFieldErrors } from '@/api/plan-validation';
+import type { PlanInput } from '@/api/types';
+import { OfferChips, type OfferEdits } from '@/components/plan/offer-controls';
+import { PlanDiagnostics } from '@/components/plan/plan-diagnostics';
 import { PlanDownloads } from '@/components/plan/plan-downloads';
 import { LoadingState } from '@/components/ui/loading-state';
 import { newPlanDefaults } from '@/lib/planning-preferences';
@@ -32,7 +35,7 @@ export default function CommandCenter() {
   const metadata = useMeta();
   const budget = usePlanningStore((state) => state.budget);
   const setBudget = usePlanningStore((state) => state.setBudget);
-  const { id, query, select } = useSelectedPlan();
+  const { id, query } = useSelectedPlan();
   const { line } = useSearch({ from: '/app/command-center' });
   const navigate = useNavigate({ from: '/app/command-center' });
   const router = useRouter();
@@ -43,26 +46,40 @@ export default function CommandCenter() {
   );
   const plan = query.data;
   const started = useRef(false);
-  const optimize = (value: number, replace = false) => {
+  const submit = (request: PlanInput, replace = false) => {
     mutate(
-      { ...defaults, budget: value, mode: 'fast' },
+      { ...request, mode: 'fast' },
       {
         onSuccess: (result) => {
           if (router.state.location.search.plan !== id) return;
           setBudget(result.request.budget);
-          select(result.plan_id, replace);
+          void navigate({ search: { plan: result.plan_id }, replace });
         },
       },
     );
   };
+  const optimize = (value: number, replace = false) =>
+    submit({ ...(plan?.request ?? defaults), budget: value }, replace);
   useEffect(() => {
     if (!metadata.data || id || started.current) return;
     started.current = true;
     optimize(defaults.budget, true);
   });
-  const budgetError = planFieldErrors(planError).budget;
+  const fieldErrors = planFieldErrors(planError);
+  const budgetError = fieldErrors.budget;
+  const offerEdits: OfferEdits | undefined = plan && {
+    request: plan.request,
+    busy: isPending,
+    errors: fieldErrors,
+    change: (patch) => submit({ ...plan.request, ...patch }),
+  };
+  const inlineError =
+    budgetError ||
+    fieldErrors.include_offer_ids ||
+    fieldErrors.exclude_offer_ids ||
+    fieldErrors.locked_quantities;
   const error =
-    metadata.error ?? query.error ?? (budgetError ? null : planError);
+    metadata.error ?? query.error ?? (inlineError ? null : planError);
   const loading =
     metadata.isPending ||
     query.isLoading ||
@@ -70,7 +87,8 @@ export default function CommandCenter() {
   const retry = () => {
     if (metadata.error || !metadata.data) void metadata.refetch();
     else if (query.error || query.isLoading) void query.refetch();
-    else if (!isPending) optimize(variables?.budget ?? defaults.budget, !id);
+    else if (!isPending)
+      submit(variables ?? { ...defaults, budget: defaults.budget }, !id);
   };
   const dataset = metadata.data?.dataset;
   return (
@@ -151,6 +169,12 @@ export default function CommandCenter() {
             plan && (
               <div className="space-y-5">
                 <PlanDownloads plan={plan} meta={metadata.data} />
+                {offerEdits && (
+                  <>
+                    <OfferChips edits={offerEdits} />
+                    <PlanDiagnostics plan={plan} edits={offerEdits} />
+                  </>
+                )}
                 {plan.lines.length ? (
                   <>
                     <div className="mb-6 grid min-w-0 gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
@@ -202,6 +226,7 @@ export default function CommandCenter() {
                       key={plan.plan_id}
                       plan={plan}
                       meta={metadata.data}
+                      offerEdits={offerEdits}
                       linkedLineId={line}
                       onCloseLinkedLine={() =>
                         void navigate({

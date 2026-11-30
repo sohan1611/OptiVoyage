@@ -60,7 +60,7 @@ def client_key(scope: Scope) -> str:
     """First forwarded hop when behind the hosting proxy, else the socket peer."""
     for name, value in scope.get("headers", []):
         if name == b"x-forwarded-for":
-            first = value.decode("latin-1").split(",", 1)[0].strip()
+            first = str(value.decode("latin-1")).split(",", 1)[0].strip()
             if first:
                 return first
     client = scope.get("client")

@@ -19,16 +19,10 @@ import {
   DialogFooter,
 } from '@/components/ui/dialog';
 import { Link } from '@tanstack/react-router';
-import {
-  Database,
-  Monitor,
-  Moon,
-  Settings,
-  Sun,
-  UserRound,
-} from 'lucide-react';
+import { Database, Settings, UserRound } from 'lucide-react';
 import { CircleHelp, Search } from 'lucide-react';
 import { useTheme } from '@/app/theme-context';
+import { ThemeIcon } from '@/components/layout/theme-icon';
 import { openHelpEvent } from '@/components/settings/help-dialog';
 import { openSwitcherEvent } from './page-switcher';
 import {
@@ -205,15 +199,15 @@ export function AccountMenu() {
             }}
           >
             <DropdownMenuRadioItem value="light">
-              <Sun className="size-4" aria-hidden="true" />
+              <ThemeIcon theme="light" />
               Light
             </DropdownMenuRadioItem>
             <DropdownMenuRadioItem value="dark">
-              <Moon className="size-4" aria-hidden="true" />
+              <ThemeIcon theme="dark" />
               Dark
             </DropdownMenuRadioItem>
             <DropdownMenuRadioItem value="system">
-              <Monitor className="size-4" aria-hidden="true" />
+              <ThemeIcon theme="system" />
               System
             </DropdownMenuRadioItem>
           </DropdownMenuRadioGroup>

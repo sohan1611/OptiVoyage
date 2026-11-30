@@ -1,5 +1,5 @@
-import { Moon, Sun, Monitor } from 'lucide-react';
 import { useTheme } from '@/app/theme-context';
+import { ThemeIcon } from '@/components/layout/theme-icon';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -11,12 +11,12 @@ import {
   DropdownMenuRadioItem,
 } from '@/components/ui/dropdown-menu';
 export function ThemeToggle() {
-  const { theme, resolvedTheme, setTheme } = useTheme();
+  const { theme, setTheme } = useTheme();
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button variant="ghost" size="icon" aria-label="Choose color theme">
-          {resolvedTheme === 'dark' ? <Moon /> : <Sun />}
+          <ThemeIcon theme={theme} />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
@@ -30,15 +30,15 @@ export function ThemeToggle() {
           }}
         >
           <DropdownMenuRadioItem value="light">
-            <Sun className="size-4" />
+            <ThemeIcon theme="light" />
             Light
           </DropdownMenuRadioItem>
           <DropdownMenuRadioItem value="dark">
-            <Moon className="size-4" />
+            <ThemeIcon theme="dark" />
             Dark
           </DropdownMenuRadioItem>
           <DropdownMenuRadioItem value="system">
-            <Monitor className="size-4" />
+            <ThemeIcon theme="system" />
             System
           </DropdownMenuRadioItem>
         </DropdownMenuRadioGroup>

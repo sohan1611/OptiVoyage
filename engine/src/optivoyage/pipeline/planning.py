@@ -16,9 +16,14 @@ from numpy.typing import NDArray
 from optivoyage.data.store import DatasetStore
 from optivoyage.demand.baseline import QUANTILE_COLUMNS, Forecaster, SeasonalNaiveForecaster
 from optivoyage.demand.explain import explain_predictions, tree_explainer
+from optivoyage.demand.provenance import (
+    demand_series,
+    pickup_curve,
+    remaining_for_planning,
+    visible_transactions,
+)
 from optivoyage.demand.remaining import (
     PickupProfile,
-    estimate_remaining,
     estimate_sales_retention,
     fit_pickup_profiles,
     net_on_books,
@@ -33,7 +38,7 @@ from optivoyage.optimize.diagnostics import (
     allocation_diagnostics,
 )
 from optivoyage.optimize.distributions import QuantileDistributions
-from optivoyage.optimize.economics import build_economics
+from optivoyage.optimize.economics import build_economics, latest_market_quotes
 from optivoyage.optimize.evaluation import PortfolioEvaluation, evaluate_portfolio
 from optivoyage.optimize.frontier import efficient_frontier
 from optivoyage.optimize.greedy import allocate_greedy
@@ -243,6 +248,9 @@ class PlanningContext:
     price_extrapolation: PriceExtrapolation = DEFAULT_PRICE_EXTRAPOLATION
     _read_cache: dict[str, dict[str, object]] = field(default_factory=dict, compare=False)
     _explainers: dict[str, Any] = field(default_factory=dict, compare=False)
+    _transaction_cache: dict[str, tuple[dict[str, pd.DataFrame], pd.DataFrame]] = field(
+        default_factory=dict, compare=False
+    )
 
     @classmethod
     def build(
@@ -315,21 +323,10 @@ class PlanningContext:
         profiles = fit_pickup_profiles(
             store, max_lead=max(store.config.dynamics.max_lead_weeks, len(horizon))
         )
-        items[QUANTILE_COLUMNS] = estimate_remaining(
-            items, profiles, as_of=pd.Timestamp(store.config.as_of)
-        )
         items["sales_retention"] = estimate_sales_retention(
             items, profiles, as_of=pd.Timestamp(store.config.as_of)
         )
-        from optivoyage.demand.booking_remaining import apply_booking_remaining
-
-        items = apply_booking_remaining(
-            store,
-            items,
-            decision=week_start(store.config.as_of),
-            seed=store.config.seed,
-            inclusive=False,
-        )
+        items = remaining_for_planning(store, items, profiles)
         reasons = tuple(
             reason_codes(
                 p50=row.q50,
@@ -465,7 +462,48 @@ class PlanningContext:
         self._read_cache[cache_key] = result
         return result
 
-    def item_forecast(self, product_id: str, driver_week: date | None = None) -> dict[str, object]:
+    def _transactions(self, product_id: str, table: str, event_week: str) -> pd.DataFrame:
+        if table not in self._transaction_cache:
+            self._transaction_cache[table] = visible_transactions(self.store, table, event_week)
+        groups, empty = self._transaction_cache[table]
+        return groups.get(product_id, empty)
+
+    def item_forecast_provenance(self, product_id: str, driver_week: date) -> dict[str, object]:
+        """Return the public demand evidence at the dataset cutoff, without model explanations."""
+        bookings = self._transactions(product_id, "bookings", "booking_week")
+        cancellations = self._transactions(product_id, "cancellations", "cancel_week")
+        history = self.history_frame.loc[self.history_frame["product_id"] == product_id]
+        shared_key = f"demand:series:{product_id}"
+        if shared_key not in self._read_cache:
+            forecast = self.forecast_frame.loc[self.forecast_frame["product_id"] == product_id]
+            self._read_cache[shared_key] = {
+                "series": demand_series(
+                    self.store,
+                    forecast,
+                    history.sort_values("stay_week").tail(104),
+                    bookings,
+                    cancellations,
+                    self.pickup_profiles,
+                    self.items.loc[self.items["product_id"] == product_id],
+                )
+            }
+        return {
+            "as_of": self.store.config.as_of,
+            **self._read_cache[shared_key],
+            "pickup_curve": pickup_curve(
+                self.store, pd.Timestamp(driver_week), bookings, cancellations, history
+            ),
+        }
+
+    def calendar_source(self) -> str:
+        """Return dataset calendar provenance at the level recorded for all event rows."""
+        if self.store.manifest.get("dataset_type") == "imported":
+            return "Imported dataset calendar_events"
+        return "OptiVoyage simulation calendar"
+
+    def item_forecast(
+        self, product_id: str, driver_week: date | None = None, *, explain: bool = True
+    ) -> dict[str, object]:
         """Return up to 104 completed weeks and horizon quantiles in units, with local tree drivers."""
         products = self.products.loc[self.products["product_id"] == product_id]
         if products.empty:
@@ -489,7 +527,7 @@ class PlanningContext:
         ]
         if selected.empty:
             raise ValueError("driver_week must be a travel week in the forecast horizon")
-        cache_key = f"item:{product_id}:{selected_week.date()}"
+        cache_key = f"item:{product_id}:{selected_week.date()}:{explain}"
         if cache_key in self._read_cache:
             return self._read_cache[cache_key]
         history = (
@@ -508,25 +546,37 @@ class PlanningContext:
             forecast["stay_week"].max() + pd.Timedelta(days=6),
         )
         drivers: list[dict[str, object]] = []
-        from optivoyage.demand.lgbm import LightGBMQuantileForecaster
+        if explain:
+            from optivoyage.demand.lgbm import LightGBMQuantileForecaster
 
-        if isinstance(self.forecaster, LightGBMQuantileForecaster):
-            explainer = self._explainers.get("q50")
-            if explainer is None:
-                explainer = tree_explainer(self.forecaster)
-                self._explainers["q50"] = explainer
-            explanations = explain_predictions(self.forecaster, selected, explainer=explainer)
-            drivers = [asdict(driver) for driver in explanations.iloc[0]["drivers"]]
+            if isinstance(self.forecaster, LightGBMQuantileForecaster):
+                explainer = self._explainers.get("q50")
+                if explainer is None:
+                    explainer = tree_explainer(self.forecaster)
+                    self._explainers["q50"] = explainer
+                explanations = explain_predictions(self.forecaster, selected, explainer=explainer)
+                drivers = [asdict(driver) for driver in explanations.iloc[0]["drivers"]]
         result: dict[str, object] = {
             "product": product,
             "history": history.to_dict("records"),
             "forecast": forecast[["stay_week", *QUANTILE_COLUMNS]].to_dict("records"),
-            "events": events[["name", "kind", "start_date", "end_date", "intensity"]].to_dict(
-                "records"
-            ),
+            "events": events[["name", "kind", "start_date", "end_date", "intensity"]]
+            .assign(source=self.calendar_source())
+            .to_dict("records"),
             "driver_week": selected_week.date(),
             "drivers": drivers,
             "model": self.model_info(),
+            **self.item_forecast_provenance(product_id, selected_week.date()),
+            "driver_availability": {
+                "available": bool(drivers),
+                "reason": None
+                if drivers
+                else (
+                    "This forecast model has no local tree explanations."
+                    if explain
+                    else "No explanation was baked for this product and week."
+                ),
+            },
         }
         self._read_cache[cache_key] = result
         return result
@@ -612,11 +662,22 @@ class PlanningContext:
                 self._read_cache["pricing:timing_models"]["models"],
             )
             product = self.products.loc[self.products["product_id"] == product_id].iloc[0]
+            quotes = self.items if "quote_week" in self.items else latest_market_quotes(self.store)
+            selected_quote = quotes.loc[
+                (quotes["product_id"] == product_id)
+                & (quotes["travel_week"] == pd.Timestamp(travel_week)),
+                "quote_week",
+            ]
             self._read_cache[cache_key] = timing_analysis(
                 inputs,
                 curves[(str(product["destination_id"]), str(product["kind"]))],
                 as_of=week_start(self.store.config.as_of).date(),
                 current_offer_expiry=expiry,
+                market_quote_week=(
+                    pd.Timestamp(selected_quote.iloc[0]).date()
+                    if not selected_quote.empty
+                    else None
+                ),
             ).to_dict()
         return self._read_cache[cache_key]
 

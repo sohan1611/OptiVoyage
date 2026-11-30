@@ -31,6 +31,7 @@ class PriceResponse:
     support_edge: float | None = None
     tail_slope: float | None = None
     slope_error: float | None = None
+    observed_price_bounds: tuple[float, float] | None = None
 
     def __post_init__(self) -> None:
         if not all(isfinite(v) for v in (self.a, self.b, self.market_rate)):
@@ -78,7 +79,7 @@ def _fit(
     size = int(trials.sum())
     if size < 500 or successes.sum() < 20 or len(frame) < 20:
         logger.warning("Thin price-response sample (%s searches); using pooled prior", size)
-        return PriceResponse(prior.a, prior.b, sample_size=size)
+        return replace(prior, sample_size=size)
     x = frame["x"].to_numpy(dtype=np.float64)
     codes, products = pd.factorize(frame["product_id"], sort=True)
     totals = np.bincount(codes, weights=trials, minlength=len(products))
@@ -91,7 +92,7 @@ def _fit(
     information = float(np.sum(trials * x**2))
     if information < 1:
         logger.warning("Insufficient within-product price variation; using pooled prior")
-        return PriceResponse(prior.a, prior.b, sample_size=size)
+        return replace(prior, sample_size=size)
     for _ in range(40):
         probability = expit(intercepts[codes] + slope * x)
         weight = np.maximum(trials * probability * (1 - probability), 1e-10)
@@ -121,11 +122,16 @@ def _fit(
         cross = np.bincount(codes, weights=weight * x)
         information = float(np.sum(weight * x**2) + 1 - np.sum(cross**2 / diagonal))
         slope_error = 1 / information**0.5
+    bounds = (float(frame["avg_price"].min()), float(frame["avg_price"].max()))
+    if prior.observed_price_bounds is not None:
+        low, high = prior.observed_price_bounds
+        bounds = (min(low, bounds[0]), max(high, bounds[1]))
     return PriceResponse(
         shrink * a + (1 - shrink) * prior.a,
         shrink * slope + (1 - shrink) * prior.b,
         sample_size=size,
         slope_error=slope_error,
+        observed_price_bounds=bounds,
     )
 
 

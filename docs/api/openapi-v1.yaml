@@ -180,7 +180,7 @@ paths:
       operationId: getItemForecast
       x-milestone: M2
       tags: [forecasts]
-      summary: History, unconstrained demand, quantile forecast and drivers for one product
+      summary: Observed and reconstructed demand, remaining demand, pickup and drivers for one product
       parameters:
         - { name: product_id, in: path, required: true, schema: { type: string } }
         - { name: driver_week, in: query, required: false, schema: { type: [string, "null"], format: date }, description: Travel week whose SHAP drivers to return (default first horizon week) }
@@ -192,6 +192,16 @@ paths:
               schema: { $ref: "#/components/schemas/ItemForecast" }
         "404":
           description: Unknown product
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "422":
+          description: Invalid driver week
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "503":
+          description: Product forecast unavailable for this selection
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
@@ -728,6 +738,78 @@ paths:
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
+  /suppliers:
+    get:
+      operationId: listSuppliers
+      tags: [suppliers]
+      summary: List visible supplier scorecards with optional catalog filters and plan concentration.
+      parameters:
+        - {name: destination_id, in: query, required: false, schema: {anyOf: [{type: string}, {type: 'null'}]}}
+        - {name: kind, in: query, required: false, schema: {anyOf: [{$ref: '#/components/schemas/ProductKind'}, {type: 'null'}]}}
+        - {name: plan_id, in: query, required: false, schema: {anyOf: [{type: string}, {type: 'null'}]}}
+      responses:
+        "200":
+          description: List Suppliers
+          content:
+            application/json:
+              schema: {type: array, items: {$ref: '#/components/schemas/SupplierScorecard'}}
+        "404":
+          description: Unknown plan
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "422":
+          description: Invalid request parameters
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+  /suppliers/{supplier_id}:
+    get:
+      operationId: getSupplier
+      tags: [suppliers]
+      summary: Return one catalog supplier's scorecard across all their products and open offers.
+      parameters:
+        - {name: supplier_id, in: path, required: true, schema: {type: string}}
+        - {name: plan_id, in: query, required: false, schema: {anyOf: [{type: string}, {type: 'null'}]}}
+      responses:
+        "200":
+          description: Get Supplier
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SupplierScorecard'}
+        "404":
+          description: Unknown supplier or plan
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "422":
+          description: Invalid request parameters
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+  /sim/sessions/{session_id}/ledger:
+    get:
+      operationId: getSimLedger
+      tags: [sim]
+      summary: Read the session's revealed inventory and cash flow by product and travel week.
+      parameters:
+        - {name: session_id, in: path, required: true, schema: {type: string}}
+      responses:
+        "200":
+          description: Get Ledger
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/InventoryLedger'}
+        "404":
+          description: Unknown simulation session
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "422":
+          description: Invalid request parameters
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
 components:
   parameters:
     IdempotencyKey:
@@ -1105,13 +1187,14 @@ components:
     CalendarMarker:
       x-milestone: M2
       type: object
-      required: [name, kind, start_date, end_date, intensity]
+      required: [name, kind, start_date, end_date, intensity, source]
       properties:
         name: { type: string }
         kind: { type: string }
         start_date: { type: string, format: date }
         end_date: { type: string, format: date }
         intensity: { type: number }
+        source: {type: string, description: Calendar provenance recorded by the dataset.}
     Driver:
       x-milestone: M2
       type: object
@@ -1131,7 +1214,7 @@ components:
     ItemForecast:
       x-milestone: M2
       type: object
-      required: [product, history, forecast, events, driver_week, drivers, model]
+      required: [product, history, forecast, events, driver_week, drivers, model, as_of, series, pickup_curve, driver_availability]
       properties:
         product: { $ref: "#/components/schemas/Product" }
         history: { type: array, items: { $ref: "#/components/schemas/HistoryPoint" } }
@@ -1140,6 +1223,10 @@ components:
         driver_week: { type: string, format: date }
         drivers: { type: array, items: { $ref: "#/components/schemas/Driver" } }
         model: { $ref: "#/components/schemas/ModelInfo" }
+        as_of: {type: string, format: date, description: Dataset observation cutoff. Weekly facts through the containing Monday are visible.}
+        series: {items: {$ref: '#/components/schemas/DemandProvenancePoint'}, type: array, description: 'Completed history and forecast horizon, ordered by stay week.'}
+        pickup_curve: {$ref: '#/components/schemas/DemandPickupCurve', description: Selected driver_week pickup at revealed leads and same-product historical comparables.}
+        driver_availability: {$ref: '#/components/schemas/DriverAvailability', description: Availability and reason for the existing drivers list.}
     ScoreComponents:
       x-milestone: M2
       type: object
@@ -1396,13 +1483,15 @@ components:
     PricingPoint:
       x-milestone: M3
       type: object
-      required: [price, conversion, expected_demand, expected_revenue, expected_profit]
+      required: [price, conversion, expected_demand, expected_revenue, expected_profit, in_support, within_guardrails]
       properties:
         price: { type: number, minimum: 0, description: Selling price per unit in INR }
         conversion: { type: number, minimum: 0, maximum: 1 }
         expected_demand: { type: number, minimum: 0, description: Expected units demanded at this price }
         expected_revenue: { type: number, minimum: 0 }
         expected_profit: { type: number, description: Expected net sales proceeds plus recovery on unsold units minus acquisition spend in INR }
+        in_support: {anyOf: [{type: boolean}, {type: 'null'}], description: Whether price falls in the fitted observed band. Null when no observed fit is available.}
+        within_guardrails: {type: boolean, description: Whether price is within the inclusive optimization bounds.}
     MarkdownStep:
       x-milestone: M3
       type: object
@@ -1414,7 +1503,7 @@ components:
     PricingCurve:
       x-milestone: M3
       type: object
-      required: [product_id, travel_week, unit_cost, market_rate, current_price, optimal_price, elasticity, points, markdown_ladder]
+      required: [product_id, travel_week, unit_cost, market_rate, current_price, optimal_price, elasticity, points, markdown_ladder, break_even_price, break_even_reason, price_floor, price_cap, support_band, support_reason]
       properties:
         product_id: { type: string }
         travel_week: { type: string, format: date, description: ISO travel week identified by its Monday date }
@@ -1425,6 +1514,12 @@ components:
         elasticity: { type: number, description: Dimensionless price elasticity of demand }
         points: { type: array, items: { $ref: "#/components/schemas/PricingPoint" } }
         markdown_ladder: { type: array, items: { $ref: "#/components/schemas/MarkdownStep" } }
+        break_even_price: {anyOf: [{type: number}, {type: 'null'}], description: '(Acquisition cost minus expected salvage) per expected unit sold at the recommended sales mix, in INR.'}
+        break_even_reason: {anyOf: [{type: string}, {type: 'null'}]}
+        price_floor: {type: number, exclusiveMinimum: 0.0, description: 'Inclusive optimization floor in INR, 0.7 times the market rate.'}
+        price_cap: {type: number, exclusiveMinimum: 0.0, description: 'Inclusive optimization cap in INR, 1.4 times the market rate.'}
+        support_band: {anyOf: [{$ref: '#/components/schemas/PriceSupportBand'}, {type: 'null'}], description: Observed INR selling price limits from the local and pooled fit samples.}
+        support_reason: {anyOf: [{type: string}, {type: 'null'}]}
     TimingPoint:
       x-milestone: M3
       type: object
@@ -1437,7 +1532,7 @@ components:
     TimingAnalysis:
       x-milestone: M3
       type: object
-      required: [product_id, travel_week, recommendation, buy_by, expected_rate_change, availability_probability, rationale, points]
+      required: [product_id, travel_week, recommendation, buy_by, expected_rate_change, availability_probability, rationale, points, offer_expires, weeks_until_expiry, expected_cost_of_waiting, quote_age_weeks, stale_quote, offer_expiry_reason, quote_age_reason]
       properties:
         product_id: { type: string }
         travel_week: { type: string, format: date, description: ISO travel week identified by its Monday date }
@@ -1447,6 +1542,13 @@ components:
         availability_probability: { type: number, minimum: 0, maximum: 1 }
         rationale: { type: string }
         points: { type: array, items: { $ref: "#/components/schemas/TimingPoint" } }
+        offer_expires: {anyOf: [{type: string, format: date}, {type: 'null'}], description: Final ISO Monday on which the quoted offer can be purchased.}
+        weeks_until_expiry: {anyOf: [{type: integer}, {type: 'null'}], description: Signed week difference from the decision Monday. Negative means expired.}
+        expected_cost_of_waiting: {type: number, description: 'Expected rate change at buy_by times availability at buy_by, in INR per unit.'}
+        quote_age_weeks: {anyOf: [{type: integer}, {type: 'null'}], description: 'Whole weeks since the market reference quote, measured at the decision Monday.'}
+        stale_quote: {anyOf: [{type: boolean}, {type: 'null'}], description: True when quote_age_weeks is greater than one.}
+        offer_expiry_reason: {anyOf: [{type: string}, {type: 'null'}]}
+        quote_age_reason: {anyOf: [{type: string}, {type: 'null'}]}
     # ------------------------------------------------------------ M4 schemas (x-milestone: M4)
     StrategyId:
       x-milestone: M4
@@ -1637,3 +1739,173 @@ components:
         units: { type: [integer, "null"], minimum: 0 }
         amount: { type: [number, "null"], description: Event amount in INR; null when no monetary amount applies }
         message: { type: string }
+    DemandQuantiles:
+      type: object
+      description: Seven ordered demand quantiles in inventory units.
+      required: [q05, q10, q25, q50, q75, q90, q95]
+      properties:
+        q05: {type: number}
+        q10: {type: number}
+        q25: {type: number}
+        q50: {type: number}
+        q75: {type: number}
+        q90: {type: number}
+        q95: {type: number}
+    DemandProvenancePoint:
+      type: object
+      description: Observed, reconstructed and remaining demand for one stay week in inventory units.
+      required: [stay_week, observed_net_bookings, reconstructed_demand, censoring_corrected, reconstruction_reason, on_books, remaining_demand]
+      properties:
+        stay_week: {type: string, format: date}
+        observed_net_bookings: {type: integer, description: Accepted bookings minus cancellations through as_of.}
+        reconstructed_demand: {anyOf: [{type: number}, {type: 'null'}], description: Gross demand target used for model training. Only available for completed stays.}
+        censoring_corrected: {anyOf: [{type: boolean}, {type: 'null'}], description: True when the training target exceeds gross accepted bookings.}
+        reconstruction_reason: {anyOf: [{type: string}, {type: 'null'}]}
+        on_books: {type: integer, minimum: 0.0, description: 'Observed net units, floored at zero for the remaining-demand estimator.'}
+        remaining_demand: {$ref: '#/components/schemas/DemandQuantiles', description: Planner net-arrival quantiles after as_of. All seven are zero for completed weeks.}
+    DemandPickupPoint:
+      type: object
+      description: Cumulative net bookings at one revealed lead for the selected week and comparables.
+      required: [weeks_before_travel, observed_net_bookings, historical_average, historical_sample_count, historical_reason]
+      properties:
+        weeks_before_travel: {type: integer, minimum: 0.0}
+        observed_net_bookings: {type: integer}
+        historical_average: {anyOf: [{type: number}, {type: 'null'}]}
+        historical_sample_count: {type: integer, minimum: 0.0, description: Count of completed same-product weeks with history covering this lead.}
+        historical_reason: {anyOf: [{type: string}, {type: 'null'}]}
+    DemandPickupCurve:
+      type: object
+      description: Pickup and cancellation history for the selected product.
+      required: [points, cancellation_rate, cancellation_rate_reason]
+      properties:
+        points: {items: {$ref: '#/components/schemas/DemandPickupPoint'}, type: array}
+        cancellation_rate: {anyOf: [{type: number}, {type: 'null'}], description: Cancelled units divided by accepted units across completed same-product stays.}
+        cancellation_rate_reason: {anyOf: [{type: string}, {type: 'null'}]}
+    DriverAvailability:
+      type: object
+      description: Availability of local explanations and the reason for an empty driver list.
+      required: [available, reason]
+      properties:
+        available: {type: boolean}
+        reason: {anyOf: [{type: string}, {type: 'null'}]}
+    PriceSupportBand:
+      type: object
+      description: Minimum and maximum observed selling prices in INR per unit.
+      required: [min, max]
+      properties:
+        min: {type: number, exclusiveMinimum: 0.0}
+        max: {type: number, exclusiveMinimum: 0.0}
+    IntegerRange:
+      type: object
+      description: Inclusive range in units or days, as specified by its enclosing field.
+      required: [min, max]
+      properties:
+        min: {type: integer}
+        max: {type: integer}
+    FractionRange:
+      type: object
+      description: Inclusive range of dimensionless fractions.
+      required: [min, max]
+      properties:
+        min: {type: number}
+        max: {type: number}
+    WeekRange:
+      type: object
+      description: Inclusive range of ISO Mondays.
+      required: [min, max]
+      properties:
+        min: {type: string, format: date}
+        max: {type: string, format: date}
+    SupplierPlanExposure:
+      type: object
+      description: Supplier concentration across the full saved plan.
+      required: [plan_id, spend_share, spend_share_reason, line_count]
+      properties:
+        plan_id: {type: string}
+        spend_share: {anyOf: [{type: number}, {type: 'null'}]}
+        spend_share_reason: {anyOf: [{type: string}, {type: 'null'}]}
+        line_count: {type: integer}
+    SupplierScorecard:
+      type: object
+      description: Point-in-time catalog, open allotments and optional saved-plan exposure.
+      required: [supplier_id, name, as_of, destination_ids, kinds, product_count, open_offer_count, median_discount, discount_reason, lot_size_range, minimum_order_range, typical_offer_lead_weeks, offer_expiry_range, available_units, offer_statistics_reason, observed_fill_rate, observed_reliability, reliability_reason, payment_terms, release_days_range, refund_share_range, not_modeled, plan_exposure, plan_exposure_reason]
+      properties:
+        supplier_id: {type: string}
+        name: {type: string}
+        as_of: {type: string, format: date}
+        destination_ids: {items: {type: string}, type: array}
+        kinds: {items: {$ref: '#/components/schemas/ProductKind'}, type: array}
+        product_count: {type: integer}
+        open_offer_count: {type: integer, description: 'Latest visible positive-availability offer per future product/week, with expiry on or after the decision week.'}
+        median_discount: {anyOf: [{type: number}, {type: 'null'}], description: Median of 1 minus unit cost divided by market rate.}
+        discount_reason: {anyOf: [{type: string}, {type: 'null'}]}
+        lot_size_range: {anyOf: [{$ref: '#/components/schemas/IntegerRange'}, {type: 'null'}]}
+        minimum_order_range: {anyOf: [{$ref: '#/components/schemas/IntegerRange'}, {type: 'null'}]}
+        typical_offer_lead_weeks: {anyOf: [{type: number}, {type: 'null'}], description: Median weeks from quote to travel.}
+        offer_expiry_range: {anyOf: [{$ref: '#/components/schemas/WeekRange'}, {type: 'null'}]}
+        available_units: {additionalProperties: {type: integer}, propertyNames: {$ref: '#/components/schemas/ProductKind'}, type: object, description: 'Room-nights or seats, keyed by product kind.'}
+        offer_statistics_reason: {anyOf: [{type: string}, {type: 'null'}]}
+        observed_fill_rate: {anyOf: [{type: number}, {type: 'null'}]}
+        observed_reliability: {anyOf: [{type: number}, {type: 'null'}]}
+        reliability_reason: {anyOf: [{type: string}, {type: 'null'}]}
+        payment_terms: {type: string, description: Recorded payment category. Actual payment schedules are not modeled.}
+        release_days_range: {anyOf: [{$ref: '#/components/schemas/IntegerRange'}, {type: 'null'}]}
+        refund_share_range: {anyOf: [{$ref: '#/components/schemas/FractionRange'}, {type: 'null'}]}
+        not_modeled: {items: {type: string}, type: array}
+        plan_exposure: {anyOf: [{$ref: '#/components/schemas/SupplierPlanExposure'}, {type: 'null'}]}
+        plan_exposure_reason: {anyOf: [{type: string}, {type: 'null'}]}
+    InventoryLedgerRow:
+      type: object
+      description: One product and travel week in native room-night or seat units.
+      required: [purchased_units, topped_up_units, sold_units, released_units, resold_units, remaining_unsold_units, expired_units, salvaged_units, projected_unsold_units, cost_inr, revenue_inr, profit_inr, product_id, travel_week, supplier_id, kind, cancelled_units, cancellation_reason]
+      properties:
+        purchased_units: {type: integer, minimum: 0.0}
+        topped_up_units: {type: integer, minimum: 0.0}
+        sold_units: {type: integer, minimum: 0.0, description: Customer sales net of cancellations.}
+        released_units: {type: integer, minimum: 0.0}
+        resold_units: {type: integer, minimum: 0.0}
+        remaining_unsold_units: {type: integer, minimum: 0.0, description: Unsold units that have yet to settle.}
+        expired_units: {type: integer, minimum: 0.0, description: Unsold units settled at travel without salvage.}
+        salvaged_units: {type: integer, minimum: 0.0, description: Unsold units settled at travel with positive salvage.}
+        projected_unsold_units: {type: number, minimum: 0.0, description: 'Modeled surplus, as reported by the session KPI.'}
+        cost_inr: {type: number, minimum: 0.0, description: Original and top-up acquisition costs.}
+        revenue_inr: {type: number, description: 'Customer receipts net of refunds, plus releases, resales and salvage.'}
+        profit_inr: {type: number}
+        product_id: {type: string}
+        travel_week: {type: string, format: date}
+        supplier_id: {type: string}
+        kind: {$ref: '#/components/schemas/ProductKind'}
+        cancelled_units: {anyOf: [{type: integer, minimum: 0.0}, {type: 'null'}]}
+        cancellation_reason: {anyOf: [{type: string}, {type: 'null'}]}
+    InventoryLedgerTotals:
+      type: object
+      description: Session totals on the same accounting basis as the current session KPIs.
+      required: [purchased_units, topped_up_units, sold_units, released_units, resold_units, remaining_unsold_units, expired_units, salvaged_units, projected_unsold_units, cost_inr, revenue_inr, profit_inr, cancelled_units, static_plan_profit, sell_through_to_date]
+      properties:
+        purchased_units: {type: integer, minimum: 0.0}
+        topped_up_units: {type: integer, minimum: 0.0}
+        sold_units: {type: integer, minimum: 0.0, description: Customer sales net of cancellations.}
+        released_units: {type: integer, minimum: 0.0}
+        resold_units: {type: integer, minimum: 0.0}
+        remaining_unsold_units: {type: integer, minimum: 0.0, description: Unsold units that have yet to settle.}
+        expired_units: {type: integer, minimum: 0.0, description: Unsold units settled at travel without salvage.}
+        salvaged_units: {type: integer, minimum: 0.0, description: Unsold units settled at travel with positive salvage.}
+        projected_unsold_units: {type: number, minimum: 0.0, description: 'Modeled surplus, as reported by the session KPI.'}
+        cost_inr: {type: number, minimum: 0.0, description: Original and top-up acquisition costs.}
+        revenue_inr: {type: number, description: 'Customer receipts net of refunds, plus releases, resales and salvage.'}
+        profit_inr: {type: number}
+        cancelled_units: {type: integer, minimum: 0.0}
+        static_plan_profit: {type: number, description: Realized profit in INR for the paired no-action session.}
+        sell_through_to_date: {type: number, maximum: 1.0, minimum: 0.0}
+    InventoryLedger:
+      type: object
+      description: Committed inventory and movements through the last revealed session week.
+      required: [session_id, plan_id, current_week, revealed_week, version, rows, totals]
+      properties:
+        session_id: {type: string}
+        plan_id: {type: string}
+        current_week: {type: string, format: date}
+        revealed_week: {type: string, format: date, description: Latest revealed market week. Precedes current_week until the first advance.}
+        version: {type: integer, minimum: 0.0}
+        rows: {items: {$ref: '#/components/schemas/InventoryLedgerRow'}, type: array}
+        totals: {$ref: '#/components/schemas/InventoryLedgerTotals'}

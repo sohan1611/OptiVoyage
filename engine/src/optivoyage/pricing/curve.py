@@ -1,6 +1,6 @@
 """Capacity-aware price curves integrating all seven forecast quantiles."""
 
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from datetime import date
 from math import ceil, floor, isfinite
 
@@ -10,6 +10,9 @@ from scipy.optimize import minimize_scalar
 from optivoyage.optimize.distributions import WEIGHTS, QuantileDistributions
 from optivoyage.optimize.newsvendor import newsvendor_quantity
 from optivoyage.pricing.response import PriceResponse
+
+PRICE_FLOOR_MULTIPLIER = 0.7
+PRICE_CAP_MULTIPLIER = 1.4
 
 
 @dataclass(frozen=True, slots=True)
@@ -21,6 +24,8 @@ class PricingPoint:
     expected_demand: float
     expected_revenue: float
     expected_profit: float
+    in_support: bool | None = None
+    within_guardrails: bool = False
 
     def to_dict(self) -> dict[str, object]:
         """Return exactly the scalar pricing-point contract fields."""
@@ -41,6 +46,14 @@ class MarkdownStep:
 
 
 @dataclass(frozen=True, slots=True)
+class PriceSupportBand:
+    """Minimum and maximum observed selling price in INR/unit for the fitted response."""
+
+    min: float
+    max: float
+
+
+@dataclass(frozen=True, slots=True)
 class PricingCurve:
     """One product/week price decision, INR economics and dimensionless elasticity."""
 
@@ -53,6 +66,12 @@ class PricingCurve:
     elasticity: float
     points: tuple[PricingPoint, ...]
     markdown_ladder: tuple[MarkdownStep, ...]
+    break_even_price: float | None
+    break_even_reason: str | None
+    price_floor: float
+    price_cap: float
+    support_band: PriceSupportBand | None
+    support_reason: str | None
 
     def to_dict(self) -> dict[str, object]:
         """Return JSON-ready fields matching the pricing-curve contract one to one."""
@@ -145,6 +164,10 @@ class PricingInputs:
             else self.quantity_at(self.current_price)
         )
 
+    def price_bounds(self) -> tuple[float, float]:
+        """Return the existing market-relative optimization limits in INR per unit."""
+        return PRICE_FLOOR_MULTIPLIER * self.market_rate, PRICE_CAP_MULTIPLIER * self.market_rate
+
     def evaluate(self, price: float, quantity: int) -> PricingPoint:
         """Integrate E[min(D(p),q)] and salvage of unsold units on 401 forecast knots."""
         scale = self.demand_scale(price)
@@ -157,7 +180,7 @@ class PricingInputs:
 
 def optimal_point(inputs: PricingInputs, quantity: int) -> PricingPoint:
     """Maximize expected INR profit on the market-relative grid, refining its best interval."""
-    prices = np.linspace(0.7 * inputs.market_rate, 1.4 * inputs.market_rate, 41)
+    prices = np.linspace(*inputs.price_bounds(), 41)
     points = [inputs.evaluate(float(price), quantity) for price in prices]
     best_index = max(range(len(points)), key=lambda index: points[index].expected_profit)
     best = points[best_index]
@@ -183,11 +206,19 @@ def pricing_curve(inputs: PricingInputs) -> PricingCurve:
     capacity and the full purchase cost. Markdown prices end at the salvage floor.
     """
     quantity = inputs.capacity()
+    lower, upper = inputs.price_bounds()
+    support = inputs.response.observed_price_bounds
     points = tuple(
-        inputs.evaluate(float(price), quantity)
-        for price in np.linspace(0.7 * inputs.market_rate, 1.4 * inputs.market_rate, 41)
+        replace(
+            inputs.evaluate(float(price), quantity),
+            in_support=None if support is None else bool(support[0] <= price <= support[1]),
+            within_guardrails=bool(lower <= price <= upper),
+        )
+        for price in np.linspace(lower, upper, 41)
     )
     best = optimal_point(inputs, quantity)
+    sales = best.expected_revenue / best.price
+    net_cost = quantity * inputs.unit_cost - (quantity - sales) * inputs.salvage_value
     start = max(best.price, inputs.salvage_value)
     ladder = tuple(
         MarkdownStep(
@@ -213,4 +244,10 @@ def pricing_curve(inputs: PricingInputs) -> PricingCurve:
         inputs.response.elasticity(best.price),
         points,
         ladder,
+        net_cost / sales if sales > 0 else None,
+        None if sales > 0 else "No expected sales at the recommended price.",
+        lower,
+        upper,
+        PriceSupportBand(*support) if support is not None else None,
+        None if support is not None else "No observed selling prices supported a response fit.",
     )

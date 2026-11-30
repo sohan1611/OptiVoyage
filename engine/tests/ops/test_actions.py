@@ -1,13 +1,15 @@
 """Constructed alert thresholds and auditable action cash-flow accounting."""
 
 from dataclasses import replace
-from datetime import date
+from datetime import date, timedelta
 
 import pytest
 
 from optivoyage.data.store import DatasetStore
 from optivoyage.ops import OpsSession, SimActionKind, SimActionRequest, SimSessionRequest
+from optivoyage.ops.ledger import inventory_ledger
 from optivoyage.ops.market import RESALE_FILL_PROBABILITY
+from optivoyage.ops.models import SimEvent
 from optivoyage.pipeline.planning import PlanLine
 
 
@@ -143,6 +145,106 @@ def test_topup_and_cancellation_costs(
     assert (cancellation.units, cancellation.amount) == (3, -300)
     assert state.profit == 1100
     assert sum(lot.bought for lot in state.lots) == state.sold + state.unsold
+
+
+def test_inventory_ledger_replays_actions_trade_and_settlement(
+    constructed: tuple[DatasetStore, tuple[PlanLine, ...]],
+) -> None:
+    store, plan = constructed
+    plan = (replace(plan[0], salvage_value=0.0), plan[1])
+    session = OpsSession(store, plan, SimSessionRequest("ledger", 7))
+
+    def assert_reconciled() -> dict:
+        ledger = session.ledger()
+        totals = ledger["totals"]
+        kpis = session.kpis()
+        assert totals["revenue_inr"] == kpis.realized_revenue
+        assert totals["profit_inr"] == kpis.realized_profit
+        assert totals["static_plan_profit"] == kpis.static_plan_profit
+        assert totals["sold_units"] == kpis.units_sold
+        assert totals["projected_unsold_units"] == kpis.units_unsold_projected
+        assert totals["sell_through_to_date"] == kpis.sell_through_to_date
+        for row, state in zip(ledger["rows"], session.line_states, strict=True):
+            assert row["cost_inr"] == sum(lot.bought * lot.unit_cost for lot in state.lots)
+            assert row["revenue_inr"] == state.receipts
+            assert row["remaining_unsold_units"] >= 0
+            assert row["purchased_units"] + row["topped_up_units"] == sum(
+                row[field]
+                for field in (
+                    "sold_units",
+                    "released_units",
+                    "resold_units",
+                    "remaining_unsold_units",
+                    "expired_units",
+                    "salvaged_units",
+                )
+            )
+        return totals
+
+    initial = assert_reconciled()
+    assert initial["purchased_units"] == 120
+    assert initial["sold_units"] == 0
+    assert session.ledger()["revealed_week"] < session.ledger()["current_week"]
+    session.advance()
+    for kind, action in (
+        ("release_deadline", SimActionKind.RELEASE),
+        ("pickup_surge", SimActionKind.TOP_UP),
+    ):
+        alert = next(value for value in session.alerts if value.kind == kind)
+        assert session.apply(SimActionRequest(alert.alert_id, action, {"units": 10})).applied
+        assert_reconciled()
+    session.advance()
+    alert = next(
+        value
+        for value in session.alerts
+        if value.status == "open" and value.product_id == plan[0].product_id
+    )
+    assert session.apply(
+        SimActionRequest(alert.alert_id, SimActionKind.RESELL, {"units": 2})
+    ).applied
+    running = assert_reconciled()
+    assert running["cancelled_units"] == 6
+    assert running["resold_units"] == session.events[-1].units
+    assert running["topped_up_units"] == running["released_units"] == 10
+    assert running["expired_units"] == running["salvaged_units"] == 0
+    while session.summary().status != "finished":
+        session.advance()
+        final = assert_reconciled()
+    assert final["remaining_unsold_units"] == 0
+    assert final["expired_units"] > 0
+    assert final["salvaged_units"] > 0
+    assert OpsSession.from_dict(session.to_dict(), store).ledger() == session.ledger()
+
+
+def test_legacy_inventory_cancellations_keep_total_when_stay_is_ambiguous(
+    constructed: tuple[DatasetStore, tuple[PlanLine, ...]],
+) -> None:
+    session = make_session(constructed)
+    initial = session.line_states[0]
+    session.advance()
+    first = session.line_states[0]
+    later = replace(
+        initial,
+        plan=replace(initial.plan, travel_week=initial.plan.travel_week + timedelta(weeks=1)),
+    )
+    legacy_events = [
+        SimEvent.from_dict(event.to_dict())
+        for event in session.events
+        if event.product_id == first.plan.product_id
+    ]
+    ledger = inventory_ledger(
+        (first, later),
+        legacy_events,
+        (0.0, 0.0),
+        revealed_week=session.summary().current_week,
+        static_plan_profit=0.0,
+    )
+    first_row, later_row = ledger["rows"]
+    assert ledger["totals"]["cancelled_units"] == 3
+    assert first_row["cancelled_units"] is None
+    assert later_row["cancelled_units"] is None
+    assert first_row["cancellation_reason"] == later_row["cancellation_reason"]
+    assert ledger["totals"]["profit_inr"] == first.profit + later.profit
 
 
 @pytest.mark.parametrize(

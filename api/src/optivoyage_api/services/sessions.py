@@ -28,7 +28,7 @@ from optivoyage.pricing.response import DEFAULT_PRICE_EXTRAPOLATION, PriceExtrap
 from optivoyage_api.db.models import AuditLog, Plan
 from optivoyage_api.db.models import SimSession as SessionRecord
 from optivoyage_api.errors import ProblemError
-from optivoyage_api.schemas.m4 import SimActionResult, SimSession
+from optivoyage_api.schemas.m4 import InventoryLedger, SimActionResult, SimSession
 from optivoyage_api.services.jobs import request_fingerprint
 from optivoyage_api.services.plans import PlanCache
 
@@ -287,6 +287,13 @@ class SessionStore:
     def timeline(self, identifier: str) -> tuple[SimEvent, ...]:
         """Return immutable events in simulation creation order."""
         return self._read(identifier, lambda value: value.events)
+
+    def ledger(self, identifier: str) -> InventoryLedger:
+        """Read a fresh session revision and its append-only inventory movements atomically."""
+        with self._lock:
+            return InventoryLedger.model_validate(
+                self._load(identifier, fresh=True).engine.ledger()
+            )
 
     def apply(
         self,

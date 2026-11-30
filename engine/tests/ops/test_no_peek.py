@@ -49,6 +49,7 @@ def test_unrevealed_rows_do_not_affect_current_state(
     changed.advance()
     assert original.to_dict() == changed.to_dict()
     assert original.alerts == changed.alerts
+    assert original.ledger() == changed.ledger()
     for line in plan:
         assert original.pickup(line.line_id) == changed.pickup(line.line_id)
     for alert in original.alerts:
@@ -61,6 +62,7 @@ def test_unrevealed_rows_do_not_affect_current_state(
             )
             assert original.apply(left) == changed.apply(right)
     assert original.to_dict() == changed.to_dict()
+    assert original.ledger() == changed.ledger()
     original.advance()
     changed.advance()
     assert original.to_dict() != changed.to_dict()
@@ -85,6 +87,12 @@ def test_hidden_access_is_confined_to_reveal(
     initial = list(accesses)
     assert len(initial) == 5
     session.advance()
-    _ = session.alerts, session.kpis(), session.pickup(plan[0].line_id), session.to_dict()
+    _ = (
+        session.alerts,
+        session.kpis(),
+        session.pickup(plan[0].line_id),
+        session.to_dict(),
+        session.ledger(),
+    )
     assert accesses == initial
     assert not store.allow_hidden

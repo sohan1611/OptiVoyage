@@ -13,6 +13,7 @@ from optivoyage.data.store import DatasetStore
 from optivoyage.pricing.curve import PricingInputs, optimal_point
 
 logger = logging.getLogger(__name__)
+STALE_QUOTE_AFTER_WEEKS = 1
 
 
 @dataclass(frozen=True, slots=True)
@@ -66,12 +67,21 @@ class TimingAnalysis:
     availability_probability: float
     rationale: str
     points: tuple[TimingPoint, ...]
+    offer_expires: date | None
+    weeks_until_expiry: int | None
+    expected_cost_of_waiting: float
+    quote_age_weeks: int | None
+    stale_quote: bool | None
+    offer_expiry_reason: str | None
+    quote_age_reason: str | None
 
     def to_dict(self) -> dict[str, object]:
         """Return JSON-ready fields matching the purchase-timing contract one to one."""
         result = asdict(self)
         result["travel_week"] = self.travel_week.isoformat()
         result["buy_by"] = self.buy_by.isoformat()
+        if self.offer_expires is not None:
+            result["offer_expires"] = self.offer_expires.isoformat()
         result["points"] = [point.to_dict() for point in self.points]
         return result
 
@@ -185,6 +195,7 @@ def timing_analysis(
     as_of: date,
     decision_deadline: date | None = None,
     current_offer_expiry: date | None = None,
+    market_quote_week: date | None = None,
 ) -> TimingAnalysis:
     """Compare weekly buying value through the deadline with a 1% current-profit tolerance.
 
@@ -195,6 +206,9 @@ def timing_analysis(
     """
     if as_of >= inputs.travel_week:
         raise ValueError("Purchase timing requires travel after as_of")
+    if market_quote_week is not None and market_quote_week > as_of:
+        raise ValueError("Market quote must be visible as of the decision week")
+    expired = current_offer_expiry is not None and current_offer_expiry < as_of
     deadline = inputs.travel_week - timedelta(weeks=curves.minimum_purchase_lead)
     deadline = min(deadline, inputs.travel_week - timedelta(days=1))
     if decision_deadline is not None:
@@ -203,7 +217,7 @@ def timing_analysis(
     lead = (inputs.travel_week - as_of).days // 7
     changes, probabilities = dict(curves.log_cost_changes), dict(curves.offer_probabilities)
     quantity = inputs.capacity()
-    cost, availability = inputs.unit_cost, 1.0
+    cost, availability = inputs.unit_cost, (0.0 if expired else 1.0)
     points: list[TimingPoint] = []
     for offset in range(weeks + 1):
         if offset:
@@ -222,11 +236,17 @@ def timing_analysis(
         points.append(TimingPoint(offset, cost, availability, availability * profit))
     current_profit = points[0].expected_value
     tolerance = 0.01 * abs(current_profit)
-    best = max(point.expected_value for point in points)
-    recommendation: Literal["buy_now", "wait"] = (
-        "wait" if best - current_profit > tolerance else "buy_now"
+    eligible = (
+        [point for point in points if point.availability_probability > 0] if expired else points
     )
-    selected = next(point for point in reversed(points) if best - point.expected_value <= tolerance)
+    best = max((point.expected_value for point in eligible), default=0.0)
+    recommendation: Literal["buy_now", "wait"] = (
+        "wait" if expired or best - current_profit > tolerance else "buy_now"
+    )
+    selected = next(
+        (point for point in reversed(eligible) if best - point.expected_value <= tolerance),
+        points[0],
+    )
     buy_by = as_of + timedelta(weeks=selected.weeks_from_now)
     rationale = (
         f"{'Wait' if recommendation == 'wait' else 'Buy now'}: current expected profit is INR "
@@ -235,13 +255,22 @@ def timing_analysis(
         f"INR {selected.expected_unit_cost - inputs.unit_cost:,.2f} and estimated availability is "
         f"{selected.availability_probability:.1%}, using observed allotment frequencies after offer expiry."
     )
+    rate_change = selected.expected_unit_cost - inputs.unit_cost
+    quote_age = (as_of - market_quote_week).days // 7 if market_quote_week is not None else None
     return TimingAnalysis(
         inputs.product_id,
         inputs.travel_week,
         recommendation,
         buy_by,
-        selected.expected_unit_cost - inputs.unit_cost,
+        rate_change,
         selected.availability_probability,
-        rationale,
+        f"Current supplier offer expired. {rationale}" if expired else rationale,
         tuple(points),
+        current_offer_expiry,
+        (current_offer_expiry - as_of).days // 7 if current_offer_expiry is not None else None,
+        rate_change * selected.availability_probability,
+        quote_age,
+        quote_age > STALE_QUOTE_AFTER_WEEKS if quote_age is not None else None,
+        None if current_offer_expiry is not None else "No supplier offer expiry was supplied.",
+        None if market_quote_week is not None else "No market quote week was supplied.",
     )

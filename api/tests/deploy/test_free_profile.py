@@ -1,6 +1,6 @@
 """Lossless tiny planning inputs and explicit resource limits for free hosting."""
 
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -205,6 +205,31 @@ def test_baked_explanations_equal_fresh_normal_results(
         )
         assert response.status_code == 200, response.text
         assert response.json() == expected.model_dump(mode="json")
+
+
+def test_free_item_forecast_remains_available_without_baked_explanations(
+    prepared: tuple[Path, PlanningContext],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from optivoyage_api.services.baked import BakedStore, unavailable
+
+    root, context = prepared
+    product_id = str(context.products.iloc[0]["product_id"])
+
+    def missing(self: BakedStore, identifier: str, week: date | None) -> ItemForecast:
+        raise unavailable("unbaked_explanations")
+
+    monkeypatch.setattr(BakedStore, "item", missing)
+    with TestClient(create_app(settings(root, "free", tmp_path / "unbaked-product.db"))) as client:
+        response = client.get(f"/api/v1/forecasts/items/{product_id}")
+        assert response.status_code == 200, response.text
+        item = ItemForecast.model_validate(response.json())
+        assert item.drivers == []
+        assert not item.driver_availability.available
+        assert item.driver_availability.reason
+        assert item.series
+        assert item.pickup_curve.points
 
 
 def test_default_frontier_equals_fresh_normal_results(

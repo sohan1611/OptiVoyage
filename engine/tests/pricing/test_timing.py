@@ -134,6 +134,36 @@ def test_current_offer_remains_available_through_expiry(inputs: PricingInputs) -
     assert [point.availability_probability for point in result.points] == [1.0, 1.0, 0.4, 0.5]
 
 
+def test_expired_offer_cannot_be_bought_and_quote_age_is_independent(inputs: PricingInputs) -> None:
+    as_of = date(2026, 11, 16)
+    expiry = date(2026, 11, 9)
+    result = timing_analysis(
+        inputs,
+        LeadTimeCurve(log_cost_changes=((7, log(1.1)),), offer_probabilities=((6, 0.4),)),
+        as_of=as_of,
+        current_offer_expiry=expiry,
+        market_quote_week=date(2026, 11, 2),
+    )
+    assert result.recommendation == "wait"
+    assert result.offer_expires == expiry
+    assert result.weeks_until_expiry == -1
+    assert result.points[0].availability_probability == 0.0
+    assert result.buy_by > as_of
+    assert result.expected_cost_of_waiting == pytest.approx(0.4 * 65)
+    assert result.quote_age_weeks == 2
+    assert result.stale_quote is True
+    no_next_offer = timing_analysis(
+        inputs,
+        LeadTimeCurve(),
+        as_of=as_of,
+        current_offer_expiry=expiry,
+        market_quote_week=expiry,
+    )
+    assert no_next_offer.recommendation == "wait"
+    assert no_next_offer.availability_probability == 0.0
+    assert no_next_offer.stale_quote is False
+
+
 def test_offer_probability_counts_absences_and_shrinks_to_kind(pricing_store: DatasetStore) -> None:
     products = pd.DataFrame(
         {

@@ -18,6 +18,7 @@ from optivoyage_api.schemas.m4 import (
     AdvanceRequest,
     BacktestReport,
     BacktestRequest,
+    InventoryLedger,
     PickupSeries,
     SimActionRequest,
     SimActionResult,
@@ -230,3 +231,14 @@ def apply_action(
 def get_timeline(session_id: str, sessions: Sessions) -> list[SimEvent]:
     """Read simulation events in deterministic creation order."""
     return [SimEvent.model_validate(value.to_dict()) for value in sessions.timeline(session_id)]
+
+
+@router.get(
+    "/sim/sessions/{session_id}/ledger",
+    response_model=InventoryLedger,
+    operation_id="getSimLedger",
+    responses=problem_responses(404, 422),
+)
+def get_ledger(session_id: str, sessions: Sessions) -> InventoryLedger:
+    """Read the session's revealed inventory and cash flow by product and travel week."""
+    return sessions.ledger(session_id)

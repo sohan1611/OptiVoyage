@@ -9,7 +9,6 @@ from numpy.typing import NDArray
 
 from optivoyage.data.store import DatasetStore
 from optivoyage.demand.baseline import QUANTILE_COLUMNS
-from optivoyage.demand.lgbm import LightGBMQuantileForecaster
 from optivoyage.features.modeling import FeatureTable, build_modeling_table
 from optivoyage.twin.simulator import EVENT_WEEKS
 
@@ -108,6 +107,8 @@ def booking_remaining_forecast(
     anonymous room codes without inferring quality from their labels. No source
     name, evaluation-season outcome or unobserved search demand is used.
     """
+    from optivoyage.demand.lgbm import LightGBMQuantileForecaster
+
     config = store.config.model_copy(update={"as_of": decision.date()})
     view = _DecisionHistory(
         store.path,
@@ -208,7 +209,10 @@ def apply_booking_remaining(
     inclusive: bool = True,
 ) -> pd.DataFrame:
     """Use direct net arrivals only for transaction-only inputs; keep search reconstruction intact."""
-    if not store.table("searches").empty or items.empty:
+    if items.empty:
+        return items
+    searches = store.table("searches")
+    if (searches["search_week"] <= pd.Timestamp(store.config.as_of)).any():
         return items
     leads = tuple(
         sorted(set(((items["travel_week"] - decision).dt.days // 7).tolist()) | {4, 8, 12})

@@ -23,6 +23,7 @@ from optivoyage.ops.forecast import (
     fit_price_support,
     pickup_point,
 )
+from optivoyage.ops.ledger import inventory_ledger
 from optivoyage.ops.market import RESALE_DEPTH_SHARE, RESALE_FILL_PROBABILITY, MarketReveal
 from optivoyage.ops.models import (
     ActionDeltas,
@@ -491,6 +492,23 @@ class OpsSession:
         """Return only revealed pickup points for the specified saved-plan line."""
         return PickupSeries(self._line(line_id).points)
 
+    def ledger(self) -> dict[str, object]:
+        """Read revealed unit movements and INR cash flows for the session's committed lines."""
+        return {
+            "session_id": self._id,
+            "plan_id": self._request.plan_id,
+            "current_week": self._current,
+            "revealed_week": self._revealed,
+            "version": self._revision,
+            **inventory_ledger(
+                self._lines,
+                self._events,
+                (self._surplus(state) for state in self._lines),
+                revealed_week=self._revealed,
+                static_plan_profit=sum(state.profit for state in self._static),
+            ),
+        }
+
     def _line(self, line_id: str) -> LineState:
         return next((state for state in self._lines if state.plan.line_id == line_id), None) or (
             self._missing_line(line_id)
@@ -509,9 +527,22 @@ class OpsSession:
         units: int | None,
         amount: float | None,
         message: str,
+        *,
+        salvaged_units: int | None = None,
+        action: SimActionKind | None = None,
     ) -> None:
         self._events += (
-            SimEvent(self._current, kind, state.plan.product_id, units, amount, message),
+            SimEvent(
+                self._current,
+                kind,
+                state.plan.product_id,
+                units,
+                amount,
+                message,
+                state.plan.travel_week,
+                salvaged_units,
+                action,
+            ),
         )
 
     def _trade(self, state: LineState, units: int, *, cancel: bool) -> tuple[LineState, int, float]:
@@ -604,6 +635,7 @@ class OpsSession:
                     state.unsold,
                     recovery,
                     "Final unsold inventory recovered at salvage",
+                    salvaged_units=sum(lot.unsold for lot in state.lots if lot.salvage_value > 0),
                 )
         return state
 
@@ -1332,7 +1364,7 @@ class OpsSession:
                     }
                     kind = event_kinds.get(request.action, "action")
                     message, applied = f"Applied {request.action}", True
-                    self._emit(updated, kind, units, cash, message)
+                    self._emit(updated, kind, units, cash, message, action=request.action)
                     self._revision += 1
         return SimActionResult(
             request.alert_id,
@@ -1377,6 +1409,11 @@ class OpsSession:
                         "sample_size": v.sample_size,
                         **({"support_edge": v.support_edge} if v.support_edge is not None else {}),
                         **({"tail_slope": v.tail_slope} if v.tail_slope is not None else {}),
+                        **(
+                            {"observed_price_bounds": list(v.observed_price_bounds)}
+                            if v.observed_price_bounds is not None
+                            else {}
+                        ),
                     },
                 }
                 for k, v in self._responses.items()
@@ -1386,7 +1423,7 @@ class OpsSession:
                 for key, bounds in self._price_support.items()
             ],
             "alerts": [a.to_dict() for a in self._alerts],
-            "events": [e.to_dict() for e in self._events],
+            "events": [e.to_persisted_dict() for e in self._events],
             "recommended_parameters": {
                 key: dict(params) for key, params in self._recommended_parameters.items()
             },
@@ -1438,9 +1475,13 @@ class OpsSession:
         self._profiles = {
             p["product_id"]: PickupProfile.from_dict(p["value"]) for p in value["profiles"]
         }
-        self._responses = {
-            (p["destination"], p["kind"]): PriceResponse(**p["value"]) for p in value["responses"]
-        }
+        self._responses = {}
+        for entry in value["responses"]:
+            response = dict(entry["value"])
+            if (bounds := response.get("observed_price_bounds")) is not None:
+                lower, upper = bounds
+                response["observed_price_bounds"] = (float(lower), float(upper))
+            self._responses[(entry["destination"], entry["kind"])] = PriceResponse(**response)
         self._price_support = {
             (row["destination"], row["kind"]): (float(row["lower"]), float(row["upper"]))
             for row in value.get("price_support", [])

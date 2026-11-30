@@ -40,11 +40,35 @@ def test_binding_capacity_raises_optimal_price(inputs: PricingInputs) -> None:
 
 
 def test_conservative_tail_keeps_guardrails_and_lot_capacity(inputs: PricingInputs) -> None:
-    candidate = replace(inputs, response=replace(inputs.response, support_edge=1.20, tail_slope=-4))
+    candidate = replace(
+        inputs,
+        response=replace(
+            inputs.response,
+            support_edge=1.20,
+            tail_slope=-4,
+            observed_price_bounds=(900, 1_200),
+        ),
+    )
     curve = pricing_curve(candidate)
     assert curve.points[0].price == pytest.approx(700)
     assert curve.points[-1].price == pytest.approx(1_400)
     assert curve.points[0].price <= curve.optimal_price <= curve.points[-1].price
+    assert curve.price_floor <= curve.optimal_price <= curve.price_cap
+    assert curve.support_band is not None
+    assert (curve.support_band.min, curve.support_band.max) == (900, 1_200)
+    assert all(point.within_guardrails for point in curve.points)
+    assert all(point.in_support == (900 <= point.price <= 1_200) for point in curve.points)
+    expected_sales = (
+        candidate.evaluate(curve.optimal_price, candidate.capacity()).expected_revenue
+        / curve.optimal_price
+    )
+    assert curve.break_even_price == pytest.approx(
+        (
+            candidate.unit_cost * candidate.capacity()
+            - candidate.salvage_value * (candidate.capacity() - expected_sales)
+        )
+        / expected_sales
+    )
     assert candidate.capacity() == inputs.capacity()
 
 
@@ -75,5 +99,9 @@ def test_not_only_median_and_feasible_lots(inputs: PricingInputs) -> None:
 def test_zero_capacity_and_immutable_records(inputs: PricingInputs) -> None:
     curve = pricing_curve(replace(inputs, planned_quantity=0))
     assert all(point.expected_profit == point.expected_revenue == 0 for point in curve.points)
+    assert curve.break_even_price is None
+    assert curve.break_even_reason
+    assert curve.support_band is None
+    assert curve.support_reason
     with pytest.raises(FrozenInstanceError):
         curve.optimal_price = 1  # type: ignore[misc]

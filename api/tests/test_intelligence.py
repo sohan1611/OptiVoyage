@@ -3,7 +3,9 @@
 import json
 from dataclasses import replace
 from time import perf_counter
+from typing import cast
 
+import pandas as pd
 import pytest
 from fastapi.testclient import TestClient
 
@@ -12,12 +14,15 @@ from optivoyage.demand.backtest import run_backtest
 from optivoyage.demand.evaluation import evaluate_forecast
 from optivoyage.demand.lgbm import ForecasterOptions, LightGBMQuantileForecaster
 from optivoyage.demand.registry import save_model
+from optivoyage.domain.time import week_start
+from optivoyage.pipeline.planning import PlanningContext
 from optivoyage_api.main import create_app
 from optivoyage_api.schemas.intelligence import (
     DemandHeatmap,
     ItemForecast,
     ModelMetrics,
     OpportunityPage,
+    SupplierScorecard,
 )
 from optivoyage_api.settings import Settings
 
@@ -123,6 +128,114 @@ def test_opportunities_match_engine(client: TestClient) -> None:
     page = OpportunityPage.model_validate(selected.json())
     assert page.total == 1
     assert page.items == actual.items[1:]
+
+
+def test_item_provenance_uses_visible_transactions_and_planning_estimate(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    context = cast(PlanningContext, client.app.state.planning_context)
+    candidate = context.items.sort_values("travel_week").iloc[-1]
+    product, selected = str(candidate["product_id"]), pd.Timestamp(candidate["travel_week"])
+    cutoff = pd.Timestamp(context.store.config.as_of)
+    path = f"/api/v1/forecasts/items/{product}"
+    params = {"driver_week": selected.date().isoformat()}
+    original = client.get(path, params=params)
+    assert original.status_code == 200, original.text
+    item = ItemForecast.model_validate(original.json())
+    assert item.as_of == cutoff.date()
+    assert item.driver_availability.available is False
+    assert item.driver_availability.reason
+    assert all(event.source for event in item.events)
+    assert len(item.series) == len(item.history) + len(item.forecast)
+    assert any(
+        point.censoring_corrected for point in item.series if point.reconstructed_demand is not None
+    ) == any(point.unconstrained > point.bookings for point in item.history)
+
+    tables = {}
+    totals = {}
+    for table, event in (("bookings", "booking_week"), ("cancellations", "cancel_week")):
+        frame = context.store.table(table)
+        totals[table] = frame.loc[
+            (frame["product_id"] == product)
+            & (frame["stay_week"] == selected)
+            & (frame[event] <= cutoff),
+            "units",
+        ].sum()
+        future = frame.iloc[[0]].assign(product_id=product, stay_week=selected, units=10_000)
+        future[event] = selected
+        tables[table] = pd.concat([frame, future], ignore_index=True)
+    read_table = DatasetStore.table
+    monkeypatch.setattr(
+        DatasetStore,
+        "table",
+        lambda store, name: tables[name] if name in tables else read_table(store, name),
+    )
+    context._read_cache.clear()
+    context._transaction_cache.clear()
+    assert client.get(path, params=params).json() == original.json()
+    rebuilt = PlanningContext.build(context.store, forecaster="baseline")
+    assert (
+        ItemForecast.model_validate(rebuilt.item_forecast(product, selected.date())).series
+        == item.series
+    )
+    recent = next(point for point in item.series if point.stay_week == selected.date())
+    observed = totals["bookings"] - totals["cancellations"]
+    assert recent.observed_net_bookings == observed
+    assert recent.on_books == max(0, observed)
+    assert recent.reconstructed_demand is None
+    assert recent.reconstruction_reason
+    assert all(
+        value == candidate[quantile]
+        for quantile, value in recent.remaining_demand.model_dump().items()
+    )
+    assert item.pickup_curve.points[-1].observed_net_bookings == observed
+    assert item.pickup_curve.points[-1].historical_sample_count > 0
+    assert (
+        item.pickup_curve.points[-1].weeks_before_travel
+        == (selected - week_start(cutoff)).days // 7
+    )
+
+
+def test_supplier_scorecards_filter_and_report_plan_spend(client: TestClient) -> None:
+    plan_response = client.post("/api/v1/plans", json={"budget": 50_000_000})
+    assert plan_response.status_code == 201, plan_response.text
+    plan = plan_response.json()
+    first = plan["lines"][0]
+    identifier = first["supplier_id"]
+    rows = client.get(
+        "/api/v1/suppliers",
+        params={
+            "destination_id": first["destination_id"],
+            "kind": first["kind"],
+            "plan_id": plan["plan_id"],
+        },
+    )
+    assert rows.status_code == 200, rows.text
+    scores = [SupplierScorecard.model_validate(row) for row in rows.json()]
+    assert all(
+        row.destination_ids == [first["destination_id"]] and row.kinds == [first["kind"]]
+        for row in scores
+    )
+    score = next(row for row in scores if row.supplier_id == identifier)
+    assert score.open_offer_count > 0
+    assert score.median_discount is not None
+    assert score.observed_fill_rate is None
+    assert score.observed_reliability is None
+    assert score.reliability_reason
+    assert score.plan_exposure is not None
+    lines = [line for line in plan["lines"] if line["supplier_id"] == identifier]
+    assert score.plan_exposure.line_count == len(lines)
+    assert score.plan_exposure.spend_share == pytest.approx(
+        sum(line["spend"] for line in lines) / plan["metrics"]["spend"]
+    )
+    detail = client.get(f"/api/v1/suppliers/{identifier}")
+    assert detail.status_code == 200, detail.text
+    assert detail.json()["product_count"] >= score.product_count
+    assert detail.json()["plan_exposure"] is None
+    assert detail.json()["plan_exposure_reason"]
+    assert client.get("/api/v1/suppliers/unknown").status_code == 404
+    assert client.get("/api/v1/suppliers", params={"plan_id": "unknown"}).status_code == 404
 
 
 @pytest.mark.parametrize(

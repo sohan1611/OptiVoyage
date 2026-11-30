@@ -251,6 +251,22 @@ def test_invalid_backtest_request(m4_client: TestClient, extra: dict[str, object
 
 
 def test_session_clock_pickup_alert_action_timeline_and_restart(m4_settings: Settings) -> None:
+    def assert_reconciled(client: TestClient, url: str, clock: dict) -> dict:
+        response = client.get(url + "/ledger")
+        assert response.status_code == 200, response.text
+        ledger = response.json()
+        assert ledger["version"] == clock["version"]
+        for field, kpi in (
+            ("revenue_inr", "realized_revenue"),
+            ("profit_inr", "realized_profit"),
+            ("sold_units", "units_sold"),
+            ("projected_unsold_units", "units_unsold_projected"),
+            ("sell_through_to_date", "sell_through_to_date"),
+            ("static_plan_profit", "static_plan_profit"),
+        ):
+            assert ledger["totals"][field] == clock["kpis"][kpi], field
+        return ledger
+
     application = create_app(m4_settings)
     with TestClient(application) as client:
         plan, initial = create_session(client)
@@ -263,6 +279,11 @@ def test_session_clock_pickup_alert_action_timeline_and_restart(m4_settings: Set
         assert client.get(url + "/pickup", params=params).json() == {"weeks": []}
         assert client.get(url + "/alerts").json() == []
         assert client.get(url + "/timeline").json() == []
+        initial_ledger = assert_reconciled(client, url, initial)
+        assert initial_ledger["totals"]["purchased_units"] == sum(
+            line["quantity"] for line in plan["lines"]
+        )
+        assert initial_ledger["revealed_week"] < initial["current_week"]
         alert = current_alert(client, initial)
         before = client.get(url).json()
         timeline_before = client.get(url + "/timeline").json()
@@ -330,6 +351,7 @@ def test_session_clock_pickup_alert_action_timeline_and_restart(m4_settings: Set
         problem(client.post(url + "/advance", json={"expected_version": before["version"]}), 409)
         assert persisted_state() == committed
         changed = client.get(url).json()
+        changed_ledger = assert_reconciled(client, url, changed)
         pickup = client.get(url + "/pickup", params=params).json()
         assert pickup["weeks"]
         assert all(point["lead"] >= 0 for point in pickup["weeks"])
@@ -351,6 +373,7 @@ def test_session_clock_pickup_alert_action_timeline_and_restart(m4_settings: Set
         assert client.get(url + "/pickup", params=params).json() == pickup
         assert client.get(url + "/alerts").json() == alerts
         assert client.get(url + "/timeline").json() == timeline
+        assert assert_reconciled(client, url, changed) == changed_ledger
         clock = changed
         assert client.post(url + "/actions", json=action, headers=headers).json() == applied.json()
         for index in range(20):
@@ -371,11 +394,13 @@ def test_session_clock_pickup_alert_action_timeline_and_restart(m4_settings: Set
             )
             problem(client.post(url + "/advance", json=body), 409)
             assert clock["current_week"] <= advanced["current_week"] <= advanced["end_week"]
+            assert_reconciled(client, url, advanced)
             clock = advanced
         assert clock["status"] == "finished"
         assert clock["current_week"] == clock["end_week"]
         problem(client.post(url + "/advance", json={"expected_version": clock["version"]}), 409)
         assert client.get(url).json() == clock
+        assert assert_reconciled(client, url, clock)["totals"]["remaining_unsold_units"] == 0
 
 
 def test_advance_without_expected_version(m4_client: TestClient) -> None:
@@ -484,7 +509,7 @@ def test_session_errors(m4_client: TestClient) -> None:
         ),
         422,
     )
-    for suffix in ("", "/alerts", "/timeline"):
+    for suffix in ("", "/alerts", "/timeline", "/ledger"):
         problem(m4_client.get(f"{API}/sim/sessions/missing{suffix}"), 404)
     problem(
         m4_client.post(f"{API}/sim/sessions/missing/advance", json={"expected_version": 0}), 404

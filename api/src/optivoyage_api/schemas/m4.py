@@ -12,7 +12,7 @@ from optivoyage.backtest.models import (
     StrategyId,
 )
 from optivoyage.ops.models import SimActionKind
-from optivoyage_api.schemas.models import MAX_BUDGET, MAX_RISK_AVERSION, Monday
+from optivoyage_api.schemas.models import MAX_BUDGET, MAX_RISK_AVERSION, Monday, ProductKind
 
 
 class BacktestRequest(BaseModel):
@@ -227,3 +227,57 @@ class SimEvent(BaseModel):
     units: int | None = Field(ge=0)
     amount: float | None
     message: str
+
+
+class InventoryLedgerAmounts(BaseModel):
+    """Revealed inventory quantities and cumulative INR cash flows."""
+
+    purchased_units: int = Field(ge=0)
+    topped_up_units: int = Field(ge=0)
+    sold_units: int = Field(ge=0, description="Customer sales net of cancellations.")
+    released_units: int = Field(ge=0)
+    resold_units: int = Field(ge=0)
+    remaining_unsold_units: int = Field(ge=0, description="Unsold units that have yet to settle.")
+    expired_units: int = Field(ge=0, description="Unsold units settled at travel without salvage.")
+    salvaged_units: int = Field(
+        ge=0, description="Unsold units settled at travel with positive salvage."
+    )
+    projected_unsold_units: float = Field(
+        ge=0, description="Modeled surplus, as reported by the session KPI."
+    )
+    cost_inr: float = Field(ge=0, description="Original and top-up acquisition costs.")
+    revenue_inr: float = Field(
+        description="Customer receipts net of refunds, plus releases, resales and salvage."
+    )
+    profit_inr: float
+
+
+class InventoryLedgerRow(InventoryLedgerAmounts):
+    """One product and travel week in native room-night or seat units."""
+
+    product_id: str
+    travel_week: date
+    supplier_id: str
+    kind: ProductKind
+    cancelled_units: int | None = Field(ge=0)
+    cancellation_reason: str | None
+
+
+class InventoryLedgerTotals(InventoryLedgerAmounts):
+    """Session totals on the same accounting basis as the current session KPIs."""
+
+    cancelled_units: int = Field(ge=0)
+    static_plan_profit: float
+    sell_through_to_date: float = Field(ge=0, le=1)
+
+
+class InventoryLedger(BaseModel):
+    """Committed inventory and movements through the last revealed session week."""
+
+    session_id: str
+    plan_id: str
+    current_week: date
+    revealed_week: date
+    version: int = Field(ge=0)
+    rows: list[InventoryLedgerRow]
+    totals: InventoryLedgerTotals

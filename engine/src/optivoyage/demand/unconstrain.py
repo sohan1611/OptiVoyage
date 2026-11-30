@@ -24,9 +24,13 @@ def _shrink(local: FloatArray, pooled: FloatArray, n: FloatArray, kappa: float) 
 
 
 def _cells(store: DatasetStore) -> pd.DataFrame:
+    cutoff = pd.Timestamp(store.config.as_of)
     searches = store.table("searches").rename(columns={"search_week": "event_week"})
     bookings = store.table("bookings").rename(columns={"booking_week": "event_week"})
     quotes = store.table("rate_quotes").rename(columns={"quote_week": "event_week"})
+    searches = searches.loc[searches["event_week"] <= cutoff]
+    bookings = bookings.loc[bookings["event_week"] <= cutoff]
+    quotes = quotes.loc[quotes["event_week"] <= cutoff]
     keys = [*KEYS, "event_week"]
     cells = bookings.merge(searches, on=keys, how="outer", validate="one_to_one")
     cells = cells.merge(quotes, on=keys, how="left", validate="one_to_one")
@@ -228,7 +232,9 @@ def unconstrain(
     )
     items["censored"] = items["censored"] > 0
     searches = store.table("searches")
-    logged = set(searches["product_id"])
+    logged = set(
+        searches.loc[searches["search_week"] <= pd.Timestamp(store.config.as_of), "product_id"]
+    )
     missing = ~items["product_id"].isin(logged)
     if method == "search" and missing.any():
         raise ValueError("Search logs unavailable for some products; use method='auto' or 'em'")

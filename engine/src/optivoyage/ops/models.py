@@ -237,3 +237,17 @@ class SimEvent(Record):
     units: int | None
     amount: float | None
     message: str
+    travel_week: date | None = None
+    salvaged_units: int | None = None
+    action: SimActionKind | None = None
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize the public timeline without internal inventory attribution fields."""
+        value = self.to_persisted_dict()
+        for field in ("travel_week", "salvaged_units", "action"):
+            value.pop(field)
+        return value
+
+    def to_persisted_dict(self) -> dict[str, Any]:
+        """Include the travel week, settlement quantity and action used by ledger replay."""
+        return Record.to_dict(self)

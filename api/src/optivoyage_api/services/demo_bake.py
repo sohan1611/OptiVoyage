@@ -59,7 +59,10 @@ def save_demo(context: PlanningContext, root: Path, *, seed: int = 7) -> BakedMa
                 "Bake explanations with the registered LightGBM model, not a baseline"
             )
         item = BakedItem(
-            forecast=forecasts[0],
+            forecast=forecasts[0].model_dump(
+                mode="json",
+                exclude={"as_of", "series", "pickup_curve", "drivers", "driver_availability"},
+            ),
             drivers={forecast.driver_week: forecast.drivers for forecast in forecasts},
         )
         (target / "items" / item_filename(str(product_id))).write_text(

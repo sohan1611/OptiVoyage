@@ -238,6 +238,8 @@ class PricingPoint(BaseModel):
     expected_demand: float = Field(ge=0)
     expected_revenue: float = Field(ge=0)
     expected_profit: float
+    in_support: bool | None
+    within_guardrails: bool
 
 
 class MarkdownStep(BaseModel):
@@ -248,6 +250,13 @@ class MarkdownStep(BaseModel):
     days_before: int = Field(ge=0)
     price: float = Field(ge=0)
     trigger: str
+
+
+class PriceSupportBand(BaseModel):
+    """Minimum and maximum observed selling prices in INR per unit."""
+
+    min: float = Field(gt=0)
+    max: float = Field(gt=0)
 
 
 class PricingCurve(BaseModel):
@@ -264,6 +273,15 @@ class PricingCurve(BaseModel):
     elasticity: float
     points: list[PricingPoint]
     markdown_ladder: list[MarkdownStep]
+    break_even_price: float | None = Field(
+        description="(Acquisition cost minus expected salvage) per expected unit sold, "
+        "holding the expected sales mix at optimal_price fixed, in INR."
+    )
+    break_even_reason: str | None
+    price_floor: float = Field(gt=0)
+    price_cap: float = Field(gt=0)
+    support_band: PriceSupportBand | None
+    support_reason: str | None
 
 
 class TimingPoint(BaseModel):
@@ -290,3 +308,14 @@ class TimingAnalysis(BaseModel):
     availability_probability: float = Field(ge=0, le=1)
     rationale: str
     points: list[TimingPoint]
+    offer_expires: date | None
+    weeks_until_expiry: int | None
+    expected_cost_of_waiting: float = Field(
+        description="Rate change at buy_by times offer availability at buy_by, in INR per unit."
+    )
+    quote_age_weeks: int | None = Field(
+        description="Whole weeks since the market reference quote at the dataset decision week."
+    )
+    stale_quote: bool | None = Field(description="True when quote_age_weeks is greater than one.")
+    offer_expiry_reason: str | None
+    quote_age_reason: str | None

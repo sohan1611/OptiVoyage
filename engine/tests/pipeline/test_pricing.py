@@ -28,11 +28,23 @@ def pricing_context(
 
 
 def _assert_contract(value: object, schema: dict[str, Any], schemas: dict[str, Any]) -> None:
+    if "anyOf" in schema:
+        variant = next(
+            branch
+            for branch in schema["anyOf"]
+            if (branch.get("type") == "null") == (value is None)
+        )
+        _assert_contract(value, variant, schemas)
+        return
     if "$ref" in schema:
         _assert_contract(value, schemas[schema["$ref"].rsplit("/", 1)[-1]], schemas)
         return
     kind = schema["type"]
-    if kind == "object":
+    if kind == "null":
+        assert value is None
+    elif kind == "boolean":
+        assert isinstance(value, bool)
+    elif kind == "object":
         assert isinstance(value, dict)
         assert set(value) == set(schema["required"]) == set(schema["properties"])
         for key, child in value.items():

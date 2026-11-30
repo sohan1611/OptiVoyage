@@ -349,10 +349,17 @@ def test_pricing_and_timing(client: TestClient, application: FastAPI) -> None:
         f"{API}/pricing/{product_id}", params={"travel_week": week.isoformat()}
     ).json()
     assert pricing["optimal_price"] >= pricing["unit_cost"] * 0.5
+    assert pricing["price_floor"] <= pricing["optimal_price"] <= pricing["price_cap"]
+    assert all(point["within_guardrails"] for point in pricing["points"])
     timing = client.get(
         f"{API}/timing/{product_id}", params={"travel_week": week.isoformat()}
     ).json()
     assert timing["recommendation"] in {"buy_now", "wait"}
+    assert timing["expected_cost_of_waiting"] == (
+        timing["expected_rate_change"] * timing["availability_probability"]
+    )
+    if timing["weeks_until_expiry"] < 0:
+        assert timing["recommendation"] == "wait"
 
 
 @pytest.mark.slow

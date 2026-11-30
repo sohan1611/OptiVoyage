@@ -4,6 +4,7 @@ import hashlib
 import json
 from datetime import UTC, date, datetime
 from pathlib import Path
+from typing import cast
 from uuid import uuid4
 
 from pydantic import BaseModel
@@ -33,7 +34,7 @@ def item_filename(product_id: str) -> str:
 class BakedItem(BaseModel):
     """Shared product history/quantiles and local drivers for every forecast horizon week."""
 
-    forecast: ItemForecast
+    forecast: dict[str, object]
     drivers: dict[date, list[Driver]]
 
 
@@ -63,6 +64,7 @@ class BakedStore:
 
     def __init__(self, root: Path, context: PlanningContext, seed: int) -> None:
         self.path = root / "demo"
+        self.context = context
         self.manifest = BakedManifest.model_validate_json(
             (self.path / "manifest.json").read_bytes()
         )
@@ -82,10 +84,33 @@ class BakedStore:
         if not path.is_file():
             raise unavailable("unbaked_explanations")
         item = BakedItem.model_validate_json(path.read_bytes())
-        week = driver_week if driver_week is not None else item.forecast.driver_week
+        week = (
+            driver_week
+            if driver_week is not None
+            else date.fromisoformat(str(item.forecast["driver_week"]))
+        )
         if week not in item.drivers:
             raise unavailable("unbaked_explanation_weeks")
-        return item.forecast.model_copy(update={"driver_week": week, "drivers": item.drivers[week]})
+        drivers = item.drivers[week]
+        # Baked payloads from earlier versions have no observed-data provenance or event source.
+        return ItemForecast.model_validate(
+            {
+                **item.forecast,
+                **self.context.item_forecast_provenance(product_id, week),
+                "driver_week": week,
+                "drivers": drivers,
+                "events": [
+                    {"source": self.context.calendar_source(), **event}
+                    for event in cast(list[dict[str, object]], item.forecast["events"])
+                ],
+                "driver_availability": {
+                    "available": bool(drivers),
+                    "reason": None
+                    if drivers
+                    else "No explanation was baked for this product and week.",
+                },
+            }
+        )
 
     def require_frontier(self, body: FrontierRequest) -> None:
         """Reject unsupported frontier constraints before a job is submitted."""

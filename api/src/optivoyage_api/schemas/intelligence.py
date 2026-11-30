@@ -36,8 +36,20 @@ class HistoryPoint(BaseModel):
     sold_out: bool
 
 
+class DemandQuantiles(BaseModel):
+    """Seven ordered demand quantiles in inventory units."""
+
+    q05: float
+    q10: float
+    q25: float
+    q50: float
+    q75: float
+    q90: float
+    q95: float
+
+
 class ForecastPoint(BaseModel):
-    """Seven ordered demand quantiles for one future travel week."""
+    """Seven ordered total-demand quantiles for one future travel week."""
 
     stay_week: date
     q05: float
@@ -57,6 +69,7 @@ class CalendarMarker(BaseModel):
     start_date: date
     end_date: date
     intensity: float
+    source: str
 
 
 class Driver(BaseModel):
@@ -75,6 +88,43 @@ class ModelInfo(BaseModel):
     trained_at: datetime
 
 
+class DemandProvenancePoint(BaseModel):
+    """Observed, reconstructed and remaining demand for one stay week in inventory units."""
+
+    stay_week: date
+    observed_net_bookings: int
+    reconstructed_demand: float | None
+    censoring_corrected: bool | None
+    reconstruction_reason: str | None
+    on_books: int = Field(ge=0)
+    remaining_demand: DemandQuantiles
+
+
+class DemandPickupPoint(BaseModel):
+    """Cumulative net bookings at one revealed lead for the selected week and comparables."""
+
+    weeks_before_travel: int = Field(ge=0)
+    observed_net_bookings: int
+    historical_average: float | None
+    historical_sample_count: int = Field(ge=0)
+    historical_reason: str | None
+
+
+class DemandPickupCurve(BaseModel):
+    """Pickup and cancellation history for the selected product."""
+
+    points: list[DemandPickupPoint]
+    cancellation_rate: float | None
+    cancellation_rate_reason: str | None
+
+
+class DriverAvailability(BaseModel):
+    """Availability of local explanations and the reason for an empty driver list."""
+
+    available: bool
+    reason: str | None
+
+
 class ItemForecast(BaseModel):
     """Product history, future uncertainty and drivers for a selected travel week."""
 
@@ -85,6 +135,10 @@ class ItemForecast(BaseModel):
     driver_week: date
     drivers: list[Driver]
     model: ModelInfo
+    as_of: date
+    series: list[DemandProvenancePoint]
+    pickup_curve: DemandPickupCurve
+    driver_availability: DriverAvailability
 
 
 class ScoreComponents(BaseModel):
@@ -138,6 +192,69 @@ class OpportunityPage(BaseModel):
     total: int
     limit: int
     offset: int
+
+
+class IntegerRange(BaseModel):
+    """Inclusive range in units or days, as specified by its enclosing field."""
+
+    min: int
+    max: int
+
+
+class FractionRange(BaseModel):
+    """Inclusive range of dimensionless fractions."""
+
+    min: float
+    max: float
+
+
+class WeekRange(BaseModel):
+    """Inclusive range of ISO Mondays."""
+
+    min: date
+    max: date
+
+
+class SupplierPlanExposure(BaseModel):
+    """Supplier concentration across the full saved plan."""
+
+    plan_id: str
+    spend_share: float | None
+    spend_share_reason: str | None
+    line_count: int
+
+
+class SupplierScorecard(BaseModel):
+    """Point-in-time catalog, open allotments and optional saved-plan exposure."""
+
+    supplier_id: str
+    name: str
+    as_of: date
+    destination_ids: list[str]
+    kinds: list[ProductKind]
+    product_count: int
+    open_offer_count: int
+    median_discount: float | None = Field(
+        description="Median of 1 minus unit cost divided by market rate."
+    )
+    discount_reason: str | None
+    lot_size_range: IntegerRange | None
+    minimum_order_range: IntegerRange | None
+    typical_offer_lead_weeks: float | None = Field(description="Median weeks from quote to travel.")
+    offer_expiry_range: WeekRange | None
+    available_units: dict[ProductKind, int] = Field(
+        description="Room-nights or seats, keyed by product kind."
+    )
+    offer_statistics_reason: str | None
+    observed_fill_rate: float | None
+    observed_reliability: float | None
+    reliability_reason: str | None
+    payment_terms: str
+    release_days_range: IntegerRange | None
+    refund_share_range: FractionRange | None
+    not_modeled: list[str]
+    plan_exposure: SupplierPlanExposure | None
+    plan_exposure_reason: str | None
 
 
 class SegmentMetric(BaseModel):

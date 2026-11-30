@@ -9,6 +9,8 @@ from optivoyage.data.store import DatasetStore
 from optivoyage.domain.time import week_start
 from optivoyage.optimize.sale_price import DEFAULT_SALE_PRICE_CALIBRATION, calibrate_sale_prices
 
+OFFER_VALIDITY = pd.Timedelta(weeks=1)
+
 
 @dataclass(frozen=True, slots=True)
 class EconomicsConfig:
@@ -24,6 +26,28 @@ class EconomicsConfig:
     resale_share_of_price: float = 0.5
 
 
+def latest_offer_quotes(store: DatasetStore) -> pd.DataFrame:
+    """Return one visible supplier quote per future product/week, including its expiry Monday."""
+    as_of = week_start(store.config.as_of)
+    offers = store.table("allotment_offers")
+    offers = offers.loc[(offers["offer_week"] <= as_of) & (as_of < offers["travel_week"])]
+    offers = offers.sort_values(["offer_week", "offer_id"]).drop_duplicates(
+        ["product_id", "travel_week"], keep="last"
+    )
+    return offers.assign(buy_by=offers["offer_week"] + OFFER_VALIDITY)
+
+
+def latest_market_quotes(store: DatasetStore) -> pd.DataFrame:
+    """Return latest visible market quotes and their event Mondays for each product/week."""
+    quotes = store.table("rate_quotes")
+    quotes = quotes.loc[quotes["quote_week"] <= week_start(store.config.as_of)]
+    return (
+        quotes.sort_values("quote_week")
+        .drop_duplicates(["product_id", "stay_week"], keep="last")
+        .rename(columns={"stay_week": "travel_week"})
+    )
+
+
 def build_economics(
     store: DatasetStore,
     config: EconomicsConfig = EconomicsConfig(),
@@ -32,12 +56,7 @@ def build_economics(
     include_decision_week: bool = True,
 ) -> pd.DataFrame:
     """Return latest observed future-item offers with INR prices, lot bounds and buy dates."""
-    as_of = week_start(store.config.as_of)
-    offers = store.table("allotment_offers")
-    offers = offers.loc[(offers["offer_week"] <= as_of) & (as_of < offers["travel_week"])]
-    offers = offers.sort_values(["offer_week", "offer_id"]).drop_duplicates(
-        ["product_id", "travel_week"], keep="last"
-    )
+    offers = latest_offer_quotes(store)
     products = (
         store.table("products").drop(columns="min_units").rename(columns={"name": "product_name"})
     )
@@ -47,17 +66,13 @@ def build_economics(
     suppliers = store.table("suppliers")[["supplier_id", "name"]].rename(
         columns={"name": "supplier_name"}
     )
-    quotes = store.table("rate_quotes")
-    quotes = quotes.loc[quotes["quote_week"] <= as_of].sort_values("quote_week")
-    quotes = quotes.drop_duplicates(["product_id", "stay_week"], keep="last").rename(
-        columns={"stay_week": "travel_week"}
-    )
+    quotes = latest_market_quotes(store)
     items = (
         offers.merge(products, on="product_id", validate="many_to_one")
         .merge(destinations, on="destination_id", validate="many_to_one")
         .merge(suppliers, on="supplier_id", validate="many_to_one")
         .merge(
-            quotes[["product_id", "travel_week", "market_rate"]],
+            quotes[["product_id", "travel_week", "market_rate", "quote_week"]],
             on=["product_id", "travel_week"],
             validate="one_to_one",
         )
@@ -71,7 +86,6 @@ def build_economics(
             config.resale_share_of_price * items["selling_price"],
         ),
     )
-    items["buy_by"] = items["offer_week"] + pd.Timedelta(days=7)
     items["item_id"] = items["product_id"] + "-" + items["travel_week"].dt.strftime("%Y%m%d")
     if sale_price_calibration:
         items = calibrate_sale_prices(

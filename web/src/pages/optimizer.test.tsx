@@ -1,3 +1,4 @@
+import { plans } from '@/mocks/optimizer-fixtures';
 import {
   act,
   fireEvent,
@@ -117,7 +118,10 @@ describe('Optimizer Studio', () => {
       http.post('*/api/v1/plans', async ({ request }) => {
         const body = (await request.json()) as PlanRequest;
         requests.push(body);
-        return HttpResponse.json(mockPlan(body), { status: 201 });
+        // Store it like the API does, so later lookups of this plan succeed.
+        const plan = mockPlan(body);
+        plans.set(plan.plan_id, plan);
+        return HttpResponse.json(plan, { status: 201 });
       }),
     );
     openStudio();

@@ -35,6 +35,11 @@ for (const theme of ['light', 'dark'] as const) {
       await expect(page.getByRole('status', { name: /^Loading / })).toHaveCount(
         0,
       );
+      if (route === '/app/model-lab') {
+        await expect(
+          page.getByRole('heading', { name: 'Demand still to come', level: 2 }),
+        ).toBeVisible();
+      }
       await expect
         .poll(() =>
           page.evaluate(() => document.documentElement.style.colorScheme),

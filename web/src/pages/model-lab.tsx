@@ -1,18 +1,16 @@
 import { SkeletonGrid } from '@/components/ui/skeleton-grid';
-import { EmptyState } from '@/components/ui/empty-state';
 import { useMemo } from 'react';
 import { format, parseISO } from 'date-fns';
 import { useModelMetrics } from '@/api/hooks';
 import { useTheme } from '@/app/theme-context';
 import { EChart } from '@/components/charts/EChart';
-import {
-  buildBaselinesOption,
-  buildCalibrationOption,
-} from '@/components/charts/model-options';
+import { buildBaselinesOption } from '@/components/charts/model-options';
 import { demandColors } from '@/components/charts/theme';
 import { QueryState } from '@/components/demand/query-state';
 import { PageHeader } from '@/components/layout/page-header';
+import { CalibrationChart } from '@/components/model-lab/calibration-chart';
 import { MetricTiles } from '@/components/model-lab/metric-tiles';
+import { RemainingDemand } from '@/components/model-lab/remaining-demand';
 import { SegmentPanel } from '@/components/model-lab/segment-panel';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -23,6 +21,13 @@ export default function ModelLab() {
   const { resolvedTheme } = useTheme();
   const colors = useMemo(() => demandColors(resolvedTheme), [resolvedTheme]);
   const metrics = query.data;
+  const hiddenDemandIncomplete =
+    metrics &&
+    [
+      metrics.unconstraining_recovery,
+      metrics.unconstraining_wape,
+      metrics.raw_bookings_wape,
+    ].some((metric) => metric == null);
   return (
     <div className="min-w-0 space-y-6">
       <PageHeader
@@ -100,48 +105,15 @@ export default function ModelLab() {
                 </p>
               </CardHeader>
               <CardContent>
-                {metrics.calibration.length ? (
-                  <>
-                    <EChart
-                      option={buildCalibrationOption(
-                        metrics.calibration,
-                        colors,
-                      )}
-                      ariaLabel="Empirical versus nominal quantiles with diagonal reference and five point tolerance band"
-                      summary={metrics.calibration
-                        .map(
-                          (point) =>
-                            'Nominal ' +
-                            formatPct(point.nominal) +
-                            ': empirical ' +
-                            formatPct(point.empirical) +
-                            '.',
-                        )
-                        .join(' ')}
-                    />
-                    <p className="sr-only">
-                      Perfect calibration follows the diagonal.{' '}
-                      {metrics.calibration
-                        .map(
-                          (point) =>
-                            'Nominal ' +
-                            formatPct(point.nominal) +
-                            ': empirical ' +
-                            formatPct(point.empirical) +
-                            '.',
-                        )
-                        .join(' ')}
-                    </p>
-                  </>
-                ) : (
-                  <EmptyState
-                    title="No data available"
-                    description="No calibration observations available. Review the overall metrics or inspect a product forecast in Demand Explorer."
-                  />
-                )}
+                <CalibrationChart
+                  points={metrics.calibration}
+                  colors={colors}
+                  label="Empirical versus nominal quantiles with diagonal reference and five point tolerance band"
+                />
               </CardContent>
             </Card>
           </div>
+          <RemainingDemand metrics={metrics} colors={colors} />
           <div className="grid min-w-0 items-start gap-6 lg:grid-cols-2">
             <div className="min-w-0 space-y-6">
               <SegmentPanel
@@ -163,25 +135,41 @@ export default function ModelLab() {
                 </CardHeader>
                 <CardContent className="space-y-4">
                   <p className="text-3xl font-semibold tabular-nums">
-                    {formatPct(metrics.unconstraining_recovery, 0)}{' '}
+                    {metrics.unconstraining_recovery == null ? (
+                      <span>Not evaluated</span>
+                    ) : (
+                      formatPct(metrics.unconstraining_recovery, 0)
+                    )}{' '}
                     <span className="text-base font-normal text-subtle">
-                      of censored demand recovered
+                      {metrics.unconstraining_recovery == null
+                        ? 'Censored demand recovery'
+                        : 'of censored demand recovered'}
                     </span>
                   </p>
                   <dl className="grid grid-cols-2 gap-4 text-sm">
                     <div>
                       <dt className="text-subtle">Reconstruction WAPE</dt>
                       <dd className="mt-1 text-xl tabular-nums">
-                        {formatPct(metrics.unconstraining_wape)}
+                        {metrics.unconstraining_wape == null
+                          ? 'Not evaluated'
+                          : formatPct(metrics.unconstraining_wape)}
                       </dd>
                     </div>
                     <div>
                       <dt className="text-subtle">Raw bookings WAPE</dt>
                       <dd className="mt-1 text-xl tabular-nums">
-                        {formatPct(metrics.raw_bookings_wape)}
+                        {metrics.raw_bookings_wape == null
+                          ? 'Not evaluated'
+                          : formatPct(metrics.raw_bookings_wape)}
                       </dd>
                     </div>
                   </dl>
+                  {hiddenDemandIncomplete && (
+                    <p className="text-sm text-subtle">
+                      These metrics require a separate evaluation with known
+                      hidden demand.
+                    </p>
+                  )}
                   <p className="text-sm text-subtle">
                     Sell-outs hide customers who still wanted to book;
                     reconstructing that demand helps avoid under-buying

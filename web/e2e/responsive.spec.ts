@@ -70,6 +70,34 @@ for (const width of [360, 768, 1440]) {
           );
           await checkWidth(page, path + ' chart tables');
         }
+        if (path === '/app/model-lab') {
+          const remainingDemand = page.getByRole('region', {
+            name: 'Demand still to come',
+          });
+          await expect(
+            remainingDemand.getByRole('heading', {
+              name: 'Demand still to come',
+              level: 2,
+            }),
+          ).toBeVisible();
+          await expect(
+            remainingDemand.getByRole('table', {
+              name: 'Remaining demand by decision lead',
+            }),
+          ).toBeVisible();
+          await openChartTable(
+            page,
+            'Remaining-demand nominal versus empirical calibration',
+          );
+          await expect(
+            remainingDemand
+              .getByRole('table', {
+                name: 'Remaining-demand nominal versus empirical calibration data',
+              })
+              .getByRole('cell', { name: '4.3%', exact: true }),
+          ).toBeVisible();
+          await checkWidth(page, path + ' remaining-demand calibration table');
+        }
         if (path === '/app/pricing') {
           await openChartTable(
             page,

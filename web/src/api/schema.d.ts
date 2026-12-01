@@ -1305,10 +1305,29 @@ export interface components {
             wape: number;
             coverage_p10_p90: number;
             rows: number;
+            /** @description Seasonal-naive WAPE on the same rows when available. */
+            baseline_wape_seasonal_naive?: number | null;
+            bias?: number | null;
+            /**
+             * @description True when the segment has fewer than 200 rows.
+             * @default false
+             */
+            low_support: boolean;
         };
         CalibrationPoint: {
             nominal: number;
             empirical: number;
+        };
+        /** @description Calibration against completed net bookings minus decision-week net on-books, clipped at zero. */
+        RemainingDemandMetrics: {
+            wape: number;
+            bias: number;
+            coverage_p10_p90: number;
+            rows: number;
+            calibration: components["schemas"]["CalibrationPoint"][];
+            by_lead: components["schemas"]["SegmentMetric"][];
+            /** @description Planner pickup using fits available at each decision, direct net arrivals, or both. */
+            method: string;
         };
         ModelMetrics: {
             model: components["schemas"]["ModelInfo"];
@@ -1321,9 +1340,15 @@ export interface components {
             by_lead: components["schemas"]["SegmentMetric"][];
             by_dest_type: components["schemas"]["SegmentMetric"][];
             calibration: components["schemas"]["CalibrationPoint"][];
-            unconstraining_recovery: number;
-            unconstraining_wape: number;
-            raw_bookings_wape: number;
+            /** @description Available after explicit hidden-data evaluation. */
+            unconstraining_recovery: number | null;
+            /** @description Available after explicit hidden-data evaluation. */
+            unconstraining_wape: number | null;
+            /** @description Available after explicit hidden-data evaluation. */
+            raw_bookings_wape: number | null;
+            remaining_demand?: components["schemas"]["RemainingDemandMetrics"] | null;
+            /** @description Why the planner estimator could not be replayed with point-in-time data, when known. */
+            remaining_demand_unavailable_reason?: string | null;
         };
         /** @enum {string} */
         JobKind: "exact_plan" | "frontier" | "risk_simulation" | "backtest";

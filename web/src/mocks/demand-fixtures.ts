@@ -360,7 +360,7 @@ export const opportunities: OpportunityPage['items'] = Array.from(
     };
   },
 );
-export const modelMetrics: ModelMetrics = {
+const overallModelMetrics = {
   model,
   wape: 0.19,
   pinball: 0.065,
@@ -368,20 +368,6 @@ export const modelMetrics: ModelMetrics = {
   bias: 0.015,
   baseline_wape_seasonal_naive: 0.27,
   baseline_wape_moving_average: 0.31,
-  by_lead: [4, 8, 12].map((lead, i) => ({
-    segment: `lead ${lead}`,
-    wape: 0.17 + i * 0.02,
-    coverage_p10_p90: 0.81,
-    rows: 480,
-  })),
-  by_dest_type: ['beach', 'heritage', 'mountain', 'city', 'island'].map(
-    (segment, i) => ({
-      segment,
-      wape: 0.17 + i * 0.01,
-      coverage_p10_p90: 0.81,
-      rows: 240,
-    }),
-  ),
   calibration: [0.05, 0.1, 0.25, 0.5, 0.75, 0.9, 0.95].map((nominal, i) => ({
     nominal,
     empirical: nominal + [-0.01, -0.005, 0.01, 0.005, 0.015, 0.005, 0.005][i]!,
@@ -389,4 +375,61 @@ export const modelMetrics: ModelMetrics = {
   unconstraining_recovery: 0.97,
   unconstraining_wape: 0.08,
   raw_bookings_wape: 0.21,
+};
+
+export const modelMetrics: ModelMetrics = {
+  ...overallModelMetrics,
+  by_lead: [4, 8, 12].map((lead, i) => ({
+    segment: `lead ${lead}`,
+    wape: 0.17 + i * 0.02,
+    coverage_p10_p90: 0.81,
+    rows: 480,
+    baseline_wape_seasonal_naive: [0.24, 0.27, 0.3][i]!,
+    bias: [-0.01, 0.015, 0.04][i]!,
+    low_support: false,
+  })),
+  by_dest_type: ['beach', 'heritage', 'mountain', 'city', 'island'].map(
+    (segment, i) => ({
+      segment,
+      wape: 0.17 + i * 0.01,
+      coverage_p10_p90: 0.81,
+      rows: segment === 'island' ? 160 : 320,
+      baseline_wape_seasonal_naive: [0.25, 0.29, 0.26, 0.19, 0.3][i]!,
+      bias: [0.02, 0.03, -0.01, 0.01, 0.035][i]!,
+      low_support: segment === 'island',
+    }),
+  ),
+  remaining_demand: {
+    wape: 0.3204,
+    bias: 0.0148,
+    coverage_p10_p90: 0.9282,
+    rows: 15_840,
+    calibration: [0.05, 0.1, 0.25, 0.5, 0.75, 0.9, 0.95].map((nominal, i) => ({
+      nominal,
+      empirical: [0.018, 0.043, 0.169, 0.493, 0.868, 0.9712, 0.989][i]!,
+    })),
+    by_lead: [4, 8, 12].map((lead, i) => ({
+      segment: `lead ${lead}`,
+      wape: [0.5837, 0.3423, 0.2792][i]!,
+      bias: [0.031, -0.012, 0.019][i]!,
+      coverage_p10_p90: [0.9089, 0.9331, 0.9426][i]!,
+      rows: 5_280,
+      low_support: false,
+    })),
+    method: 'rolling_origin_pickup+direct_net_arrivals',
+  },
+};
+
+const legacySegments = (segments: ModelMetrics['by_lead']) =>
+  segments.map(({ segment, wape, coverage_p10_p90, rows }) => ({
+    segment,
+    wape,
+    coverage_p10_p90,
+    rows,
+  }));
+
+export const legacyModelMetrics = {
+  ...overallModelMetrics,
+  by_lead: legacySegments(modelMetrics.by_lead),
+  by_dest_type: legacySegments(modelMetrics.by_dest_type),
 };

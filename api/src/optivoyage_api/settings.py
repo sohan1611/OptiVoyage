@@ -40,7 +40,9 @@ class AssistantEndpoint:
 class Settings(BaseSettings):
     """API settings, with filesystem paths relative to the working directory."""
 
-    model_config = SettingsConfigDict(env_prefix="OPTIVOYAGE_", env_file=".env")
+    model_config = SettingsConfigDict(
+        env_prefix="OPTIVOYAGE_", env_file=".env", hide_input_in_errors=True
+    )
 
     profile: Literal["normal", "free"] = "normal"
     environment: Literal["dev", "test", "prod"] = "dev"
@@ -58,8 +60,11 @@ class Settings(BaseSettings):
     max_request_bytes: int = Field(1_000_000, ge=1024)
     rate_limit_requests_per_minute: int = Field(1200, ge=0)
     rate_limit_writes_per_minute: int = Field(120, ge=0)
-    auth_mode: Literal["off", "token"] = "off"
+    auth_mode: Literal["off", "token", "accounts"] = "off"
     auth_tokens: list[AuthToken] = Field(default_factory=list)
+    auth_secret: SecretStr = SecretStr("")
+    allow_signup: bool = True
+    bootstrap_admin_email: str = ""
     approval_threshold_inr: float = Field(1_000_000, gt=0, allow_inf_nan=False)
     max_active_jobs_per_tenant: int = Field(4, ge=1)
     seed: int = 7
@@ -100,11 +105,19 @@ class Settings(BaseSettings):
         )
 
     @model_validator(mode="after")
-    def token_mode_has_tokens(self) -> Self:
-        """Token mode without configured tokens would lock everyone out."""
+    def auth_configuration(self) -> Self:
+        """Require the credentials needed by the selected mode."""
+        self.validate_auth_configuration()
+        return self
+
+    def validate_auth_configuration(self) -> None:
+        """Validate authentication settings, including explicit copies passed to the app."""
         if self.auth_mode == "token" and not self.auth_tokens:
             raise ValueError("OPTIVOYAGE_AUTH_MODE=token requires OPTIVOYAGE_AUTH_TOKENS")
-        return self
+        if self.auth_mode == "accounts" and len(self.auth_secret.get_secret_value().encode()) < 32:
+            raise ValueError(
+                "OPTIVOYAGE_AUTH_MODE=accounts requires OPTIVOYAGE_AUTH_SECRET of at least 32 bytes"
+            )
 
     @model_validator(mode="after")
     def dataset_selection(self) -> Self:

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import { Search } from 'lucide-react';
+import { useCanManageUsers } from '@/api/identity-hooks';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -29,15 +30,18 @@ export function PageSwitcher({
   const listId = useId();
   const navigate = useNavigate();
   const plans = usePlanLibrary((state) => state.entries);
+  const canManageUsers = useCanManageUsers();
   const matches = filter.trim().toLowerCase();
   const entries = [
-    ...allNavItems.map(({ slug, title, group }) => ({
-      title,
-      group,
-      path: '/app/' + slug,
-      plan: undefined as string | undefined,
-      keywords: slug,
-    })),
+    ...allNavItems
+      .filter(({ slug }) => slug !== 'users' || canManageUsers)
+      .map(({ slug, title, group }) => ({
+        title,
+        group,
+        path: '/app/' + slug,
+        plan: undefined as string | undefined,
+        keywords: slug,
+      })),
     ...plans.map(({ id, label }) => ({
       title: label || id,
       group: 'Recent plans',

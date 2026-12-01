@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import { useMe, usePermission } from '@/api/identity-hooks';
-import { useIdentity } from '@/api/identity';
+import { needsTokenSignIn, useIdentity } from '@/api/identity';
 import { usePlan } from '@/api/hooks';
 import {
   cachedPlanMissing,
@@ -53,7 +53,7 @@ export default function Orders() {
   const filter = useRef<HTMLSelectElement>(null);
   const opener = useRef<HTMLAnchorElement>(null);
   const { data: me } = useMe();
-  const signIn = useIdentity((identity) => identity.signIn);
+  const signIn = useIdentity(needsTokenSignIn);
   const draftPermission = usePermission('order:draft');
   const filterId = selectedFilter || undefined;
   const filterPlan = usePlan(filterId);

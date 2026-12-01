@@ -1,8 +1,8 @@
 # Security and operations
 
 What the API enforces today, how to configure it, and the drills to run before connecting
-real supplier or customer data. The public demo holds only simulated inventory and no
-personal data.
+real supplier or customer data. The public demo workspace holds simulated inventory.
+Signed-in accounts are stored separately in their own workspaces.
 
 ## Request protection
 
@@ -11,7 +11,7 @@ personal data.
 | Request body limit (JSON) | 1 MB | `MAX_REQUEST_BYTES` |
 | Upload limit (imports) | 20 MB total, 20 files | `IMPORT_MAX_BYTES`, `IMPORT_MAX_FILES` |
 | Requests per client per minute | 1,200 | `RATE_LIMIT_REQUESTS_PER_MINUTE` (0 disables) |
-| Changes (POST/DELETE) per client per minute | 120 | `RATE_LIMIT_WRITES_PER_MINUTE` (0 disables) |
+| Changes (POST/PATCH/DELETE) per client per minute | 120 | `RATE_LIMIT_WRITES_PER_MINUTE` (0 disables) |
 | Concurrent compute | bounded worker pool and queue | `JOB_WORKERS`, `JOB_QUEUE_CAPACITY` |
 | Assistant | per-client and per-server daily limits | `ASSISTANT_*` |
 
@@ -23,7 +23,7 @@ one API instance per limit domain or move them to a shared store when scaling ou
 
 ## Browser and transport
 
-- CORS allows only `CORS_ORIGINS`, the methods GET/POST/DELETE/OPTIONS and the headers the
+- CORS allows only `CORS_ORIGINS`, the methods GET/POST/PATCH/DELETE/OPTIONS and the headers the
   console sends; credentials are never allowed.
 - Every response carries `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`,
   `Referrer-Policy: no-referrer`, a restrictive `Permissions-Policy`, a
@@ -43,8 +43,9 @@ one API instance per limit domain or move them to a shared store when scaling ou
 ## Secrets
 
 Secrets live only in the hosting provider's environment variables, never in the repository:
-the database URL and the assistant endpoint keys. Keys are held as secret strings,
-redacted from assistant traffic and never logged.
+the database URL, account signing secret and assistant endpoint keys. Render generates
+and stores the account signing secret. The deployment guide covers the pooled database
+URL and direct migration fallback. [Neon Postgres](deploy.md#neon-postgres)
 
 ## Backups and restore drill
 
@@ -56,7 +57,11 @@ python -m optivoyage_api.backup restore --database-url sqlite:///restore-check.d
 Export writes a header with per-table row counts; restore loads into an empty, migrated
 database in one transaction and fails if counts differ or the target is not empty.
 `api/tests/test_security.py::test_backup_restore_drill` runs this drill in CI. PostgreSQL
-deployments should also schedule native `pg_dump` backups and rehearse a restore monthly.
+deployments on Neon Free have a short point-in-time restore window. [Neon Free plan](https://neon.com/blog/neon-free-plan-1-gb-per-project)
+
+Keep periodic exports outside Neon and rehearse a restore monthly. Restrict and encrypt
+the backup files since they contain account emails and password hashes. Use the direct
+URL for native `pg_dump` backups.
 
 ## Identity, roles and tenants
 
@@ -81,7 +86,50 @@ OPTIVOYAGE_AUTH_TOKENS='[{"tenant":"acme","user":"asha","role":"buyer","token_sh
 Plans, frontiers, backtests, sessions, jobs, orders and audit entries belong to a tenant;
 another tenant's records answer `404`. Precomputed sample reports are shared read-only.
 Each tenant may run at most `MAX_ACTIVE_JOBS_PER_TENANT` computations at once (`429`).
-`GET /api/v1/me` returns the caller's tenant, role and permissions.
+`GET /api/v1/me` returns the caller's sign-in state, email where applicable, tenant,
+role and permissions.
+
+### Built-in accounts
+
+Set `OPTIVOYAGE_AUTH_MODE=accounts` to offer optional sign-in. Requests without
+`Authorization` use the demo identity and its role header. An invalid, expired or
+revoked Bearer token returns `401`. `GET /api/v1/meta` reports account sign-in at
+`capabilities.accounts.available` and registration at
+`capabilities.accounts.signup_available`.
+
+- `POST /api/v1/auth/register` takes an email and password and creates a personal
+  `user-<12 hex>` workspace with the admin role. Set `OPTIVOYAGE_ALLOW_SIGNUP=false`
+  to close registration. Passwords must have 10 or more characters and pass a common
+  password check. The API stores salted scrypt hashes.
+- `POST /api/v1/auth/login` issues a signed access token for 12 hours. Five failed
+  attempts lock an account for 15 minutes. Wrong passwords, unknown accounts and
+  locked accounts receive the same error. Per-client rate limits also apply.
+- `POST /api/v1/auth/password` takes the current and new passwords. It revokes all
+  sessions so the user must sign in again. `POST /api/v1/auth/logout` also revokes
+  all sessions for the caller.
+
+### Team membership and account recovery
+
+An account admin can list members with `GET /api/v1/admin/users` and change their
+roles with `PATCH /api/v1/admin/users/{id}` within the admin's own workspace.
+
+For cross-tenant moves or password recovery, first enroll an operator account with an
+email the operator controls and verify the returned account ID by signing in. Then set
+`OPTIVOYAGE_BOOTSTRAP_ADMIN_EMAIL` to that enrolled admin's email in Render and redeploy.
+Signup does not verify email ownership. Confirm the operator controls the existing
+account before assigning bootstrap access. The configured address is reserved from
+further registration.
+
+- To promote a user to a team, look up their account ID and have the bootstrap admin
+  send `PATCH /api/v1/admin/users/{id}` with a body such as
+  `{"tenant":"acme","role":"buyer"}`. The change revokes existing tokens. After signing
+  in again, the user sees the team workspace. Existing records stay with their
+  original workspace. The `demo` tenant is publicly accessible.
+- For a forgotten password, verify the user's identity through an established
+  channel. Have the bootstrap admin send the same PATCH request with `new_password`
+  set to a unique temporary password. The API clears lockout and revokes the user's
+  tokens. Share the temporary password privately and have the user sign in and
+  change it immediately. There is no password-reset email.
 
 ## Procurement approvals
 
@@ -98,4 +146,5 @@ integration exists.
 Every create and transition appends an entry with tenant, user, role and a SHA-256 hash
 chained to the previous entry. Database triggers reject UPDATE and DELETE on `audit_log`.
 `GET /api/v1/audit` (approver, admin) returns the tenant's entries and whether the whole
-chain verifies.
+chain verifies. Account creation, successful and failed sign-ins, password changes,
+and role changes add audit entries without credential data.

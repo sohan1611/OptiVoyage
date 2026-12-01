@@ -1,5 +1,6 @@
 """Durable comparison reports shared by background jobs and first-run preparation."""
 
+from collections.abc import Callable
 from datetime import UTC, datetime
 from uuid import uuid4
 
@@ -50,19 +51,30 @@ class BacktestStore:
 
     def put(self, report: BacktestReport, *, shared: bool = False) -> str:
         """Commit a report and audit entry; shared reports are read-only samples for all."""
-        identifier, now = str(uuid4()), datetime.now(UTC)
         with audit.transaction(self.engine) as session:
-            session.add(
-                Backtest(
-                    backtest_id=identifier,
-                    created_at=now,
-                    payload=report.model_dump(mode="json"),
-                    tenant_id=None if shared else current().tenant,
-                )
+            return self._put(session, report, shared=shared)
+
+    def ensure_shared(self, load: Callable[[], BacktestReport]) -> None:
+        """Seed the shared sample once, leaving privately owned reports intact."""
+        with audit.transaction(self.engine) as session:
+            existing = select(Backtest.backtest_id).where(Backtest.tenant_id.is_(None)).limit(1)
+            if session.scalar(existing) is None:
+                self._put(session, load(), shared=True)
+
+    @staticmethod
+    def _put(session: Session, report: BacktestReport, *, shared: bool) -> str:
+        identifier, now = str(uuid4()), datetime.now(UTC)
+        session.add(
+            Backtest(
+                backtest_id=identifier,
+                created_at=now,
+                payload=report.model_dump(mode="json"),
+                tenant_id=None if shared else current().tenant,
             )
-            audit.record(
-                session, "create", "backtest", identifier, {"results": len(report.results)}, at=now
-            )
+        )
+        audit.record(
+            session, "create", "backtest", identifier, {"results": len(report.results)}, at=now
+        )
         return identifier
 
     def get(self, identifier: str) -> BacktestReport:

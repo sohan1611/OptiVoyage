@@ -1,0 +1,356 @@
+"""Built-in account workflows, tenant boundaries and credential protection."""
+
+from collections.abc import Iterator
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from uuid import UUID
+
+import jwt
+import pytest
+from fastapi.testclient import TestClient
+from pydantic import SecretStr
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from optivoyage_api.backup import export_database, restore_database
+from optivoyage_api.db.models import User
+from optivoyage_api.db.session import open_database
+from optivoyage_api.main import create_app
+from optivoyage_api.services import accounts as account_service
+from optivoyage_api.settings import Settings
+
+API = "/api/v1"
+SIGNING_KEY = "test-signing-key" * 3
+ORIGINAL = "Umbrella-Reading-297"
+REPLACEMENT = "Crimson-Mandolin-316"
+WRONG = "Pajamas-Blackbird-751"
+
+
+@pytest.fixture
+def config(api_settings: Settings, tmp_path: Path) -> Settings:
+    return api_settings.model_copy(
+        update={
+            "auth_mode": "accounts",
+            "auth_secret": SecretStr(SIGNING_KEY),
+            "database_url": f"sqlite:///{tmp_path / 'accounts.db'}",
+        }
+    )
+
+
+@pytest.fixture
+def accounts(config: Settings) -> Iterator[TestClient]:
+    with TestClient(create_app(config)) as client:
+        yield client
+
+
+def register(client: TestClient, email: str) -> dict[str, object]:
+    result = client.post(f"{API}/auth/register", json={"email": email, "password": ORIGINAL})
+    assert result.status_code == 201, result.text
+    assert result.headers["cache-control"] == "no-store"
+    return result.json()
+
+
+def login(client: TestClient, email: str, password: str = ORIGINAL) -> dict[str, object]:
+    result = client.post(f"{API}/auth/login", json={"email": email, "password": password})
+    assert result.status_code == 200, result.text
+    assert result.headers["cache-control"] == "no-store"
+    return result.json()
+
+
+def bearer(token: object) -> dict[str, str]:
+    return {"Authorization": f"Bearer {token}"}
+
+
+def test_register_login_me_and_demo(accounts: TestClient) -> None:
+    demo = accounts.get(f"{API}/me", headers={"X-OptiVoyage-Demo-Role": "approver"}).json()
+    assert demo["auth_mode"] == "accounts"
+    assert (demo["tenant"], demo["role"], demo["email"]) == ("demo", "approver", None)
+    assert demo["demo_identity"]
+    assert not demo["signed_in"]
+    cap = accounts.get(f"{API}/meta").json()["capabilities"]["accounts"]
+    assert cap["available"]
+    assert cap["signup_available"]
+
+    created = register(accounts, "  Asha@Example.COM ")
+    assert set(created) == {"user", "expires_at", "access_token"}
+    user = created["user"]
+    assert isinstance(user, dict)
+    assert user["email"] == "asha@example.com"
+    assert user["tenant"] == f"user-{UUID(user['id']).hex[:12]}"
+    assert user["role"] == "admin"
+    claims = jwt.decode(
+        str(created["access_token"]),
+        SIGNING_KEY,
+        algorithms=["HS256"],
+        issuer=account_service.ISSUER,
+        audience=account_service.AUDIENCE,
+    )
+    assert claims["exp"] - claims["iat"] == 12 * 3600
+    assert datetime.fromisoformat(str(created["expires_at"])).timestamp() == claims["exp"]
+    signed_in = login(accounts, "ASHA@example.com")
+    me = accounts.get(
+        f"{API}/me",
+        headers={**bearer(signed_in["access_token"]), "X-OptiVoyage-Demo-Role": "buyer"},
+    ).json()
+    assert (me["user"], me["email"], me["role"]) == (user["id"], user["email"], "admin")
+    assert me["signed_in"]
+    assert not me["demo_identity"]
+
+    duplicate = accounts.post(
+        f"{API}/auth/register", json={"email": "ASHA@example.com", "password": ORIGINAL}
+    )
+    assert duplicate.status_code == 409
+
+
+@pytest.mark.parametrize("password", ["short", "password1234"])
+def test_registration_enforces_password_policy(accounts: TestClient, password: str) -> None:
+    response = accounts.post(
+        f"{API}/auth/register", json={"email": "user@example.com", "password": password}
+    )
+    assert response.status_code == 422
+    assert password not in response.text
+
+
+def test_signup_disabled_and_bootstrap_address_reserved(config: Settings) -> None:
+    restricted = config.model_copy(update={"allow_signup": False})
+    credentials = {"email": "ops@example.com", "password": ORIGINAL}
+    with TestClient(create_app(restricted)) as client:
+        response = client.post(f"{API}/auth/register", json=credentials)
+        assert response.status_code == 403
+        cap = client.get(f"{API}/meta").json()["capabilities"]["accounts"]
+        assert cap["available"]
+        assert not cap["signup_available"]
+
+    reserved = config.model_copy(update={"bootstrap_admin_email": " Ops@Example.com "})
+    with TestClient(create_app(reserved)) as client:
+        assert client.post(f"{API}/auth/register", json=credentials).status_code == 409
+
+
+def test_lockout_and_recovery(accounts: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    email = "locked@example.com"
+    register(accounts, email)
+
+    def attempt(address: str, password: str) -> str:
+        response = accounts.post(f"{API}/auth/login", json={"email": address, "password": password})
+        assert response.status_code == 401
+        assert response.headers["content-type"] == "application/problem+json"
+        return str(response.json()["detail"])
+
+    error = attempt("unknown@example.com", WRONG)
+    assert error == "Email or password is incorrect"
+    for _ in range(4):
+        assert attempt(email, WRONG) == error
+    login(accounts, email)  # Successful sign-in resets the counter.
+    for _ in range(5):
+        assert attempt(email, WRONG) == error
+    assert attempt(email, ORIGINAL) == error
+
+    class Later(datetime):
+        @classmethod
+        def now(cls, tz: object = None) -> datetime:
+            return datetime.now(UTC) + timedelta(minutes=15, seconds=1)
+
+    monkeypatch.setattr(account_service, "datetime", Later)
+    login(accounts, email)
+
+
+def test_invalid_bearers_never_become_demo(accounts: TestClient) -> None:
+    token = str(register(accounts, "security@example.com")["access_token"])
+    claims = jwt.decode(token, options={"verify_signature": False})
+    expired = jwt.encode({**claims, "exp": datetime.now(UTC) - timedelta(seconds=1)}, SIGNING_KEY)
+    wrong_issuer = jwt.encode({**claims, "iss": "other"}, SIGNING_KEY)
+    wrong_audience = jwt.encode({**claims, "aud": "other"}, SIGNING_KEY)
+    first, payload, signature = token.split(".")
+    changed = "B" if signature[0] == "A" else "A"
+    tampered = f"{first}.{payload}.{changed}{signature[1:]}"
+    for header in (
+        f"Bearer {expired}",
+        f"Bearer {tampered}",
+        f"Bearer {wrong_issuer}",
+        f"Bearer {wrong_audience}",
+        "",
+        "Basic abc",
+    ):
+        response = accounts.get(
+            f"{API}/me", headers={"Authorization": header, "X-OptiVoyage-Demo-Role": "admin"}
+        )
+        assert response.status_code == 401
+        assert response.headers["content-type"] == "application/problem+json"
+        assert response.headers["www-authenticate"] == "Bearer"
+
+
+def test_session_revocation_and_audit(
+    accounts: TestClient, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level("INFO", logger="optivoyage_api.access")
+    email = "audit@example.com"
+    first = bearer(register(accounts, email)["access_token"])
+    second = bearer(login(accounts, email)["access_token"])
+    malformed = accounts.post(
+        f"{API}/auth/login",
+        json={"email": email, "password": [ORIGINAL], REPLACEMENT: True},
+    )
+    assert malformed.status_code == 422
+    assert ORIGINAL not in malformed.text
+    failed = accounts.post(f"{API}/auth/login", json={"email": email, "password": WRONG})
+    assert failed.status_code == 401
+
+    path = f"{API}/auth/password"
+    bad_change = accounts.post(
+        path, headers=first, json={"current_password": WRONG, "new_password": REPLACEMENT}
+    )
+    assert bad_change.status_code == 401
+    changed = accounts.post(
+        path, headers=second, json={"current_password": ORIGINAL, "new_password": REPLACEMENT}
+    )
+    assert changed.status_code == 204
+    for headers in (first, second):
+        assert accounts.get(f"{API}/me", headers=headers).status_code == 401
+    session = bearer(login(accounts, email, REPLACEMENT)["access_token"])
+    trail = accounts.get(f"{API}/audit", params={"entity": "user"}, headers=session)
+    assert trail.status_code == 200
+    assert trail.json()["verified"]
+    assert {event["action"] for event in trail.json()["items"]} == {
+        "create",
+        "login",
+        "failed login",
+        "password change",
+    }
+    assert all(event["payload"] == {} for event in trail.json()["items"])
+    other_session = bearer(login(accounts, email, REPLACEMENT)["access_token"])
+    assert accounts.post(f"{API}/auth/logout", headers=session).status_code == 204
+    for headers in (session, other_session):
+        assert accounts.get(f"{API}/me", headers=headers).status_code == 401
+    assert accounts.post(f"{API}/auth/logout").status_code == 401
+
+    with Session(accounts.app.state.database) as database:
+        stored = database.scalar(select(User))
+        assert stored is not None
+        algorithm, n, r, p, salt, digest = stored.password_hash.split("$")
+        assert (algorithm, int(n), int(r), int(p)) == ("scrypt", 2**15, 8, 1)
+        assert len(bytes.fromhex(salt)) == 16
+        assert len(bytes.fromhex(digest)) == 32
+        private = stored.password_hash
+
+    for secret in (
+        ORIGINAL,
+        REPLACEMENT,
+        WRONG,
+        private,
+        SIGNING_KEY,
+        *first.values(),
+        *second.values(),
+        *session.values(),
+    ):
+        assert secret not in caplog.text
+        for response in (malformed, failed, bad_change, changed, trail):
+            assert secret not in response.text
+
+
+def test_account_workspaces_are_isolated(accounts: TestClient) -> None:
+    a = register(accounts, "one@example.com")
+    b = register(accounts, "two@example.com")
+    owner = bearer(a["access_token"])
+    other = bearer(b["access_token"])
+    user = a["user"]
+    assert isinstance(user, dict)
+    plan = accounts.post(f"{API}/plans", json={"budget": 50_000_000}, headers=owner)
+    assert plan.status_code == 201
+    path = f"{API}/plans/{plan.json()['plan_id']}"
+    assert accounts.get(path, headers=owner).status_code == 200
+    assert accounts.get(path, headers=other).status_code == 404
+    assert accounts.get(path, headers={"X-OptiVoyage-Demo-Role": "admin"}).status_code == 404
+    assert accounts.get(f"{API}/admin/users", headers=owner).json() == [user]
+    assert (
+        accounts.get(f"{API}/admin/users", headers={"X-OptiVoyage-Demo-Role": "admin"}).status_code
+        == 403
+    )
+    assert (
+        accounts.patch(
+            f"{API}/admin/users/{user['id']}", headers=other, json={"role": "buyer"}
+        ).status_code
+        == 404
+    )
+    assert (
+        accounts.patch(
+            f"{API}/admin/users/{user['id']}", headers=owner, json={"tenant": "different"}
+        ).status_code
+        == 403
+    )
+
+
+def test_bootstrap_moves_user_and_team_admin_changes_role(config: Settings) -> None:
+    with TestClient(create_app(config)) as client:
+        operator = register(client, "ops@example.com")
+        admin = register(client, "admin@example.com")
+        buyer = register(client, "buyer@example.com")
+
+    enabled = config.model_copy(update={"bootstrap_admin_email": "ops@example.com"})
+    with TestClient(create_app(enabled)) as client:
+        bootstrap = bearer(operator["access_token"])
+        team_admin = bearer(admin["access_token"])
+        admin_user, buyer_user = admin["user"], buyer["user"]
+        assert isinstance(admin_user, dict)
+        assert isinstance(buyer_user, dict)
+        admin_path = f"{API}/admin/users/{admin_user['id']}"
+        buyer_path = f"{API}/admin/users/{buyer_user['id']}"
+        assert len(client.get(f"{API}/admin/users", headers=bootstrap).json()) == 3
+        moved = client.patch(admin_path, headers=bootstrap, json={"tenant": "acme"})
+        assert moved.status_code == 200
+        assert moved.json()["tenant"] == "acme"
+        assert client.get(f"{API}/me", headers=team_admin).status_code == 401
+        assert (
+            client.patch(buyer_path, headers=bootstrap, json={"tenant": "acme"}).status_code == 200
+        )
+
+        team_admin = bearer(login(client, "admin@example.com")["access_token"])
+        buyer_headers = bearer(login(client, "buyer@example.com")["access_token"])
+        changed = client.patch(buyer_path, headers=team_admin, json={"role": "buyer"})
+        assert changed.status_code == 200
+        assert changed.json()["role"] == "buyer"
+        assert client.get(f"{API}/me", headers=buyer_headers).status_code == 401
+        buyer_headers = bearer(login(client, "buyer@example.com")["access_token"])
+        assert client.get(f"{API}/admin/users", headers=buyer_headers).status_code == 403
+        trail = client.get(f"{API}/audit", params={"entity": "user"}, headers=team_admin).json()
+        assert trail["verified"]
+        assert any(
+            item["action"] == "role change" and item["payload"]["role"] == "buyer"
+            for item in trail["items"]
+        )
+
+        assert (
+            client.patch(
+                buyer_path, headers=team_admin, json={"new_password": REPLACEMENT}
+            ).status_code
+            == 403
+        )
+        assert (
+            client.patch(
+                buyer_path, headers=bootstrap, json={"new_password": REPLACEMENT}
+            ).status_code
+            == 200
+        )
+        assert client.get(f"{API}/me", headers=buyer_headers).status_code == 401
+        recovered = login(client, "buyer@example.com", REPLACEMENT)["user"]
+        assert isinstance(recovered, dict)
+        assert (recovered["id"], recovered["tenant"], recovered["role"]) == (
+            buyer_user["id"],
+            "acme",
+            "buyer",
+        )
+
+
+def test_backup_restores_accounts(accounts: TestClient, config: Settings, tmp_path: Path) -> None:
+    register(accounts, "backup@example.com")
+    backup = tmp_path / "accounts.jsonl"
+    source = accounts.app.state.database
+    assert export_database(source, backup)["users"] == 1
+    restored_url = f"sqlite:///{tmp_path / 'restored.db'}"
+    target = open_database(restored_url)
+    try:
+        assert restore_database(target, backup)["users"] == 1
+    finally:
+        target.dispose()
+    with TestClient(create_app(config.model_copy(update={"database_url": restored_url}))) as client:
+        session = bearer(login(client, "backup@example.com")["access_token"])
+        assert client.get(f"{API}/me", headers=session).json()["email"] == "backup@example.com"

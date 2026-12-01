@@ -1,10 +1,11 @@
 import { create } from 'zustand';
 import { readPreference, writePreference } from '@/lib/storage';
-import type { Me, Role } from './types';
+import type { AccountSession, Me, Role } from './types';
 
 export const demoRoleHeader = 'X-OptiVoyage-Demo-Role';
 export const demoRoleKey = 'optivoyage-demo-role';
 export const accessTokenKey = 'optivoyage-access-token';
+export const accessTokenExpiryKey = 'optivoyage-access-token-expiry';
 export const roles = ['buyer', 'analyst', 'approver', 'admin'] as const;
 
 export const roleLabel: Record<Role, string> = {
@@ -18,18 +19,25 @@ export function isRole(value: unknown): value is Role {
   return roles.some((role) => role === value);
 }
 
-function storedToken() {
+function readCredential() {
   try {
-    return window.sessionStorage.getItem(accessTokenKey) ?? '';
+    return {
+      token: window.sessionStorage.getItem(accessTokenKey) ?? '',
+      expiresAt:
+        window.sessionStorage.getItem(accessTokenExpiryKey) ?? undefined,
+    };
   } catch {
-    return '';
+    return { token: '', expiresAt: undefined };
   }
 }
 
-function saveToken(token: string) {
+function saveCredential(token: string, expiresAt?: string) {
   try {
     if (token) window.sessionStorage.setItem(accessTokenKey, token);
     else window.sessionStorage.removeItem(accessTokenKey);
+    if (token && expiresAt)
+      window.sessionStorage.setItem(accessTokenExpiryKey, expiresAt);
+    else window.sessionStorage.removeItem(accessTokenExpiryKey);
   } catch {
     // Credentials remain available in memory for the current visit.
   }
@@ -38,6 +46,7 @@ function saveToken(token: string) {
 type Identity = {
   demoRole: Role;
   token: string;
+  expiresAt?: string;
   mode?: Me['auth_mode'];
   signIn: 'required' | 'expired' | undefined;
   revision: number;
@@ -47,12 +56,17 @@ type Identity = {
 
 const initialIdentity = (): Identity => {
   const preference = readPreference(demoRoleKey);
-  const token = storedToken();
+  const { token, expiresAt } = readCredential();
+  const expired = Boolean(
+    token && expiresAt && !(Date.parse(expiresAt) > Date.now()),
+  );
+  if (expired) saveCredential('');
   return {
     demoRole: isRole(preference) ? preference : 'buyer',
-    token,
-    mode: token ? 'token' : undefined,
-    signIn: undefined,
+    token: expired ? '' : token,
+    expiresAt: expired || !token ? undefined : expiresAt,
+    mode: token ? (expiresAt ? 'accounts' : 'token') : undefined,
+    signIn: expired ? 'expired' : undefined,
     revision: 0,
     session: 0,
   };
@@ -60,56 +74,111 @@ const initialIdentity = (): Identity => {
 
 export const useIdentity = create<Identity>(initialIdentity);
 
+export const hasPrivateIdentity = (state: Identity) =>
+  Boolean(state.token) || state.mode === 'token';
+
+export const needsTokenSignIn = (state: Identity) =>
+  state.mode === 'token' && Boolean(state.signIn);
+
 export function setDemoRole(role: Role) {
   const current = useIdentity.getState();
-  if (current.mode === 'token' || role === current.demoRole) return;
+  if (hasPrivateIdentity(current) || role === current.demoRole) return;
   writePreference(demoRoleKey, role);
   useIdentity.setState({ demoRole: role, revision: current.revision + 1 });
 }
 
-export function setAccessToken(token: string) {
-  const current = useIdentity.getState();
-  saveToken(token);
+function replaceCredential(
+  token: string,
+  mode: Me['auth_mode'],
+  signIn: Identity['signIn'],
+  expiresAt?: string,
+) {
+  const { revision, session } = useIdentity.getState();
+  saveCredential(token, expiresAt);
   useIdentity.setState({
     token,
-    mode: 'token',
-    signIn: token ? undefined : 'required',
-    revision: current.revision + 1,
-    session: current.session + 1,
+    expiresAt,
+    mode,
+    signIn,
+    revision: revision + 1,
+    session: session + 1,
   });
+}
+
+export function setAccessToken(token: string) {
+  replaceCredential(token, 'token', token ? undefined : 'required');
+}
+
+export function setAccountSession(
+  session: Pick<AccountSession, 'access_token' | 'expires_at'>,
+) {
+  if (!(Date.parse(session.expires_at) > Date.now())) {
+    replaceCredential('', 'accounts', 'expired');
+    return;
+  }
+  replaceCredential(
+    session.access_token,
+    'accounts',
+    undefined,
+    session.expires_at,
+  );
+}
+
+export function clearAccountSession() {
+  replaceCredential('', 'accounts', undefined);
 }
 
 export function acceptAuthMode(mode: Me['auth_mode'], revision: number) {
   const current = useIdentity.getState();
   if (current.revision !== revision || current.mode === mode) return;
-  if (mode === 'off' && current.token) {
-    saveToken('');
-    useIdentity.setState({
-      token: '',
-      mode,
-      signIn: undefined,
-      revision: revision + 1,
-      session: current.session + 1,
-    });
-  } else useIdentity.setState({ mode });
+  if (mode === 'off' && (current.token || current.signIn))
+    replaceCredential('', mode, undefined);
+  else useIdentity.setState({ mode });
 }
 
 export function requireSignIn(revision: number) {
   const current = useIdentity.getState();
-  if (current.revision !== revision || current.signIn) return;
-  saveToken('');
-  useIdentity.setState({
-    token: '',
-    mode: 'token',
-    signIn: current.token ? 'expired' : 'required',
-    revision: revision + 1,
-    session: current.session + 1,
-  });
+  if (current.revision !== revision || (current.signIn && !current.token))
+    return;
+  replaceCredential(
+    '',
+    current.mode === 'accounts' ? 'accounts' : 'token',
+    current.token ? 'expired' : 'required',
+  );
 }
+
+/** Rechecks the expiry before requests so a resumed tab cannot send an expired credential. */
+export function expireAccessToken() {
+  const { token, expiresAt, revision } = useIdentity.getState();
+  if (token && expiresAt && !(Date.parse(expiresAt) > Date.now()))
+    requireSignIn(revision);
+}
+
+let expiryTimer: ReturnType<typeof setTimeout> | undefined;
+function scheduleExpiry({ token, expiresAt }: Identity) {
+  clearTimeout(expiryTimer);
+  if (!token || !expiresAt) return;
+  const delay = Math.min(
+    2_147_483_647,
+    Math.max(0, Date.parse(expiresAt) - Date.now()),
+  );
+  expiryTimer = setTimeout(() => {
+    expireAccessToken();
+    const current = useIdentity.getState();
+    if (current.token === token && current.expiresAt === expiresAt)
+      scheduleExpiry(current);
+  }, delay);
+}
+
+useIdentity.subscribe((next, previous) => {
+  if (next.token !== previous.token || next.expiresAt !== previous.expiresAt)
+    scheduleExpiry(next);
+});
+scheduleExpiry(useIdentity.getState());
 
 /** The native job stream cannot send custom headers. Poll with the typed client when identity needs one. */
 export function useJobPolling() {
   return useIdentity(
-    (state) => state.mode === 'token' || state.demoRole !== 'buyer',
+    (state) => hasPrivateIdentity(state) || state.demoRole !== 'buyer',
   );
 }

@@ -154,12 +154,20 @@ export const meta: MetaResponse = {
   currency: 'INR',
   engine_version: '0.1.0',
   default_budget: 50_000_000,
-  capabilities: Object.fromEntries(
-    capabilityKeys.map((key) => [
-      key,
-      { available: true, reason: null, alternative: null },
-    ]),
-  ),
+  capabilities: {
+    ...Object.fromEntries(
+      capabilityKeys.map((key) => [
+        key,
+        { available: true, reason: null, alternative: null },
+      ]),
+    ),
+    accounts: {
+      available: false,
+      signup_available: false,
+      reason: 'Account sign-in is disabled.',
+      alternative: null,
+    },
+  },
   build: {
     api_version: '1.0.0',
     engine_version: '0.1.0',
@@ -173,22 +181,25 @@ export const meta: MetaResponse = {
 /** Free-host metadata: restricted computations report a reason and an alternative. */
 export const freeMeta: MetaResponse = {
   ...meta,
-  capabilities: Object.fromEntries(
-    capabilityKeys.map((key) => [
-      key,
-      {
-        available: false,
-        reason:
-          key === 'assistant'
-            ? 'The Assistant is not configured on this demo server.'
-            : `Restricted on free hosting (${key.replaceAll('_', ' ')}).`,
-        alternative:
-          key === 'assistant'
-            ? 'Review the figures on the planning and analysis pages.'
-            : 'Use the precomputed results.',
-      },
-    ]),
-  ),
+  capabilities: {
+    accounts: meta.capabilities.accounts!,
+    ...Object.fromEntries(
+      capabilityKeys.map((key) => [
+        key,
+        {
+          available: false,
+          reason:
+            key === 'assistant'
+              ? 'The Assistant is not configured on this demo server.'
+              : `Restricted on free hosting (${key.replaceAll('_', ' ')}).`,
+          alternative:
+            key === 'assistant'
+              ? 'Review the figures on the planning and analysis pages.'
+              : 'Use the precomputed results.',
+        },
+      ]),
+    ),
+  },
   build: { ...meta.build, profile: 'free', compute_mode: 'baked' },
 };
 

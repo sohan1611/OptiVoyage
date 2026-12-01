@@ -1,6 +1,8 @@
 import { Link } from '@tanstack/react-router';
 import { PanelLeftClose, PanelLeftOpen, Search } from 'lucide-react';
 import { Logo } from '@/components/brand/Logo';
+import { useCanManageUsers, useMe } from '@/api/identity-hooks';
+import { useAccountsCapability } from '@/api/capabilities';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { openAccountEvent } from './account-menu';
@@ -16,6 +18,19 @@ export function Sidebar({
   onCollapse?: () => void;
   onNavigate?: () => void;
 }) {
+  const canManageUsers = useCanManageUsers();
+  const { data: me } = useMe();
+  const accounts = useAccountsCapability();
+  const signedIn = me?.auth_mode === 'accounts' && me.signed_in;
+  const workspace = signedIn ? me.tenant : 'Procurement workspace';
+  const accountText = signedIn
+    ? (me.email ?? 'Account / help')
+    : accounts?.available
+      ? accounts.signup_available
+        ? 'Sign in or create an account'
+        : 'Sign in'
+      : 'Account / help';
+  const accountLabel = workspace + ', Account / help';
   const open = (eventName: string) => {
     if (onNavigate) {
       onNavigate();
@@ -102,28 +117,30 @@ export function Sidebar({
             >
               {group.group}
             </h2>
-            {group.items.map(({ slug, title, icon: Icon }) => (
-              <Link
-                key={slug}
-                to={'/app/' + slug}
-                onClick={onNavigate}
-                aria-label={title}
-                title={collapsed ? title : undefined}
-                activeOptions={{ exact: true, includeSearch: false }}
-                className={cn(
-                  'flex min-h-8 items-center gap-2 rounded-md border border-transparent px-2 text-sm text-subtle hover:bg-parchment hover:text-foreground focus-visible:outline-offset-0',
-                  collapsed && 'justify-center px-0',
-                )}
-                activeProps={{
-                  className:
-                    'border-line bg-parchment !text-foreground font-semibold',
-                  'aria-current': 'page',
-                }}
-              >
-                <Icon className="size-4 shrink-0" aria-hidden="true" />
-                {!collapsed && <span>{title}</span>}
-              </Link>
-            ))}
+            {group.items
+              .filter(({ slug }) => slug !== 'users' || canManageUsers)
+              .map(({ slug, title, icon: Icon }) => (
+                <Link
+                  key={slug}
+                  to={'/app/' + slug}
+                  onClick={onNavigate}
+                  aria-label={title}
+                  title={collapsed ? title : undefined}
+                  activeOptions={{ exact: true, includeSearch: false }}
+                  className={cn(
+                    'flex min-h-8 items-center gap-2 rounded-md border border-transparent px-2 text-sm text-subtle hover:bg-parchment hover:text-foreground focus-visible:outline-offset-0',
+                    collapsed && 'justify-center px-0',
+                  )}
+                  activeProps={{
+                    className:
+                      'border-line bg-parchment !text-foreground font-semibold',
+                    'aria-current': 'page',
+                  }}
+                >
+                  <Icon className="size-4 shrink-0" aria-hidden="true" />
+                  {!collapsed && <span>{title}</span>}
+                </Link>
+              ))}
           </section>
         ))}
       </nav>
@@ -131,10 +148,8 @@ export function Sidebar({
         <button
           type="button"
           onClick={() => open(openAccountEvent)}
-          aria-label="Procurement workspace, Account / help"
-          title={
-            collapsed ? 'Procurement workspace, Account / help' : undefined
-          }
+          aria-label={accountLabel}
+          title={collapsed ? accountLabel : undefined}
           className={cn(
             'flex w-full items-center gap-2 rounded-md p-1 text-left hover:bg-parchment',
             collapsed && 'justify-center',
@@ -144,12 +159,16 @@ export function Sidebar({
             aria-hidden="true"
             className="grid size-8 shrink-0 place-items-center rounded-full bg-line text-xs font-semibold text-foreground"
           >
-            PW
+            {signedIn ? (me.email?.slice(0, 2).toUpperCase() ?? 'PW') : 'PW'}
           </span>
           {!collapsed && (
             <span className="grid min-w-0">
-              <span className="text-sm font-medium">Procurement workspace</span>
-              <span className="text-xs text-subtle">Account / help</span>
+              <span className="text-sm font-medium wrap-anywhere">
+                {workspace}
+              </span>
+              <span className="text-xs wrap-anywhere text-subtle">
+                {accountText}
+              </span>
             </span>
           )}
         </button>

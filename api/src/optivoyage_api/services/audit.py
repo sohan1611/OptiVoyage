@@ -17,7 +17,7 @@ from sqlalchemy import Engine, select, text
 from sqlalchemy.orm import Session
 
 from optivoyage_api.db.models import AuditLog
-from optivoyage_api.security.identity import current
+from optivoyage_api.security.identity import Principal, current
 
 _chain = threading.RLock()
 ADVISORY_KEY = 724_001
@@ -60,9 +60,11 @@ def record(
     entity_id: str,
     payload: dict[str, object],
     at: datetime | None = None,
+    *,
+    principal: Principal | None = None,
 ) -> AuditLog:
-    """Append one entry attributed to the current principal; call inside ``transaction``."""
-    principal = current()
+    """Append one entry attributed to a principal; call inside ``transaction``."""
+    principal = principal or current()
     previous = session.scalar(select(AuditLog.hash).order_by(AuditLog.id.desc()).limit(1))
     entry = AuditLog(
         at=_utc(at or datetime.now(UTC)),

@@ -1,12 +1,13 @@
 """Request identity, tenant and role-based permissions.
 
-Two modes (``OPTIVOYAGE_AUTH_MODE``):
+Modes (``OPTIVOYAGE_AUTH_MODE``):
 
 * ``off`` (public demo): every request belongs to the ``demo`` tenant; the role comes from
   the ``X-OptiVoyage-Demo-Role`` header so reviewers can walk through the approval flow.
   This is a demonstration identity, not authentication.
 * ``token``: requests must send ``Authorization: Bearer <token>``; tokens are configured as
   SHA-256 digests in ``OPTIVOYAGE_AUTH_TOKENS`` and compared in constant time.
+* ``accounts``: callers may sign in with an OptiVoyage access token or use the demo identity.
 """
 
 import hashlib
@@ -57,7 +58,9 @@ class Principal:
     tenant: str
     user: str
     role: Role
-    mode: Literal["off", "token"]
+    mode: Literal["off", "token", "accounts"]
+    email: str | None = None
+    token_version: int | None = None
 
     @property
     def permissions(self) -> frozenset[str]:
@@ -101,18 +104,34 @@ def _match(tokens: Iterable[AuthToken], presented: str) -> AuthToken | None:
     return found
 
 
-def resolve(settings: Settings, headers: dict[str, str]) -> Principal:
-    """Resolve the caller or raise 401 (token mode) / 400 (unknown demo role)."""
-    if settings.auth_mode == "off":
+def invalid_access_token() -> ProblemError:
+    """Return the same challenge for malformed, expired and revoked access tokens."""
+    return ProblemError(401, "Unauthorized", "Sign in with a valid access token.")
+
+
+def resolve(
+    settings: Settings,
+    headers: dict[str, str],
+    account_principal: Callable[[str], Principal] | None = None,
+) -> Principal:
+    """Resolve the caller or raise a problem for an invalid credential or demo role."""
+    if settings.auth_mode == "off" or (
+        settings.auth_mode == "accounts" and "authorization" not in headers
+    ):
         role = headers.get(DEMO_ROLE_HEADER, "buyer").strip().lower() or "buyer"
         if role not in ROLES:
             raise ProblemError(400, "Unknown role", f"Demo role must be one of {', '.join(ROLES)}.")
         return Principal(DEMO_TENANT, f"demo-{role}", next(r for r in ROLES if r == role), "off")
     scheme, _, presented = headers.get("authorization", "").partition(" ")
-    entry = _match(settings.auth_tokens, presented.strip()) if scheme.lower() == "bearer" else None
-    if entry is None:
-        raise ProblemError(401, "Unauthorized", "Sign in with a valid access token.")
-    return Principal(entry.tenant, entry.user, entry.role, "token")
+    if scheme.lower() == "bearer":
+        if settings.auth_mode == "accounts":
+            if presented.strip() and account_principal is not None:
+                return account_principal(presented.strip())
+        else:
+            entry = _match(settings.auth_tokens, presented.strip())
+            if entry is not None:
+                return Principal(entry.tenant, entry.user, entry.role, "token")
+    raise invalid_access_token()
 
 
 def allow(permission: str) -> Callable[[], None]:

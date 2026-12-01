@@ -41,9 +41,9 @@ Approve = Depends(allow("order:approve"))
 OrderErrors = problem_responses(403, 404, 409, 422)
 
 
-@router.get("/me", response_model=Me, operation_id="getMe")
+@router.get("/me", response_model=Me, operation_id="getMe", responses=problem_responses(401))
 def get_me(request: Request) -> Me:
-    """Return the caller's tenant, role, permissions and the approval threshold."""
+    """Return the caller's sign-in state, permissions and the approval threshold."""
     settings = cast(Settings, request.app.state.settings)
     principal = current()
     return Me(
@@ -52,6 +52,9 @@ def get_me(request: Request) -> Me:
         role=principal.role,
         permissions=sorted(principal.permissions),
         auth_mode=settings.auth_mode,
+        signed_in=principal.mode != "off",
+        email=principal.email,
+        demo_identity=principal.mode == "off",
         approval_threshold_inr=settings.approval_threshold_inr,
     )
 

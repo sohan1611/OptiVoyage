@@ -123,6 +123,8 @@ describe('procurement workspace', () => {
               tenant: 'test-workspace',
               user: 'test-buyer',
               auth_mode: 'token',
+              signed_in: true,
+              demo_identity: false,
             })
           : unauthorized(),
       ),

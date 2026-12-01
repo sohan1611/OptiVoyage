@@ -1,5 +1,10 @@
 import type { components, operations } from './schema';
 export type Me = components['schemas']['Me'];
+export type AccountsCapability = components['schemas']['AccountsCapability'];
+export type AccountSession = components['schemas']['AccountSession'];
+export type Credentials = components['schemas']['Credentials'];
+export type PasswordChange = components['schemas']['PasswordChange'];
+export type UserAccount = components['schemas']['UserAccount'];
 export type Role = Me['role'];
 export type PurchaseOrder = components['schemas']['PurchaseOrder'];
 export type OrderState = components['schemas']['OrderState'];

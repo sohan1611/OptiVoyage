@@ -1,6 +1,7 @@
 import { HttpResponse } from 'msw';
 import { demoRoleHeader, isRole } from '@/api/identity';
 import type { Me, Role } from '@/api/types';
+import { currentMockAccount, mockAccountsCapability } from './account-fixtures';
 
 const permissions: Record<Role, string[]> = {
   analyst: ['read', 'plan:write'],
@@ -20,14 +21,19 @@ const permissions: Record<Role, string[]> = {
 export const mockApprovalThreshold = 1_000_000;
 
 export function mockMe(request: Request): Me {
+  const accounts = mockAccountsCapability().available;
+  const account = accounts ? currentMockAccount(request)?.user : undefined;
   const role = request.headers.get(demoRoleHeader);
   const selected = isRole(role) ? role : 'buyer';
   return {
-    tenant: 'demo',
-    user: 'demo-' + selected,
-    role: selected,
-    permissions: permissions[selected],
-    auth_mode: 'off',
+    tenant: account?.tenant ?? 'demo',
+    user: account?.id ?? 'demo-' + selected,
+    role: account?.role ?? selected,
+    permissions: permissions[account?.role ?? selected],
+    auth_mode: accounts ? 'accounts' : 'off',
+    signed_in: Boolean(account),
+    email: account?.email ?? null,
+    demo_identity: !account,
     approval_threshold_inr: mockApprovalThreshold,
   };
 }

@@ -1,4 +1,9 @@
-import { demoRoleHeader, requireSignIn, useIdentity } from './identity';
+import {
+  demoRoleHeader,
+  expireAccessToken,
+  requireSignIn,
+  useIdentity,
+} from './identity';
 
 const WAKE_AFTER_MS = 4_000;
 const REQUEST_TIMEOUT_MS = 65_000;
@@ -59,10 +64,29 @@ async function shouldRetry(response: Response) {
   return [502, 503, 504].includes(response.status);
 }
 
+async function wrongCurrentPassword(response: Response) {
+  const problem: unknown = await response
+    .clone()
+    .json()
+    .catch(() => null);
+  return (
+    typeof problem === 'object' &&
+    problem !== null &&
+    'detail' in problem &&
+    problem.detail === 'Current password is incorrect.'
+  );
+}
+
 /** Bounds a request including backoff, retrying transient failures for GET only. */
 export async function requestWithRecovery(request: Request): Promise<Response> {
+  expireAccessToken();
   const { token, mode, demoRole, revision, session } = useIdentity.getState();
-  if (token) request.headers.set('Authorization', 'Bearer ' + token);
+  const path = new URL(request.url).pathname;
+  const credentials =
+    request.method === 'POST' &&
+    (path.endsWith('/auth/login') || path.endsWith('/auth/register'));
+  if (credentials) request.headers.delete('Authorization');
+  else if (token) request.headers.set('Authorization', 'Bearer ' + token);
   else if (mode !== 'token') request.headers.set(demoRoleHeader, demoRole);
   const deadline = new AbortController();
   const signal = AbortSignal.any([request.signal, deadline.signal]);
@@ -86,9 +110,17 @@ export async function requestWithRecovery(request: Request): Promise<Response> {
             !response.headers.get('content-type')?.includes('text/event-stream')
           )
             await response.clone().arrayBuffer();
-          if (response.status === 401) requireSignIn(revision);
-          else if (session !== useIdentity.getState().session)
+          if (session !== useIdentity.getState().session)
             throw new DOMException('The account has changed.', 'AbortError');
+          if (
+            response.status === 401 &&
+            !credentials &&
+            !(
+              path.endsWith('/auth/password') &&
+              (await wrongCurrentPassword(response))
+            )
+          )
+            requireSignIn(revision);
           return response;
         }
         void response.body?.cancel().catch(() => undefined);

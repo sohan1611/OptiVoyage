@@ -17,6 +17,7 @@ from optivoyage_api.dependencies import get_context, get_jobs, get_plan_cache
 from optivoyage_api.errors import ProblemError, problem_responses
 from optivoyage_api.schemas.analytics import JobKind
 from optivoyage_api.schemas.models import (
+    AccountsCapability,
     BuildInfo,
     CatalogCounts,
     DatasetInfo,
@@ -58,12 +59,16 @@ XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 
 @router.get(
-    "/meta", response_model=MetaResponse, operation_id="getMeta", responses=problem_responses(503)
+    "/meta",
+    response_model=MetaResponse,
+    operation_id="getMeta",
+    responses=problem_responses(401, 503),
 )
 def meta(context: Context, request: Request) -> MetaResponse:
     """Report dataset provenance and the active candidate universe."""
     config, manifest = context.store.config, context.store.manifest
     settings: Settings = request.app.state.settings
+    accounts_enabled = settings.auth_mode == "accounts"
     simulated = manifest.get("dataset_type") != "imported"
     return MetaResponse(
         dataset=DatasetInfo(
@@ -92,6 +97,12 @@ def meta(context: Context, request: Request) -> MetaResponse:
         default_budget=50_000_000,
         capabilities={
             **capabilities(request),
+            "accounts": AccountsCapability(
+                available=accounts_enabled,
+                signup_available=accounts_enabled and settings.allow_signup,
+                reason=None if accounts_enabled else "Account sign-in is disabled.",
+                alternative=None,
+            ),
             "assistant": assistant_capability(settings),
             "import_publish": publish_capability(settings),
         },

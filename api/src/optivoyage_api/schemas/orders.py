@@ -109,11 +109,14 @@ class AuditTrail(BaseModel):
 
 
 class Me(BaseModel):
-    """The caller's tenant, role and permissions."""
+    """The caller's sign-in state, tenant, role and permissions."""
 
     tenant: str
     user: str
     role: Literal["buyer", "analyst", "approver", "admin"]
     permissions: list[str]
-    auth_mode: Literal["off", "token"]
+    auth_mode: Literal["off", "token", "accounts"]
+    signed_in: bool
+    email: str | None
+    demo_identity: bool
     approval_threshold_inr: float

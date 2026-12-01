@@ -23,6 +23,9 @@ import type {
   OrderTransition,
   CalendarParams,
   PlanReportFormat,
+  Credentials,
+  PasswordChange,
+  Role,
 } from './types';
 
 export class ApiError extends Error {
@@ -72,17 +75,21 @@ export const client = createClient<ApiPaths>({
   },
 });
 
-function unwrap<T>(result: {
-  data?: T;
-  error?: Problem;
-  response: Response;
-}): T {
+function assertOk(result: { error?: Problem; response: Response }) {
   if (!result.response.ok)
     throw new ApiError(
       result.response.status,
       result.error,
       result.response.headers.get('retry-after'),
     );
+}
+
+function unwrap<T>(result: {
+  data?: T;
+  error?: Problem;
+  response: Response;
+}): T {
+  assertOk(result);
   if (result.data === undefined)
     throw new ApiError(result.response.status, { title: 'Empty API response' });
   return result.data;
@@ -118,6 +125,22 @@ function uploadForm(
 }
 
 export const api = {
+  registerAccount: async (body: Credentials, signal?: AbortSignal) =>
+    unwrap(await client.POST('/auth/register', { body, signal })),
+  loginAccount: async (body: Credentials, signal?: AbortSignal) =>
+    unwrap(await client.POST('/auth/login', { body, signal })),
+  logoutAccount: async () => assertOk(await client.POST('/auth/logout')),
+  changeAccountPassword: async (body: PasswordChange, signal?: AbortSignal) =>
+    assertOk(await client.POST('/auth/password', { body, signal })),
+  listUsers: async (signal?: AbortSignal) =>
+    unwrap(await client.GET('/admin/users', { signal })),
+  updateUserRole: async (id: string, role: Role) =>
+    unwrap(
+      await client.PATCH('/admin/users/{id}', {
+        params: { path: { id } },
+        body: { role, tenant: null, new_password: null },
+      }),
+    ),
   calendar: async (params: CalendarParams, signal?: AbortSignal) =>
     unwrap(
       await client.GET('/calendar', { params: { query: params }, signal }),

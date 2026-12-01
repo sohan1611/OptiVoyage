@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, ApiError } from './client';
-import { useIdentity } from './identity';
+import { needsTokenSignIn, useIdentity } from './identity';
 import { newIdempotencyKey } from './idempotency';
 import { recheckMissingPlan } from './planning-store';
 import type { OrderAction, OrdersParams } from './types';
@@ -12,7 +12,7 @@ const auditPrefix = (id: string) => ['order-audit', id] as const;
 
 export function useOrders(params: OrdersParams) {
   const revision = useIdentity((state) => state.revision);
-  const signedOut = useIdentity((state) => Boolean(state.signIn));
+  const signedOut = useIdentity(needsTokenSignIn);
   return useQuery({
     queryKey: [...listPrefix, revision, params],
     queryFn: ({ signal }) => api.orders(params, signal),
@@ -22,7 +22,7 @@ export function useOrders(params: OrdersParams) {
 
 export function useOrder(id: string | undefined) {
   const revision = useIdentity((state) => state.revision);
-  const signedOut = useIdentity((state) => Boolean(state.signIn));
+  const signedOut = useIdentity(needsTokenSignIn);
   return useQuery({
     queryKey: detailKey(id ?? '', revision),
     queryFn: ({ signal }) => api.order(id!, signal),

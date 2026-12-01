@@ -309,7 +309,8 @@ Plan IDs are listed in the [Render compute reference](https://render.com/docs/bl
    `https://optivoyage.vercel.app,https://console.example.com`. Do not include `/api/v1`,
    a trailing slash, route paths or quotes. Unlisted preview domains are not allowed;
    add the exact preview origin if you need it. An empty value installs no CORS middleware.
-5. Apply the blueprint and wait for the API to become healthy. Copy its public HTTPS
+5. Set up Neon and enter the database URL as described below.
+6. Apply the blueprint and wait for the API to become healthy. Copy its public HTTPS
    URL, for example `https://optivoyage-api.onrender.com`. Open `/api/v1/health` and
    `/api/docs` on that URL before moving on.
 
@@ -324,7 +325,10 @@ The API environment is defined in the blueprint:
 | `OPTIVOYAGE_FORECASTER` | `lightgbm`; the free snapshot preserves the original model identity |
 | `OPTIVOYAGE_CORS_ORIGINS` | Comma-separated exact frontend origins |
 | `OPTIVOYAGE_ARTIFACTS_DIR` | `/data/artifacts`; contains the baked dataset and model |
-| `OPTIVOYAGE_DATABASE_URL` | `sqlite:////data/optivoyage.db`, ephemeral demo state |
+| `OPTIVOYAGE_DATABASE_URL` | Required for durable accounts and demo state. Without it the image falls back to ephemeral `sqlite:////data/optivoyage.db`. |
+| `OPTIVOYAGE_AUTH_MODE` | `accounts`, with optional account sign-in |
+| `OPTIVOYAGE_AUTH_SECRET` | Generated and stored by Render |
+| `OPTIVOYAGE_ALLOW_SIGNUP` | `"true"` to allow personal workspace registration |
 | `OPTIVOYAGE_JOB_WORKERS` / `OPTIVOYAGE_JOB_QUEUE_CAPACITY` | `1` / `1` in the free profile |
 | `OMP_NUM_THREADS` / `OPENBLAS_NUM_THREADS` | `1` / `1` |
 | `PORT` | Injected by Render; leave it unset manually. Defaults to `8000` locally |
@@ -335,6 +339,37 @@ To switch presets, change both preset variables and **rebuild** the image; a run
 preset change fails with an actionable error. Empty `OPTIVOYAGE_BAKE_PRESET` keeps first-run
 bootstrap behavior for local use. The API uses a single server process; avoid adding
 multiple server workers because job progress is held in process memory.
+
+### Neon Postgres
+
+1. Create a Neon Free project named `optivoyage` in **AWS Asia Pacific (Singapore)**,
+   `ap-southeast-1`. [Neon pricing](https://neon.com/pricing)
+2. In the Neon console, choose **Connect** and enable **Connection pooling**. Copy the
+   pooled URL with `-pooler` in its hostname. Change only the leading
+   `postgresql://` to `postgresql+psycopg://`. Keep `?sslmode=require` and any other
+   query options supplied by Neon.
+3. Enter the URL in the Render API service's `OPTIVOYAGE_DATABASE_URL`. The blueprint
+   generates the signing secret and enables public signup. [Render Blueprint reference](https://render.com/docs/blueprint-spec#generating-random-secrets)
+
+Account lockout, team membership and administrator-assisted password resets are described
+in [Security and operations](security.md).
+
+Neon suspends idle compute and wakes on connection. The API checks pooled connections
+before use, keeps two connections with one overflow slot, recycles connections after
+four minutes, allows 15 seconds to connect and disables psycopg prepared statements.
+Startup applies Alembic migrations. If a migration fails through transaction pooling,
+run it once from an operator environment with the same database's **direct** Neon URL
+set in `OPTIVOYAGE_DATABASE_URL`, using the same driver prefix and SSL option.
+
+```bash
+python -m alembic -c api/alembic.ini upgrade head
+```
+
+Leave the pooled URL in Render for API traffic. Neon Free offers a short point-in-time
+restore window. [Neon Free plan](https://neon.com/blog/neon-free-plan-1-gb-per-project)
+
+Keep independent exports using `python -m optivoyage_api.backup export` and rehearse
+a restore as described in [Security and operations](security.md).
 
 ## 2. Deploy the Vercel console
 
@@ -380,11 +415,10 @@ Compose build for established volumes.
 
 Render's [free-plan documentation](https://render.com/docs/free) describes spin-down after
 15 idle minutes and roughly a minute to spin back up. Baked artifacts remain in the image
-across cold starts, while SQLite plans, simulation sessions, backtests and queued/running
-jobs are lost on restart, redeploy or free-plan spin-down. A browser with a stale job ID
-must submit a new job. For persistent demo results, configure external PostgreSQL using
-`postgresql+psycopg://...` in Render's dashboard; keep credentials there. Persistent storage
-and multiple API replicas require separate operational planning.
+across cold starts. Neon preserves accounts and database records across Render
+restarts, redeploys and spin-downs. The image's SQLite fallback loses accounts and demo
+state when Render replaces its ephemeral filesystem. Queued or running jobs live in the
+API process. A browser with a stale job ID must submit a new job.
 
 Both services deploy from `main`; Render's `checksPass` trigger waits for CI to pass.
 Vercel deploys commits to its configured production branch. In the dashboards, use Render's

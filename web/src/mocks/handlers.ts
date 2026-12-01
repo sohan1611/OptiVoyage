@@ -4,6 +4,8 @@ import {
   mockTruncatedCalendar,
 } from './procurement-fixtures';
 import { createOrderHandlers, resetOrderMocks } from './order-handlers';
+import { createAccountHandlers } from './account-handlers';
+import { mockAccountsCapability, resetMockAccounts } from './account-fixtures';
 import { mockDenied, mockMe } from './identity';
 import { mockSupplier, mockSuppliers } from './supplier-fixtures';
 import { assistantHandler } from './assistant-handler';
@@ -64,6 +66,7 @@ export function resetPlans() {
   resetOperationsMocks();
   resetImportMocks();
   resetOrderMocks();
+  resetMockAccounts();
 }
 const date = z.iso
   .date()
@@ -335,6 +338,7 @@ export function createHandlers(browserLatency = false) {
     }),
     ...createOperationsHandlers(pause),
     ...createOrderHandlers(pause),
+    ...createAccountHandlers(pause),
     assistantHandler('ready', pause),
     http.get('*/api/v1/risk/stress-tests', async () => {
       await pause();
@@ -623,7 +627,13 @@ export function createHandlers(browserLatency = false) {
     }),
     http.get('*/api/v1/meta', async () => {
       await pause();
-      return HttpResponse.json(meta);
+      return HttpResponse.json({
+        ...meta,
+        capabilities: {
+          ...meta.capabilities,
+          accounts: mockAccountsCapability(),
+        },
+      });
     }),
     http.get('*/api/v1/catalog/destinations', async () => {
       await pause();

@@ -21,6 +21,18 @@ def test_forecaster_environment(monkeypatch: pytest.MonkeyPatch) -> None:
         Settings(_env_file=None)
 
 
+def test_accounts_requires_a_32_byte_signing_secret(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("OPTIVOYAGE_AUTH_MODE", "accounts")
+    monkeypatch.delenv("OPTIVOYAGE_AUTH_SECRET", raising=False)
+    with pytest.raises(ValidationError, match="OPTIVOYAGE_AUTH_SECRET"):
+        Settings(_env_file=None)
+    monkeypatch.setenv("OPTIVOYAGE_AUTH_SECRET", "x" * 31)
+    with pytest.raises(ValidationError, match="OPTIVOYAGE_AUTH_SECRET"):
+        Settings(_env_file=None)
+    monkeypatch.setenv("OPTIVOYAGE_AUTH_SECRET", "x" * 32)
+    assert Settings(_env_file=None).allow_signup
+
+
 def test_baseline_app_never_loads_or_trains_models(
     api_settings: Settings,
     monkeypatch: pytest.MonkeyPatch,

@@ -150,6 +150,11 @@ const settingsRoute = createRoute({
   path: 'settings',
   component: lazyRouteComponent(() => import('@/pages/settings')),
 });
+const usersRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: 'users',
+  component: lazyRouteComponent(() => import('@/pages/users')),
+});
 const appNotFoundRoute = createRoute({
   getParentRoute: () => appRoute,
   path: '$',
@@ -175,6 +180,7 @@ const routeTree = rootRoute.addChildren([
     proofRoute,
     dataSourcesRoute,
     settingsRoute,
+    usersRoute,
     appNotFoundRoute,
   ]),
 ]);

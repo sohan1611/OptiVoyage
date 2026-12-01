@@ -12,8 +12,9 @@ import argparse
 import json
 from datetime import datetime
 from pathlib import Path
+from uuid import UUID
 
-from sqlalchemy import DateTime, Engine, func, select
+from sqlalchemy import DateTime, Engine, Uuid, func, select, text
 
 from optivoyage_api.db.models import Base
 from optivoyage_api.db.session import open_database
@@ -22,7 +23,9 @@ FORMAT = "optivoyage-backup"
 
 
 def _encode(value: object) -> object:
-    return value.isoformat() if isinstance(value, datetime) else value
+    if isinstance(value, datetime):
+        return value.isoformat()
+    return str(value) if isinstance(value, UUID) else value
 
 
 def export_database(engine: Engine, out: Path) -> dict[str, int]:
@@ -30,6 +33,11 @@ def export_database(engine: Engine, out: Path) -> dict[str, int]:
     counts: dict[str, int] = {}
     rows: list[str] = []
     with engine.connect() as connection:
+        # Keep all tables on one read snapshot while the API accepts concurrent writes.
+        if engine.dialect.name == "postgresql":
+            connection = connection.execution_options(isolation_level="REPEATABLE READ")
+        elif engine.dialect.name == "sqlite":
+            connection.exec_driver_sql("BEGIN")
         for table in Base.metadata.sorted_tables:
             result = connection.execute(select(table)).mappings().all()
             counts[table.name] = len(result)
@@ -59,8 +67,11 @@ def restore_database(engine: Engine, source: Path) -> dict[str, int]:
         table = tables[record["table"]]
         row = dict(record["row"])
         for column in table.columns:
-            if isinstance(column.type, DateTime) and isinstance(row.get(column.name), str):
-                row[column.name] = datetime.fromisoformat(str(row[column.name]))
+            value = row.get(column.name)
+            if isinstance(column.type, DateTime) and isinstance(value, str):
+                row[column.name] = datetime.fromisoformat(value)
+            elif isinstance(column.type, Uuid) and isinstance(value, str):
+                row[column.name] = UUID(value)
         batches[table.name].append(row)
     with engine.begin() as connection:
         for name, table in tables.items():
@@ -73,9 +84,16 @@ def restore_database(engine: Engine, source: Path) -> dict[str, int]:
             name: int(connection.execute(select(func.count()).select_from(table)).scalar_one())
             for name, table in tables.items()
         }
-    expected = {name: int(count) for name, count in header["tables"].items()}
-    if {name: counts.get(name, 0) for name in expected} != expected:
-        raise ValueError("Restored row counts do not match the backup header")
+        expected = {name: int(count) for name, count in header["tables"].items()}
+        if {name: counts.get(name, 0) for name in expected} != expected:
+            raise ValueError("Restored row counts do not match the backup header")
+        if engine.dialect.name == "postgresql" and counts["audit_log"]:
+            connection.execute(
+                text(
+                    "SELECT setval(pg_get_serial_sequence('audit_log', 'id'), max(id)) "
+                    "FROM audit_log"
+                )
+            )
     return counts
 
 

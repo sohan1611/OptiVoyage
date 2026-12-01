@@ -25,10 +25,11 @@ def test_meta_and_catalog(client: TestClient) -> None:
     assert meta.build.compute_mode == "live"
     assert meta.build.engine_version == meta.engine_version
     assert not meta.capabilities["assistant"].available
+    assert not meta.capabilities["accounts"].available
     assert all(
         value.available and value.reason is None and value.alternative is None
         for name, value in meta.capabilities.items()
-        if name != "assistant"
+        if name not in {"assistant", "accounts"}
     )
     destinations = client.get("/api/v1/catalog/destinations")
     assert destinations.status_code == 200

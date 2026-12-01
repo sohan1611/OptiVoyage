@@ -1,10 +1,10 @@
 """Migrate using configured settings or an application-supplied connection."""
 
 from alembic import context
-from sqlalchemy import create_engine
 from sqlalchemy.engine import make_url
 
 from optivoyage_api.db.models import Base
+from optivoyage_api.db.session import database_engine
 from optivoyage_api.settings import Settings
 
 config = context.config
@@ -19,7 +19,8 @@ def run_migrations() -> None:
         with context.begin_transaction():
             context.run_migrations()
         return
-    url = make_url(Settings().database_url)
+    database_url = Settings().database_url
+    url = make_url(database_url)
     if url.drivername == "postgresql":
         url = url.set(drivername="postgresql+psycopg")
     if context.is_offline_mode():
@@ -27,7 +28,7 @@ def run_migrations() -> None:
         with context.begin_transaction():
             context.run_migrations()
         return
-    engine = create_engine(url)
+    engine = database_engine(database_url)
     try:
         with engine.connect() as connection:
             context.configure(connection=connection, target_metadata=target_metadata)

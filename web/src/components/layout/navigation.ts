@@ -15,6 +15,7 @@ import {
   Settings,
   Building2,
   Database,
+  UsersRound,
   type LucideIcon,
 } from 'lucide-react';
 export const navigation = [
@@ -66,6 +67,7 @@ export const navigation = [
     items: [
       { slug: 'data-sources', title: 'Data sources', icon: Database },
       { slug: 'settings', title: 'Settings', icon: Settings },
+      { slug: 'users', title: 'Users & access', icon: UsersRound },
     ],
   },
 ] as const;

@@ -16,6 +16,7 @@ from optivoyage.pipeline.planning import PlanningContext
 from optivoyage_api import __version__
 from optivoyage_api.db.session import open_database
 from optivoyage_api.errors import register_problem_handlers
+from optivoyage_api.routers.accounts import router as accounts_router
 from optivoyage_api.routers.analytics import router as analytics_router
 from optivoyage_api.routers.assistant import router as assistant_router
 from optivoyage_api.routers.health import create_router
@@ -27,6 +28,7 @@ from optivoyage_api.routers.planning import router
 from optivoyage_api.routers.procurement import router as procurement_router
 from optivoyage_api.schemas.analytics import JobEvent
 from optivoyage_api.security.middleware import IdentityMiddleware, SecurityMiddleware
+from optivoyage_api.services.accounts import AccountStore
 from optivoyage_api.services.analytics import ReadCache
 from optivoyage_api.services.assistant.chat import Assistant, create_chat_client
 from optivoyage_api.services.backtests import BacktestStore
@@ -73,6 +75,7 @@ def load_latest(store: DatasetStore) -> Forecaster | None:
 def create_app(settings: Settings | None = None) -> FastAPI:
     """Create an isolated application using explicit settings or cached environment settings."""
     active_settings = settings if settings is not None else get_settings()
+    active_settings.validate_auth_configuration()
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -149,6 +152,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 active_settings.approval_threshold_inr,
             )
             app.state.settings = active_settings
+            app.state.accounts = (
+                AccountStore(database, active_settings)
+                if active_settings.auth_mode == "accounts"
+                else None
+            )
             app.state.analytics_cache = ReadCache(4 if active_settings.profile == "free" else 64)
             app.state.jobs = JobManager(
                 active_settings.job_workers,
@@ -182,6 +190,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             app.state.backtests = None
             app.state.sim_sessions = None
             app.state.orders = None
+            app.state.accounts = None
             app.state.database = None
             database.dispose()
 
@@ -201,13 +210,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             CORSMiddleware,
             allow_origins=active_settings.cors_origins,
             allow_credentials=False,
-            allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
+            allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
             allow_headers=CORS_HEADERS,
             expose_headers=["Content-Disposition", "Retry-After", "X-Request-ID"],
             max_age=600,
         )
     register_problem_handlers(application)
     application.include_router(create_router(active_settings), prefix="/api/v1")
+    application.include_router(accounts_router, prefix="/api/v1")
     application.include_router(analytics_router, prefix="/api/v1")
     application.include_router(assistant_router, prefix="/api/v1")
     application.include_router(router, prefix="/api/v1")

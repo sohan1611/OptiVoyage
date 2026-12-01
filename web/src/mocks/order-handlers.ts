@@ -201,7 +201,18 @@ export function createOrderHandlers(pause: () => Promise<void>) {
   return [
     http.get('*/api/v1/me', async ({ request }) => {
       await pause();
-      return HttpResponse.json(mockMe(request));
+      const me = mockMe(request);
+      if (
+        me.auth_mode === 'accounts' &&
+        !me.signed_in &&
+        request.headers.has('authorization')
+      )
+        return mockProblem(
+          401,
+          'Unauthorized',
+          'Sign in with a valid access token.',
+        );
+      return HttpResponse.json(me);
     }),
     http.get('*/api/v1/orders', async ({ request }) => {
       await pause();

@@ -1,5 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
+import { toast } from 'sonner';
+import { api } from '@/api/client';
+import { useAccountsCapability } from '@/api/capabilities';
 import {
+  AccountDialog,
+  type AccountAction,
+} from '@/components/account/account-dialog';
+import {
+  clearAccountSession,
   isRole,
   roleLabel,
   roles,
@@ -42,11 +50,14 @@ export const openAccountEvent = 'optivoyage:open-account';
 export function AccountMenu() {
   const { theme, setTheme } = useTheme();
   const { data: me, error, refetch } = useMe();
+  const accounts = useAccountsCapability();
   const mode = useIdentity((state) => state.mode);
   const signIn = useIdentity((state) => state.signIn);
-  const [open, setOpen] = useState(false);
+  const [dialog, setDialog] = useState<AccountAction | 'token'>();
+  const [signingOut, setSigningOut] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const menuReturn = useRef<HTMLElement>(null);
+  const dialogReturn = useRef<HTMLElement>(null);
   useEffect(() => {
     const showMenu = () => {
       if (document.activeElement instanceof HTMLElement)
@@ -59,19 +70,65 @@ export function AccountMenu() {
   const [draft, setDraft] = useState('');
   const account = useRef<HTMLButtonElement>(null);
   const prompt = useRef<HTMLButtonElement>(null);
-  const showDialog = (visible: boolean) => {
+  const available = accounts?.available === true;
+  const signedIntoAccount = me?.auth_mode === 'accounts' && me.signed_in;
+  const tokenMode = mode === 'token' && !available;
+  const showDialog = (
+    action?: AccountAction | 'token',
+    origin?: HTMLElement | null,
+  ) => {
+    if (action)
+      dialogReturn.current = origin ?? menuReturn.current ?? account.current;
     setDraft('');
-    setOpen(visible);
+    setDialog(action);
+  };
+  const returnFocus = () => {
+    (dialogReturn.current?.isConnected
+      ? dialogReturn.current
+      : account.current
+    )?.focus();
+    dialogReturn.current = null;
+  };
+  const focusAccount = () =>
+    requestAnimationFrame(() =>
+      document
+        .querySelector<HTMLButtonElement>('[data-account-trigger]')
+        ?.focus(),
+    );
+  const complete = () => {
+    showDialog();
+    focusAccount();
+  };
+  const signOut = async () => {
+    if (signingOut) return;
+    const { session } = useIdentity.getState();
+    setSigningOut(true);
+    let revoked = true;
+    try {
+      await api.logoutAccount();
+    } catch {
+      revoked = false;
+    }
+    if (useIdentity.getState().session !== session) return;
+    clearAccountSession();
+    setSigningOut(false);
+    focusAccount();
+    if (!revoked)
+      toast.warning(
+        'Signed out in this tab. The server could not confirm sign-out.',
+      );
   };
   return (
     <>
-      {signIn && (
+      {signIn && (available || tokenMode) && (
         <Button
           ref={prompt}
           type="button"
           size="sm"
           variant="outline"
-          onClick={() => showDialog(true)}
+          onClick={() =>
+            showDialog(available ? 'sign-in' : 'token', prompt.current)
+          }
         >
           {signIn === 'expired' ? 'Sign in again' : 'Sign in'}
         </Button>
@@ -79,6 +136,7 @@ export function AccountMenu() {
       <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
         <DropdownMenuTrigger
           ref={account}
+          data-account-trigger
           aria-label="Account and appearance"
           className="inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-md border border-input px-2 text-xs font-medium hover:bg-linen"
         >
@@ -98,10 +156,11 @@ export function AccountMenu() {
           {me ? (
             <DropdownMenuLabel className="space-y-1 break-words">
               <p>
-                {me.user} · {roleLabel[me.role]}
+                {signedIntoAccount ? (me.email ?? me.user) : me.user} ·{' '}
+                {roleLabel[me.role]}
               </p>
               <p className="text-xs font-normal text-subtle">
-                Tenant {me.tenant}
+                {signedIntoAccount ? 'Workspace' : 'Tenant'} {me.tenant}
               </p>
             </DropdownMenuLabel>
           ) : (
@@ -113,12 +172,12 @@ export function AccountMenu() {
                   : 'Checking identity…'}
             </DropdownMenuLabel>
           )}
-          {error && !signIn && (
+          {error && !(tokenMode && signIn) && (
             <DropdownMenuItem onSelect={() => void refetch()}>
               Retry identity
             </DropdownMenuItem>
           )}
-          {mode === 'off' && me && (
+          {me?.demo_identity && (mode === 'off' || mode === 'accounts') && (
             <>
               <DropdownMenuLabel>
                 Demo role
@@ -141,13 +200,48 @@ export function AccountMenu() {
               </DropdownMenuRadioGroup>
             </>
           )}
-          {mode === 'token' &&
+          {signedIntoAccount ? (
+            <>
+              <DropdownMenuItem onSelect={() => showDialog('password')}>
+                Change password
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                disabled={signingOut}
+                onSelect={() => void signOut()}
+              >
+                Sign out
+              </DropdownMenuItem>
+            </>
+          ) : available ? (
+            <>
+              <DropdownMenuItem onSelect={() => showDialog('sign-in')}>
+                Sign in
+              </DropdownMenuItem>
+              {accounts.signup_available ? (
+                <DropdownMenuItem onSelect={() => showDialog('register')}>
+                  Create account
+                </DropdownMenuItem>
+              ) : (
+                <DropdownMenuLabel className="text-xs font-normal text-subtle">
+                  Public sign-up is disabled.
+                </DropdownMenuLabel>
+              )}
+            </>
+          ) : (
+            (accounts || mode === 'accounts') && (
+              <DropdownMenuLabel className="space-y-1 text-xs font-normal text-subtle">
+                <p>{accounts?.reason ?? 'Account sign-in is unavailable.'}</p>
+                {accounts?.alternative && <p>{accounts.alternative}</p>}
+              </DropdownMenuLabel>
+            )
+          )}
+          {tokenMode &&
             (me ? (
               <DropdownMenuItem onSelect={() => setAccessToken('')}>
                 Sign out
               </DropdownMenuItem>
             ) : (
-              <DropdownMenuItem onSelect={() => showDialog(true)}>
+              <DropdownMenuItem onSelect={() => showDialog('token')}>
                 Sign in with access token
               </DropdownMenuItem>
             ))}
@@ -213,11 +307,25 @@ export function AccountMenu() {
           </DropdownMenuRadioGroup>
         </DropdownMenuContent>
       </DropdownMenu>
-      <Dialog open={open} onOpenChange={showDialog}>
+      {dialog && dialog !== 'token' && (
+        <AccountDialog
+          key={dialog}
+          action={dialog}
+          onClose={() => showDialog()}
+          onReturnFocus={returnFocus}
+          onComplete={complete}
+        />
+      )}
+      <Dialog
+        open={dialog === 'token'}
+        onOpenChange={(open) => {
+          if (!open) showDialog();
+        }}
+      >
         <DialogContent
           onCloseAutoFocus={(event) => {
             event.preventDefault();
-            (prompt.current ?? account.current)?.focus();
+            returnFocus();
           }}
         >
           <DialogTitle>Sign in with access token</DialogTitle>
@@ -232,7 +340,7 @@ export function AccountMenu() {
               event.preventDefault();
               if (draft.trim()) {
                 setAccessToken(draft.trim());
-                showDialog(false);
+                complete();
               }
             }}
           >

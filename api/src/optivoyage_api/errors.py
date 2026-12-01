@@ -11,6 +11,18 @@ from starlette.responses import JSONResponse
 
 from optivoyage_api.schemas.models import Problem
 
+_ACCOUNT_FIELDS = {
+    "body",
+    "path",
+    "id",
+    "email",
+    "password",
+    "current_password",
+    "new_password",
+    "tenant",
+    "role",
+}
+
 
 def problem_responses(*statuses: int) -> dict[int | str, dict[str, object]]:
     """Describe RFC 9457 errors using their actual problem+json media type."""
@@ -67,7 +79,17 @@ def register_problem_handlers(app: FastAPI) -> None:
     @app.exception_handler(RequestValidationError)
     async def validation_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
         errors = exc.errors()
-        if request.url.path.endswith("/api/v1/assistant/chat"):
+        if request.url.path.startswith(("/api/v1/auth/", "/api/v1/admin/users")):
+            # Validation inputs and unexpected field names can contain credentials.
+            errors = [
+                {
+                    "type": error["type"],
+                    "loc": [part for part in error["loc"] if part in _ACCOUNT_FIELDS],
+                    "msg": error["msg"],
+                }
+                for error in errors
+            ]
+        elif request.url.path.endswith("/api/v1/assistant/chat"):
             # Chat validation names the failing field without reflecting conversation text.
             errors = [{key: error[key] for key in ("type", "loc", "msg")} for error in errors]
         return JSONResponse(

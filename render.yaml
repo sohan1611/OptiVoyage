@@ -27,8 +27,15 @@ services:
         value: lightgbm
       - key: OPTIVOYAGE_ARTIFACTS_DIR
         value: /data/artifacts
+      # The image defaults to ephemeral SQLite if no database URL is set.
       - key: OPTIVOYAGE_DATABASE_URL
-        value: sqlite:////data/optivoyage.db
+        sync: false
+      - key: OPTIVOYAGE_AUTH_MODE
+        value: accounts
+      - key: OPTIVOYAGE_AUTH_SECRET
+        generateValue: true
+      - key: OPTIVOYAGE_ALLOW_SIGNUP
+        value: "true"
       - key: OPTIVOYAGE_JOB_WORKERS
         value: "1"
       - key: OPTIVOYAGE_JOB_QUEUE_CAPACITY

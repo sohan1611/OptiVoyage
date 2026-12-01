@@ -7,11 +7,14 @@ import threading
 import time
 from collections import deque
 from collections.abc import Awaitable, Callable, MutableMapping, Sequence
-from typing import Any
+from typing import Any, cast
 from uuid import uuid4
+
+from starlette.concurrency import run_in_threadpool
 
 from optivoyage_api.errors import ProblemError
 from optivoyage_api.security import identity
+from optivoyage_api.services.accounts import AccountStore
 from optivoyage_api.settings import Settings
 
 type Scope = MutableMapping[str, Any]
@@ -226,19 +229,25 @@ class IdentityMiddleware:
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         path = str(scope.get("path", ""))
-        if (
-            scope["type"] != "http"
-            or scope.get("method") == "OPTIONS"
-            or path.startswith(OPEN_PATHS)
-        ):
+        if scope["type"] != "http" or scope.get("method") == "OPTIONS":
             await self.app(scope, receive, send)
             return
         headers = {
             name.decode("latin-1").lower(): value.decode("latin-1")
             for name, value in scope.get("headers", [])
         }
+        verify_account = self.settings.auth_mode == "accounts" and "authorization" in headers
+        if path.startswith(OPEN_PATHS) and not verify_account:
+            await self.app(scope, receive, send)
+            return
         try:
-            principal = identity.resolve(self.settings, headers)
+            if verify_account:
+                accounts = cast(AccountStore | None, getattr(scope["app"].state, "accounts", None))
+                principal = await run_in_threadpool(
+                    identity.resolve, self.settings, headers, accounts.resolve if accounts else None
+                )
+            else:
+                principal = identity.resolve(self.settings, headers)
         except ProblemError as exc:
             extra = [(b"www-authenticate", b"Bearer")] if exc.status == 401 else []
             start, body = problem(exc.status, exc.title, exc.detail or exc.title, extra)

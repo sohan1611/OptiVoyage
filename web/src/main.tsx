@@ -10,7 +10,7 @@ import '@/styles/globals.css';
 async function start() {
   if (import.meta.env.DEV && import.meta.env.VITE_API_MOCKS !== 'false') {
     const { worker } = await import('@/mocks/browser');
-    await worker.start({ onUnhandledFrame: 'bypass' });
+    await worker.start({ onUnhandledFrame: 'bypass', quiet: true });
   }
   ReactDOM.createRoot(document.getElementById('root')!).render(
     <React.StrictMode>

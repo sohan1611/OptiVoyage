@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { api } from './client';
-import { acceptAuthMode, useIdentity } from './identity';
+import { acceptAuthMode, needsTokenSignIn, useIdentity } from './identity';
+import { useAccountsCapability } from './capabilities';
 
 export const permissionActions = {
   'plan:write': 'create plans or run analyses',
@@ -15,7 +16,7 @@ type Permission = keyof typeof permissionActions;
 
 export function useMe() {
   const revision = useIdentity((state) => state.revision);
-  const signIn = useIdentity((state) => state.signIn);
+  const signIn = useIdentity(needsTokenSignIn);
   return useQuery({
     queryKey: ['me', revision],
     queryFn: async ({ signal }) => {
@@ -28,9 +29,21 @@ export function useMe() {
   });
 }
 
+export function useCanManageUsers() {
+  const { data: me, error } = useMe();
+  const accounts = useAccountsCapability();
+  return (
+    !error &&
+    accounts?.available === true &&
+    me?.auth_mode === 'accounts' &&
+    me.signed_in &&
+    me.role === 'admin'
+  );
+}
+
 export function usePermission(permission: Permission) {
   const identity = useMe();
-  const signIn = useIdentity((state) => state.signIn);
+  const signIn = useIdentity(needsTokenSignIn);
   const allowed =
     identity.data?.permissions.includes(permission) === true &&
     !identity.error &&

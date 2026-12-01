@@ -70,6 +70,9 @@ def test_demo_identity_and_role_permissions(client: TestClient) -> None:
         "off",
     )
     assert "order:approve" not in me["permissions"]
+    assert not me["signed_in"]
+    assert me["demo_identity"]
+    assert me["email"] is None
     approver = client.get(f"{API}/me", headers=role("approver")).json()
     assert approver["user"] == "demo-approver"
     assert approver["permissions"] == ["audit:read", "order:approve", "read"]
@@ -95,6 +98,9 @@ def test_token_mode_requires_a_valid_token(tenants: TestClient) -> None:
     assert tenants.get(f"{API}/ready").status_code == 200
     me = tenants.get(f"{API}/me", headers=bearer("acme-approver")).json()
     assert (me["tenant"], me["user"], me["role"]) == ("acme", "ravi", "approver")
+    assert me["signed_in"]
+    assert not me["demo_identity"]
+    assert me["email"] is None
 
 
 def test_tenants_cannot_see_each_others_records(tenants: TestClient) -> None:

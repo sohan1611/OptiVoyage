@@ -2,12 +2,14 @@
 
 import os
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import inspect, select
 from sqlalchemy.orm import Session
 
+from optivoyage_api.db import session as database_session
 from optivoyage_api.db.models import AuditLog, Plan, PlanLine
 from optivoyage_api.db.session import open_database, upgrade_database
 from optivoyage_api.main import create_app
@@ -96,7 +98,7 @@ def test_sqlite_migrations_are_repeatable(tmp_path: Path) -> None:
     try:
         upgrade_database(engine)
         inspector = inspect(engine)
-        assert {"plans", "plan_lines", "audit_log", "alembic_version"} <= set(
+        assert {"plans", "plan_lines", "audit_log", "users", "alembic_version"} <= set(
             inspector.get_table_names()
         )
         assert "ix_plan_lines_plan_id" in {
@@ -115,6 +117,27 @@ def test_postgres_migrations() -> None:
     engine = open_database(os.environ["OPTIVOYAGE_TEST_POSTGRES_URL"])
     try:
         upgrade_database(engine)
-        assert {"plans", "plan_lines", "audit_log"} <= set(inspect(engine).get_table_names())
+        assert {"plans", "plan_lines", "audit_log", "users"} <= set(
+            inspect(engine).get_table_names()
+        )
     finally:
         engine.dispose()
+
+
+def test_postgres_connection_pool(monkeypatch: pytest.MonkeyPatch) -> None:
+    create, upgrade = Mock(), Mock()
+    monkeypatch.setattr(database_session, "create_engine", create)
+    monkeypatch.setattr(database_session, "upgrade_database", upgrade)
+    engine = open_database("postgresql://postgres@example-pooler.invalid/postgres?sslmode=require")
+    assert engine is create.return_value
+    assert create.call_args.args[0].drivername == "postgresql+psycopg"
+    assert create.call_args.args[0].query["sslmode"] == "require"
+    assert create.call_args.kwargs == {
+        "pool_size": 2,
+        "max_overflow": 1,
+        "pool_pre_ping": True,
+        "pool_recycle": 240,
+        "connect_args": {"connect_timeout": 15, "prepare_threshold": None},
+        "hide_parameters": True,
+    }
+    upgrade.assert_called_once_with(engine)

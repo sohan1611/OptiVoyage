@@ -99,16 +99,14 @@ def require_paid(request: Request, feature: str) -> None:
 
 
 def restore_backtest(settings: Settings, reports: BacktestStore) -> None:
-    """Restore the build-time report into an empty ephemeral database without computation."""
-    try:
-        reports.latest()
-        return
-    except ProblemError as exc:
-        if exc.status != 404:
-            raise
-    path = settings.artifacts_dir / "free-backtest.json"
-    if not path.is_file():
-        raise RuntimeError(
-            "Free hosting requires a precomputed backtest. Rebuild the image with OPTIVOYAGE_PROFILE=free."
-        )
-    reports.put(BacktestReport.model_validate_json(path.read_text(encoding="utf-8")), shared=True)
+    """Seed the shared build-time report without rerunning the backtest."""
+
+    def load() -> BacktestReport:
+        path = settings.artifacts_dir / "free-backtest.json"
+        if not path.is_file():
+            raise RuntimeError(
+                "Free hosting requires a precomputed backtest. Rebuild the image with OPTIVOYAGE_PROFILE=free."
+            )
+        return BacktestReport.model_validate_json(path.read_bytes())
+
+    reports.ensure_shared(load)

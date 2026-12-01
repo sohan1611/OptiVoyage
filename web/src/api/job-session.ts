@@ -1,4 +1,4 @@
-import { useIdentity } from './identity';
+import { hasPrivateIdentity, useIdentity } from './identity';
 import { useState } from 'react';
 import { z } from 'zod';
 import type { JobAccepted } from './types';
@@ -15,7 +15,7 @@ const schema = z.object({
 /** Retains the current submission in this tab across refreshes. */
 export function useJobSession(kind: 'exact' | 'frontier' | 'backtest') {
   const key = 'optivoyage-job-' + kind;
-  const persist = useIdentity((state) => state.mode !== 'token');
+  const persist = useIdentity((state) => !hasPrivateIdentity(state));
   const [saved, setSaved] = useState(() => {
     if (!persist) return undefined;
     try {

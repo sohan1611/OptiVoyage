@@ -16,6 +16,8 @@ import {
 } from '@/lib/planning-preferences';
 import { allNavItems } from '@/components/layout/navigation';
 
+const publicNavItems = allNavItems.filter(({ slug }) => slug !== 'users');
+
 async function visit(user: ReturnType<typeof userEvent.setup>, title: string) {
   const nav = within(
     screen.getByRole('navigation', { name: 'Main navigation' }),
@@ -326,7 +328,7 @@ describe('console shell', () => {
     expect(localStorage.getItem('optivoyage-planning-preferences')).toBeNull();
   });
 
-  it('renders every nav link', async () => {
+  it('renders all demo nav links and hides account administration', async () => {
     await openRoute();
     expect(
       await screen.findByRole('heading', { level: 1, name: 'Command Center' }),
@@ -334,7 +336,10 @@ describe('console shell', () => {
     const nav = within(
       screen.getByRole('navigation', { name: 'Main navigation' }),
     );
-    for (const item of allNavItems) {
+    expect(
+      nav.queryByRole('link', { name: 'Users & access' }),
+    ).not.toBeInTheDocument();
+    for (const item of publicNavItems) {
       const link = nav.getByRole('link', { name: item.title });
       expect(
         new URL(link.getAttribute('href')!, window.location.href).pathname,
@@ -342,13 +347,13 @@ describe('console shell', () => {
     }
   });
   it.each(['light', 'dark'])(
-    'navigates to every page in %s mode using memory history',
+    'navigates to every demo page in %s mode using memory history',
     async (theme) => {
       window.localStorage.setItem('optivoyage-theme', theme);
       const user = userEvent.setup();
       await openRoute();
       await screen.findByRole('heading', { level: 1, name: 'Command Center' });
-      for (const item of allNavItems) {
+      for (const item of publicNavItems) {
         await visit(user, item.title);
         expect(
           await screen.findByRole('heading', { level: 1, name: item.title }),

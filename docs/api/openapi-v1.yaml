@@ -96,13 +96,18 @@ paths:
     get:
       operationId: getMeta
       tags: [system]
-      summary: Dataset, horizon and catalog counts behind the console
+      summary: Dataset, catalog counts and sign-in availability for the console
       responses:
         "200":
           description: Dataset metadata
           content:
             application/json:
               schema: { $ref: "#/components/schemas/MetaResponse" }
+        "401":
+          description: Unauthorized
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
         "503":
           description: No dataset has been bootstrapped yet
           content:
@@ -1090,17 +1095,207 @@ paths:
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
+  /auth/register:
+    post:
+      operationId: registerAccount
+      tags: [accounts]
+      summary: Create a personal workspace and sign in
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Credentials' }
+      responses:
+        "201":
+          description: Signed-in account
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AccountSession' }
+        "401":
+          description: Unauthorized
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        "403":
+          description: Forbidden
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        "404":
+          description: Not found
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        "409":
+          description: Conflict
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        "422":
+          description: Validation error
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+  /auth/login:
+    post:
+      operationId: loginAccount
+      tags: [accounts]
+      summary: Sign in to an existing account
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Credentials' }
+      responses:
+        "200":
+          description: Signed-in account
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AccountSession' }
+        "401":
+          description: Unauthorized
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        "404":
+          description: Not found
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        "422":
+          description: Validation error
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+  /auth/logout:
+    post:
+      operationId: logoutAccount
+      tags: [accounts]
+      summary: Revoke all access tokens for the caller
+      responses:
+        "204":
+          description: Signed out
+        "401":
+          description: Unauthorized
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        "404":
+          description: Not found
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+  /auth/password:
+    post:
+      operationId: changeAccountPassword
+      tags: [accounts]
+      summary: Change the account password and revoke all access tokens
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PasswordChange' }
+      responses:
+        "204":
+          description: Password changed
+        "401":
+          description: Unauthorized
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        "404":
+          description: Not found
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        "422":
+          description: Validation error
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+  /admin/users:
+    get:
+      operationId: listUsers
+      tags: [accounts]
+      summary: List accounts within the administrator's scope
+      responses:
+        "200":
+          description: Account list
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/UserAccount' } }
+        "401":
+          description: Unauthorized
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        "403":
+          description: Forbidden
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        "404":
+          description: Not found
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+  /admin/users/{id}:
+    patch:
+      operationId: updateUser
+      tags: [accounts]
+      summary: Change an account's workspace or role, or reset a password as bootstrap admin
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UserUpdate' }
+      responses:
+        "200":
+          description: Updated account
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UserAccount' }
+        "401":
+          description: Unauthorized
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        "403":
+          description: Forbidden
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        "404":
+          description: Not found
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        "422":
+          description: Validation error
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
   /me:
     get:
       operationId: getMe
       tags: [orders]
-      summary: Return the caller's tenant, role, permissions and the approval threshold.
+      summary: Return the caller's sign-in state, permissions and approval threshold.
       responses:
         "200":
           description: Me
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Me'}
+        "401":
+          description: Unauthorized
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
   /orders:
     get:
       operationId: listOrders
@@ -1589,8 +1784,64 @@ components:
         capabilities:
           description: Includes assistant configuration availability and profile limits keyed by custom_frontier, fresh_backtest, stress_tests, oversized_risk, unbaked_explanations, unbaked_explanation_weeks, and concurrent_compute.
           type: object
-          additionalProperties: { $ref: '#/components/schemas/Capability' }
+          additionalProperties:
+            anyOf:
+              - { $ref: '#/components/schemas/Capability' }
+              - { $ref: '#/components/schemas/AccountsCapability' }
         build: { $ref: '#/components/schemas/BuildInfo' }
+    AccountsCapability:
+      type: object
+      required: [available, reason, alternative, signup_available]
+      properties:
+        available: { type: boolean, description: Sign-in is available }
+        reason: { type: [string, 'null'] }
+        alternative: { type: [string, 'null'] }
+        signup_available: { type: boolean, description: Public registration is available }
+    Credentials:
+      type: object
+      required: [email, password]
+      additionalProperties: false
+      properties:
+        email: { type: string, maxLength: 254 }
+        password: { type: string, format: password, writeOnly: true, minLength: 1, maxLength: 1024 }
+    PasswordChange:
+      type: object
+      required: [current_password, new_password]
+      additionalProperties: false
+      properties:
+        current_password: { type: string, format: password, writeOnly: true, minLength: 1, maxLength: 1024 }
+        new_password: { type: string, format: password, writeOnly: true, minLength: 10, maxLength: 1024 }
+    UserAccount:
+      type: object
+      required: [id, email, tenant, role, created_at, last_login_at]
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string }
+        tenant: { type: string }
+        role: { type: string, enum: [buyer, analyst, approver, admin] }
+        created_at: { type: string, format: date-time }
+        last_login_at:
+          anyOf:
+            - { type: string, format: date-time }
+            - { type: 'null' }
+    AccountSession:
+      type: object
+      required: [access_token, expires_at, user]
+      properties:
+        access_token: { type: string }
+        expires_at: { type: string, format: date-time }
+        user: { $ref: '#/components/schemas/UserAccount' }
+    UserUpdate:
+      type: object
+      additionalProperties: false
+      properties:
+        tenant: { type: [string, 'null'], pattern: '^[a-z0-9][a-z0-9_-]{0,63}$', default: null }
+        role: { type: [string, 'null'], enum: [buyer, analyst, approver, admin, null], default: null }
+        new_password:
+          default: null
+          anyOf:
+            - { type: string, format: password, writeOnly: true, minLength: 10, maxLength: 1024 }
+            - { type: 'null' }
     Capability:
       type: object
       required: [available, reason, alternative]
@@ -2848,12 +3099,15 @@ components:
         items: {items: {$ref: '#/components/schemas/AuditEvent'}, type: array}
     Me:
       type: object
-      description: The caller's tenant, role and permissions.
-      required: [tenant, user, role, permissions, auth_mode, approval_threshold_inr]
+      description: The caller's sign-in state, tenant, role and permissions.
+      required: [tenant, user, role, permissions, auth_mode, signed_in, email, demo_identity, approval_threshold_inr]
       properties:
         tenant: {type: string}
         user: {type: string}
         role: {type: string, enum: [buyer, analyst, approver, admin]}
         permissions: {items: {type: string}, type: array}
-        auth_mode: {type: string, enum: ['off', token]}
+        auth_mode: {type: string, enum: ['off', token, accounts]}
+        signed_in: {type: boolean}
+        email: {type: [string, 'null']}
+        demo_identity: {type: boolean}
         approval_threshold_inr: {type: number}

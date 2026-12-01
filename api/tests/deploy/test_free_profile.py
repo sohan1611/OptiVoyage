@@ -1,6 +1,6 @@
 """Lossless tiny planning inputs and explicit resource limits for free hosting."""
 
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -12,10 +12,13 @@ from optivoyage.data import ensure_dataset
 from optivoyage.demand import registry
 from optivoyage.pipeline.planning import PlanningContext
 from optivoyage_api.__main__ import prepare_artifacts
+from optivoyage_api.db.session import open_database
 from optivoyage_api.main import create_app
 from optivoyage_api.schemas.intelligence import ItemForecast
 from optivoyage_api.schemas.m4 import BacktestReport, BacktestRequest
+from optivoyage_api.security import identity
 from optivoyage_api.services import memory
+from optivoyage_api.services.backtests import BacktestStore
 from optivoyage_api.services.baked import BakedManifest
 from optivoyage_api.services.demo_bake import evaluate_bundle, save_demo
 from optivoyage_api.services.memory import ComputeGate
@@ -167,6 +170,36 @@ def test_free_startup_only_reads_baked_artifacts(
         assert client.get("/api/v1/forecasts/items/unused").status_code == 404
         assert list(client.app.state.jobs._records) == before
     forbidden.assert_not_called()
+
+
+def test_free_startup_seeds_shared_report_alongside_existing_demo_report(
+    prepared: tuple[Path, PlanningContext], tmp_path: Path
+) -> None:
+    root, _ = prepared
+    config = settings(root, "free", tmp_path / "persistent.db")
+    baked = BacktestReport.model_validate_json((root / "free-backtest.json").read_bytes())
+    demo = baked.model_copy(update={"generated_at": baked.generated_at + timedelta(seconds=1)})
+    database = open_database(config.database_url)
+    try:
+        demo_id = BacktestStore(database).put(demo)
+    finally:
+        database.dispose()
+
+    shared_ids = []
+    for _ in range(2):
+        app = create_app(config)
+        with TestClient(app) as client:
+            assert client.get("/api/v1/ready").status_code == 200
+            reports: BacktestStore = app.state.backtests
+            assert reports.get(demo_id) == demo
+            context = identity.use(identity.Principal("personal", "person", "admin", "accounts"))
+            try:
+                shared_id, shared = reports.latest_with_id()
+                assert shared == baked
+                shared_ids.append(shared_id)
+            finally:
+                identity.reset(context)
+    assert shared_ids[0] == shared_ids[1]
 
 
 def wait_frontier(client: TestClient, identifier: str) -> dict[str, object]:

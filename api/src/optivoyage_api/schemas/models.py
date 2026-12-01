@@ -113,6 +113,12 @@ class BuildInfo(BaseModel):
     compute_mode: Literal["baked", "live"]
 
 
+class AccountsCapability(Capability):
+    """Availability of local sign-in and open registration."""
+
+    signup_available: bool
+
+
 class MetaResponse(BaseModel):
     """MetaResponse payload with INR monetary values and ISO dates."""
 
@@ -121,7 +127,7 @@ class MetaResponse(BaseModel):
     currency: Literal["INR"]
     engine_version: str
     default_budget: float
-    capabilities: dict[str, Capability]
+    capabilities: dict[str, Capability | AccountsCapability]
     build: BuildInfo
 
 

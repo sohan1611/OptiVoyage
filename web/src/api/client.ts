@@ -21,6 +21,8 @@ import type {
   OrdersParams,
   OrderAction,
   OrderTransition,
+  CalendarParams,
+  PlanReportFormat,
 } from './types';
 
 export class ApiError extends Error {
@@ -116,6 +118,27 @@ function uploadForm(
 }
 
 export const api = {
+  calendar: async (params: CalendarParams, signal?: AbortSignal) =>
+    unwrap(
+      await client.GET('/calendar', { params: { query: params }, signal }),
+    ),
+  financials: async (id: string, signal?: AbortSignal) =>
+    unwrap(
+      await client.GET('/plans/{plan_id}/financials', {
+        params: { path: { plan_id: id } },
+        signal,
+      }),
+    ),
+  planReport: async (id: string, format: PlanReportFormat) => {
+    const result = await client.GET(`/plans/{plan_id}/report.${format}`, {
+      params: { path: { plan_id: id } },
+      parseAs: 'blob',
+    });
+    return {
+      blob: unwrap(result),
+      disposition: result.response.headers.get('content-disposition'),
+    };
+  },
   me: async (signal?: AbortSignal) =>
     unwrap(await client.GET('/me', { signal })),
   orders: async (params: OrdersParams, signal?: AbortSignal) =>

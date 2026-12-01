@@ -45,6 +45,11 @@ const workflow: { screens: Screen[]; instruction: string }[] = [
       'Review buy deadlines, pricing and what could happen under weaker demand.',
   },
   {
+    screens: ['calendar', 'financials', 'orders'],
+    instruction:
+      'Review purchase deadlines, cash flows and procurement orders.',
+  },
+  {
     screens: ['live-ops'],
     instruction: 'Advance a simulated session and review its inventory alerts.',
   },

@@ -203,7 +203,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             allow_credentials=False,
             allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
             allow_headers=CORS_HEADERS,
-            expose_headers=["Retry-After", "X-Request-ID"],
+            expose_headers=["Content-Disposition", "Retry-After", "X-Request-ID"],
             max_age=600,
         )
     register_problem_handlers(application)

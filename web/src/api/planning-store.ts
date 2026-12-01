@@ -69,16 +69,14 @@ export function useMissingPlan(id: string | undefined, error: unknown) {
   return missing;
 }
 
-/** Reads the active plan from navigation. The store keeps the editable working budget. */
-export function useSelectedPlan() {
-  const id = useSearch({ strict: false, select: (search) => search.plan });
+/** Clears the matching URL selection when a plan-dependent request returns a 404. */
+export function useSelectedPlanRecovery(
+  id: string | undefined,
+  error: unknown,
+) {
   const navigate = useNavigate();
   const router = useRouter();
-  const query = usePlan(id);
-  const setBudget = usePlanningStore((state) => state.setBudget);
-  const missing = useMissingPlan(id, query.error);
-  const budget = missing ? undefined : query.data?.request.budget;
-  const opened = query.error ? undefined : query.data?.plan_id;
+  const missing = useMissingPlan(id, error);
   useEffect(() => {
     if (!missing || router.state.location.search.plan !== id) return;
     void navigate({
@@ -90,6 +88,18 @@ export function useSelectedPlan() {
       replace: true,
     });
   }, [missing, id, navigate, router]);
+  return missing;
+}
+
+/** Reads the active plan from navigation. The store keeps the editable working budget. */
+export function useSelectedPlan() {
+  const id = useSearch({ strict: false, select: (search) => search.plan });
+  const navigate = useNavigate();
+  const query = usePlan(id);
+  const setBudget = usePlanningStore((state) => state.setBudget);
+  const missing = useSelectedPlanRecovery(id, query.error);
+  const budget = missing ? undefined : query.data?.request.budget;
+  const opened = query.error ? undefined : query.data?.plan_id;
   useEffect(() => {
     if (opened) rememberPlan(opened);
   }, [opened]);

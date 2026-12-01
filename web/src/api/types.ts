@@ -3,6 +3,14 @@ export type Me = components['schemas']['Me'];
 export type Role = Me['role'];
 export type PurchaseOrder = components['schemas']['PurchaseOrder'];
 export type OrderState = components['schemas']['OrderState'];
+export type CalendarKind = components['schemas']['CalendarKind'];
+export type CalendarItem = components['schemas']['CalendarItem'];
+export type ProcurementCalendar = components['schemas']['ProcurementCalendar'];
+export type CalendarParams = NonNullable<
+  operations['getProcurementCalendar']['parameters']['query']
+>;
+export type PlanFinancials = components['schemas']['PlanFinancials'];
+export type PlanReportFormat = 'pdf' | 'xlsx';
 export type OrdersParams = NonNullable<
   operations['listOrders']['parameters']['query']
 >;

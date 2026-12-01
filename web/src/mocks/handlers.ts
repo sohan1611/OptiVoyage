@@ -1,3 +1,8 @@
+import {
+  mockCalendar,
+  mockFinancials,
+  mockTruncatedCalendar,
+} from './procurement-fixtures';
 import { createOrderHandlers, resetOrderMocks } from './order-handlers';
 import { mockDenied, mockMe } from './identity';
 import { mockSupplier, mockSuppliers } from './supplier-fixtures';
@@ -29,6 +34,8 @@ import { z } from 'zod';
 import type { components } from '@/api/schema';
 import { toFrontierRequest, toPlanRequest } from '@/api/requests';
 import type {
+  CalendarKind,
+  CalendarParams,
   ImportPlan,
   JobAccepted,
   PlanResponse,
@@ -176,7 +183,76 @@ export function createHandlers(browserLatency = false) {
       plan: typeof plan === 'string' ? (JSON.parse(plan) as ImportPlan) : null,
     };
   };
+  const report = (
+    extension: 'pdf' | 'xlsx',
+    contentType: string,
+    body: string,
+  ) =>
+    http.get(
+      `*/api/v1/plans/:plan_id/report.${extension}`,
+      async ({ params, request }) => {
+        await pause();
+        const id = String(params.plan_id);
+        if (!plans.has(id))
+          return problem(404, 'Not Found', 'Unknown plan: ' + id, request.url);
+        return new HttpResponse(new TextEncoder().encode(body), {
+          headers: {
+            'Content-Type': contentType,
+            'Content-Disposition': `attachment; filename="optivoyage-plan-${id}-${meta.dataset.as_of}.${extension}"`,
+          },
+        });
+      },
+    );
   return [
+    report('pdf', 'application/pdf', '%PDF-1.4\nDemo executive summary'),
+    report(
+      'xlsx',
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      'PK\u0003\u0004Demo workbook',
+    ),
+    http.get(
+      '*/api/v1/plans/:plan_id/financials',
+      async ({ params, request }) => {
+        await pause();
+        const id = String(params.plan_id);
+        const plan = plans.get(id);
+        return plan
+          ? HttpResponse.json(mockFinancials(plan))
+          : problem(404, 'Not Found', 'Unknown plan: ' + id, request.url);
+      },
+    ),
+    http.get('*/api/v1/calendar', async ({ request }) => {
+      await pause();
+      const query = new URL(request.url).searchParams;
+      const filters: CalendarParams = {
+        plan_id: query.get('plan_id') ?? undefined,
+        destination_id: query.get('destination_id') ?? undefined,
+        supplier_id: query.get('supplier_id') ?? undefined,
+        from: query.get('from') ?? undefined,
+        to: query.get('to') ?? undefined,
+        kinds: query.getAll('kinds') as CalendarKind[],
+      };
+      const plan = filters.plan_id ? plans.get(filters.plan_id) : undefined;
+      if (filters.plan_id && !plan)
+        return problem(
+          404,
+          'Not Found',
+          'Unknown plan: ' + filters.plan_id,
+          request.url,
+        );
+      if (filters.from && filters.to && filters.from > filters.to)
+        return problem(
+          422,
+          'Invalid calendar window',
+          'From week must be on or before To week.',
+          request.url,
+        );
+      return HttpResponse.json(
+        [...query].length
+          ? mockCalendar(filters, plan)
+          : mockTruncatedCalendar(filters),
+      );
+    }),
     http.get('*/api/v1/imports/schema', async () => {
       await pause();
       return HttpResponse.json(importSchema);

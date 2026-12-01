@@ -241,6 +241,30 @@ test('builds and exports a plan, explores demand and operates the inventory', as
     expect(await ledger.failure()).toBeNull();
   });
 
+  await test.step('Review procurement deadlines and the selected plan’s financials', async () => {
+    const plan = new URL(page.url()).searchParams.get('plan');
+    await navigate(page, 'Procurement calendar');
+    expect(new URL(page.url()).searchParams.get('plan')).toBe(plan);
+    await expect(
+      page.getByRole('table', { name: 'Procurement weeks' }),
+    ).toBeVisible();
+    await page.getByRole('tab', { name: 'Agenda' }).click();
+    await expect(
+      page.getByRole('link', { name: /^Open / }).first(),
+    ).toBeVisible();
+
+    await navigate(page, 'Plan financials');
+    expect(new URL(page.url()).searchParams.get('plan')).toBe(plan);
+    await expect(
+      page.getByRole('group', { name: 'Projected financials' }),
+    ).toBeVisible();
+    await expect(
+      page
+        .getByRole('table', { name: 'Plan payments' })
+        .getByRole('row', { name: /^Total payments/ }),
+    ).toBeVisible();
+  });
+
   await test.step('Draft, submit and approve a supplier order with a second role', async () => {
     const selectedPlan = new URL(page.url()).searchParams.get('plan');
     await navigate(page, 'Procurement orders');

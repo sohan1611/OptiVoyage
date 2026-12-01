@@ -4,6 +4,40 @@
  */
 
 export interface paths {
+    "/calendar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List point-in-time procurement milestones and projected weekly demand */
+        get: operations["getProcurementCalendar"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/plans/{plan_id}/financials": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read saved plan economics and projected INR cash flows */
+        get: operations["getPlanFinancials"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health": {
         parameters: {
             query?: never;
@@ -134,6 +168,40 @@ export interface paths {
             cookie?: never;
         };
         get: operations["getPlan"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/plans/{plan_id}/report.pdf": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Download the saved plan's executive report */
+        get: operations["getPlanReportPdf"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/plans/{plan_id}/report.xlsx": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Download the saved plan's detailed workbook */
+        get: operations["getPlanReportXlsx"];
         put?: never;
         post?: never;
         delete?: never;
@@ -784,6 +852,114 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @enum {string} */
+        CalendarKind: "purchase_window" | "quote_expiry" | "release_deadline" | "markdown" | "event" | "demand_peak";
+        CalendarItem: {
+            id: string;
+            kind: components["schemas"]["CalendarKind"];
+            /** Format: date */
+            week: string;
+            /** Format: date */
+            date: string | null;
+            title: string;
+            detail: string;
+            destination_id?: string | null;
+            supplier_id?: string | null;
+            product_id?: string | null;
+            plan_id?: string | null;
+            offer_id?: string | null;
+            /** @enum {string} */
+            status: "upcoming" | "due_soon" | "expired" | "stale";
+            /** @enum {string} */
+            basis: "observed" | "catalog" | "projected";
+            link: string;
+        };
+        CalendarWeek: {
+            /** Format: date */
+            week: string;
+            /** @description Projected sum of median forecast units for the filtered products. */
+            demand_index?: number | null;
+        };
+        ProcurementCalendar: {
+            /** Format: date */
+            as_of: string;
+            timezone: string;
+            /** Format: date */
+            from: string;
+            /** Format: date */
+            to: string;
+            items: components["schemas"]["CalendarItem"][];
+            weeks: components["schemas"]["CalendarWeek"][];
+            truncated: boolean;
+        };
+        /** @enum {string} */
+        PaymentTerms: "prepaid" | "deferred";
+        FinancialSummary: {
+            budget: number;
+            committed_capital: number;
+            remaining_budget: number;
+            /** @description Saved expected revenue, including modeled recovery on unsold inventory. */
+            expected_revenue: number;
+            /** @description Nominal acquisition cost, equal to committed capital. */
+            expected_cost: number;
+            expected_refunds: number | null;
+            expected_salvage: number | null;
+            expected_profit: number;
+        };
+        FinancialReconciliation: {
+            identity: string;
+            /** @description Bridge from nominal revenue less nominal cost to saved expected profit. */
+            basis_adjustment: number;
+            basis_adjustment_reason: string | null;
+            difference: number;
+        };
+        FinancialPayment: {
+            /** Format: date */
+            due_date: string | null;
+            amount: number;
+            supplier_id: string;
+            supplier_name: string;
+            terms: components["schemas"]["PaymentTerms"] | null;
+            reason: string | null;
+        };
+        FinancialCashWeek: {
+            /** Format: date */
+            week: string;
+            /** @constant */
+            basis: "projected";
+            outflows: number;
+            /** @description Undated commitments included in outflows as a reserve in the decision week. */
+            unscheduled_outflows: number;
+            inflows: number;
+            running_balance: number;
+        };
+        FinancialRealized: {
+            /** @constant */
+            basis: "realized";
+            session_id: string;
+            /** Format: date */
+            revealed_week: string;
+            cost: number;
+            revenue: number;
+            profit: number;
+        };
+        PlanFinancials: {
+            /** Format: date */
+            as_of: string;
+            /** @constant */
+            currency: "INR";
+            /** @constant */
+            basis: "projected";
+            realized: components["schemas"]["FinancialRealized"] | null;
+            realized_reason: string | null;
+            summary: components["schemas"]["FinancialSummary"];
+            reconciliation: components["schemas"]["FinancialReconciliation"];
+            not_modeled: {
+                [key: string]: string;
+            };
+            payments: components["schemas"]["FinancialPayment"][];
+            cash_flow: components["schemas"]["FinancialCashWeek"][];
+        };
         Problem: {
             type: string;
             title: string;
@@ -2355,6 +2531,85 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    getProcurementCalendar: {
+        parameters: {
+            query?: {
+                plan_id?: string;
+                destination_id?: string;
+                supplier_id?: string;
+                /** @description Inclusive ISO Monday. Defaults to the decision week. */
+                from?: string;
+                /** @description Inclusive ISO Monday. Defaults to the dataset horizon end. */
+                to?: string;
+                /** @description Repeat to select several calendar item kinds. */
+                kinds?: components["schemas"]["CalendarKind"][];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Calendar milestones sorted by date and kind */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProcurementCalendar"];
+                };
+            };
+            /** @description Unknown plan */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Invalid calendar window or query */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getPlanFinancials: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                plan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Projected plan financials with eligible realized simulation totals */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlanFinancials"];
+                };
+            };
+            /** @description Unknown plan */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     getHealth: {
         parameters: {
             query?: never;
@@ -2630,6 +2885,70 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PlanResponse"];
+                };
+            };
+            /** @description Unknown plan */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getPlanReportPdf: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                plan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Executive plan report */
+            200: {
+                headers: {
+                    "Content-Disposition"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": string;
+                };
+            };
+            /** @description Unknown plan */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getPlanReportXlsx: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                plan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Detailed plan workbook */
+            200: {
+                headers: {
+                    "Content-Disposition"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": string;
                 };
             };
             /** @description Unknown plan */

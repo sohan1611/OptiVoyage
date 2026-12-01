@@ -13,6 +13,8 @@ export const routes = [
   ['/app/pricing', 'Pricing & Timing'],
   ['/app/live-ops', 'Live Ops'],
   ['/app/orders', 'Procurement orders'],
+  ['/app/calendar', 'Procurement calendar'],
+  ['/app/financials', 'Plan financials'],
   ['/app/proof', 'Proof'],
   ['/app/data-sources', 'Data sources'],
   ['/app/settings', 'Settings'],

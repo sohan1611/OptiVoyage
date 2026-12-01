@@ -9,6 +9,8 @@ import {
   Tags,
   Radio,
   ClipboardList,
+  CalendarDays,
+  Wallet,
   Fingerprint,
   Settings,
   Building2,
@@ -48,6 +50,8 @@ export const navigation = [
     items: [
       { slug: 'live-ops', title: 'Live Ops', icon: Radio },
       { slug: 'orders', title: 'Procurement orders', icon: ClipboardList },
+      { slug: 'calendar', title: 'Procurement calendar', icon: CalendarDays },
+      { slug: 'financials', title: 'Plan financials', icon: Wallet },
     ],
   },
   {

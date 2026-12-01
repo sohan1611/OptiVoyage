@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
-import { routes, waitForPlan } from './helpers';
+import { navigate, routes, waitForPlan } from './helpers';
 
 test('switches the palette without transitioning inherited text in reduced motion', async ({
   page,
@@ -29,7 +29,16 @@ for (const theme of ['light', 'dark'] as const) {
       await page.addInitScript((value) => {
         localStorage.setItem('optivoyage-theme', value);
       }, theme);
-      await page.goto(route);
+      if (route === '/app/financials') {
+        await page.goto('/app/command-center');
+        await waitForPlan(page);
+        await navigate(page, 'Plan financials');
+        await expect(
+          page.getByRole('group', { name: 'Projected financials' }),
+        ).toBeVisible();
+      } else {
+        await page.goto(route);
+      }
       await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
       if (route === '/app/command-center') await waitForPlan(page);
       await expect(page.getByRole('status', { name: /^Loading / })).toHaveCount(
@@ -39,6 +48,12 @@ for (const theme of ['light', 'dark'] as const) {
         await expect(
           page.getByRole('heading', { name: 'Demand still to come', level: 2 }),
         ).toBeVisible();
+      }
+      if (route === '/app/calendar') {
+        await expect(
+          page.getByRole('table', { name: 'Procurement weeks' }),
+        ).toBeVisible();
+        await page.getByRole('tab', { name: 'Agenda' }).click();
       }
       await expect
         .poll(() =>

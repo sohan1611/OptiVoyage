@@ -31,12 +31,16 @@ for (const width of [360, 768, 1440]) {
       path.startsWith('/app/'),
     )) {
       await test.step(path, async () => {
-        if (path === '/app/orders') {
+        if (path === '/app/orders' || path === '/app/financials') {
           await page.goto('/app/command-center');
           await waitForPlan(page);
           await page.keyboard.press('Control+k');
           const switcher = page.getByRole('dialog', { name: 'Switch page' });
-          await switcher.getByRole('combobox').fill('Procurement orders');
+          await switcher
+            .getByRole('combobox')
+            .fill(
+              path === '/app/orders' ? 'Procurement orders' : 'Plan financials',
+            );
           await page.keyboard.press('Enter');
           await expect(switcher).toBeHidden();
         } else {
@@ -142,6 +146,24 @@ for (const width of [360, 768, 1440]) {
             detail.getByRole('table', { name: 'Procurement order lines' }),
           ).toBeVisible();
           await checkWidth(page, path + ' order detail');
+        }
+        if (path === '/app/calendar') {
+          await expect(
+            page.getByRole('table', { name: 'Procurement weeks' }),
+          ).toBeVisible();
+          await checkWidth(page, path + ' week grid');
+          await page.getByRole('tab', { name: 'Agenda' }).click();
+          await expect(
+            page.getByRole('tabpanel', { name: 'Agenda' }),
+          ).toBeVisible();
+          await checkWidth(page, path + ' agenda');
+        }
+        if (path === '/app/financials') {
+          await expect(
+            page.getByRole('table', { name: 'Plan payments' }),
+          ).toBeVisible();
+          await openChartTable(page, 'Projected weekly cash flow');
+          await checkWidth(page, path + ' payments and cash flow');
         }
         if (path === '/app/live-ops') {
           await page.getByRole('button', { name: 'Start session' }).click();

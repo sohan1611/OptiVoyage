@@ -1,4 +1,5 @@
 import { GuidedDemoRoot } from '@/components/guided-demo/guided-demo';
+import { calendarSearch } from '@/components/calendar/search';
 import { optimizerSearch } from '@/components/optimizer/search';
 import { LoadingState } from '@/components/ui/loading-state';
 import {
@@ -123,6 +124,17 @@ const ordersRoute = createRoute({
   }),
   component: lazyRouteComponent(() => import('@/pages/orders')),
 });
+const calendarRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: 'calendar',
+  validateSearch: calendarSearch,
+  component: lazyRouteComponent(() => import('@/pages/calendar')),
+});
+const financialsRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: 'financials',
+  component: lazyRouteComponent(() => import('@/pages/financials')),
+});
 const proofRoute = createRoute({
   getParentRoute: () => appRoute,
   path: 'proof',
@@ -158,6 +170,8 @@ const routeTree = rootRoute.addChildren([
     pricingRoute,
     liveOpsRoute,
     ordersRoute,
+    calendarRoute,
+    financialsRoute,
     proofRoute,
     dataSourcesRoute,
     settingsRoute,

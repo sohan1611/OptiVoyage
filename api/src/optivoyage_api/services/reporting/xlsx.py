@@ -160,7 +160,7 @@ def _lines(sheet: Worksheet, plan: PlanResponse) -> None:
         values = line.model_dump()
         values["reasons"] = json.dumps(values["reasons"], ensure_ascii=False)
         _write_row(sheet, row, (values[name] for name in names), formats)
-    totals = {
+    totals: dict[str, ReportValue] = {
         "line_id": "Totals",
         "quantity": plan.metrics.units_bought,
         "spend": plan.metrics.spend,

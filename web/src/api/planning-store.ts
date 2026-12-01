@@ -1,9 +1,15 @@
 import { useCallback, useEffect } from 'react';
-import { useNavigate, useSearch } from '@tanstack/react-router';
+import { useNavigate, useRouter, useSearch } from '@tanstack/react-router';
+import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { create } from 'zustand';
 import { useIdentity } from './identity';
-import { usePlan } from './hooks';
-import { rememberPlan } from '@/lib/plan-library';
+import { queryKeys, usePlan } from './hooks';
+import type { PlanResponse } from './types';
+import { toast } from 'sonner';
+import { ApiError } from './client';
+import { forgetPlan, rememberPlan } from '@/lib/plan-library';
+
+const missingPlanNotice = 'missing-plan';
 
 type PlanningState = {
   budget: number | null;
@@ -19,14 +25,71 @@ useIdentity.subscribe((next, previous) => {
     usePlanningStore.setState({ budget: null });
 });
 
+export const isMissingPlan = (error: unknown) =>
+  error instanceof ApiError && error.status === 404;
+
+export function cachedPlanMissing(client: QueryClient, id: string) {
+  return isMissingPlan(client.getQueryState(queryKeys.plan(id))?.error);
+}
+
+/** Recheck a plan when an action reports its ID is no longer available. */
+export function recheckMissingPlan(
+  client: QueryClient,
+  id: string,
+  error: unknown,
+) {
+  if (isMissingPlan(error))
+    return client.invalidateQueries({
+      queryKey: queryKeys.plan(id),
+      exact: true,
+    });
+}
+
+/** Forgets a plan after a 404 and revalidates estimates that still reference it. */
+export function useMissingPlan(id: string | undefined, error: unknown) {
+  const client = useQueryClient();
+  const missing = Boolean(id && isMissingPlan(error));
+  useEffect(() => {
+    if (!missing || !id) return;
+    forgetPlan(id);
+    toast.info('That plan is no longer on the server', {
+      id: missingPlanNotice,
+      description: 'Demo storage can reset when the server restarts.',
+    });
+    void client.invalidateQueries(
+      {
+        predicate: (query) =>
+          query.queryKey[0] === 'fast-plan' &&
+          !query.state.isInvalidated &&
+          (query.state.data as PlanResponse | undefined)?.plan_id === id,
+      },
+      { cancelRefetch: false },
+    );
+  }, [missing, id, client]);
+  return missing;
+}
+
 /** Reads the active plan from navigation. The store keeps the editable working budget. */
 export function useSelectedPlan() {
   const id = useSearch({ strict: false, select: (search) => search.plan });
   const navigate = useNavigate();
+  const router = useRouter();
   const query = usePlan(id);
   const setBudget = usePlanningStore((state) => state.setBudget);
-  const budget = query.data?.request.budget;
+  const missing = useMissingPlan(id, query.error);
+  const budget = missing ? undefined : query.data?.request.budget;
   const opened = query.error ? undefined : query.data?.plan_id;
+  useEffect(() => {
+    if (!missing || router.state.location.search.plan !== id) return;
+    void navigate({
+      to: '.',
+      search: (search) => ({
+        ...search,
+        plan: search.plan === id ? undefined : search.plan,
+      }),
+      replace: true,
+    });
+  }, [missing, id, navigate, router]);
   useEffect(() => {
     if (opened) rememberPlan(opened);
   }, [opened]);
@@ -42,5 +105,5 @@ export function useSelectedPlan() {
       }),
     [navigate],
   );
-  return { id, query, select };
+  return { id, query, select, missing };
 }

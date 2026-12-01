@@ -2,6 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient } from '@tanstack/react-query';
 import { describe, expect, it, vi } from 'vitest';
+import { toast } from 'sonner';
 import { api } from '@/api/client';
 import * as csv from '@/lib/csv';
 import { meta, mockPlan } from '@/mocks/fixtures';
@@ -68,7 +69,7 @@ describe('Compare plans', () => {
     );
   });
 
-  it('checks saved IDs with GET, shows 404s explicitly, and removes expired entries', async () => {
+  it('checks saved IDs with GET and forgets expired entries without manual removal', async () => {
     const valid = mockPlan({ budget: 25_000_000 });
     plans.set(valid.plan_id, valid);
     rememberPlan(valid.plan_id, meta.dataset);
@@ -76,26 +77,20 @@ describe('Compare plans', () => {
     // Simulate a reload with only browser storage available.
     usePlanLibrary.setState({ entries: readPlanLibrary() });
     const get = vi.spyOn(api, 'plan');
+    const notice = vi.spyOn(toast, 'info');
     openCompare();
     const library = within(
       await screen.findByRole('region', { name: 'Plan library' }),
     );
-    expect(
-      await library.findByText('This plan is no longer on the demo server.'),
-    ).toBeVisible();
-    expect(library.getAllByRole('listitem')[0]).toHaveTextContent(
-      'expired-plan',
+    await waitFor(() =>
+      expect(notice).toHaveBeenCalledWith(
+        'That plan is no longer on the server',
+        expect.objectContaining({ id: 'missing-plan' }),
+      ),
     );
+    expect(library.queryByText('expired-plan')).not.toBeInTheDocument();
     expect(get).toHaveBeenCalledWith('expired-plan', expect.any(AbortSignal));
     expect(get).toHaveBeenCalledWith(valid.plan_id, expect.any(AbortSignal));
-    await userEvent.click(
-      library.getByRole('button', {
-        name: 'Remove expired-plan from plan library',
-      }),
-    );
-    await waitFor(() =>
-      expect(library.queryByText('expired-plan')).not.toBeInTheDocument(),
-    );
     expect(readPlanLibrary().map((entry) => entry.id)).toEqual([valid.plan_id]);
     await userEvent.selectOptions(
       screen.getByRole('combobox', { name: 'Plan A' }),
@@ -104,6 +99,31 @@ describe('Compare plans', () => {
     expect(
       await screen.findByRole('link', { name: 'Open Plan A' }),
     ).toHaveAttribute('href', '/app/command-center?plan=' + valid.plan_id);
+  });
+
+  it('replaces an expired Plan A in the URL without clearing Plan B', async () => {
+    const valid = mockPlan({ budget: 25_000_000 });
+    plans.set(valid.plan_id, valid);
+    rememberPlan('expired-comparison');
+    const { history } = openCompare(`?a=expired-comparison&b=${valid.plan_id}`);
+    expect(
+      await screen.findByRole('link', { name: 'Open Plan B' }),
+    ).toBeVisible();
+    await waitFor(() =>
+      expect(new URLSearchParams(history.location.search).has('a')).toBe(false),
+    );
+    expect(new URLSearchParams(history.location.search).get('b')).toBe(
+      valid.plan_id,
+    );
+    expect(screen.getByRole('combobox', { name: 'Plan A' })).toHaveValue('');
+    expect(screen.getByRole('combobox', { name: 'Plan B' })).toHaveValue(
+      valid.plan_id,
+    );
+    expect(
+      screen.queryByRole('option', { name: 'expired-comparison' }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText(/Unknown plan/)).not.toBeInTheDocument();
+    expect(readPlanLibrary().map(({ id }) => id)).toEqual([valid.plan_id]);
   });
 
   it('caps newest-first storage and tolerates malformed or blocked storage', () => {

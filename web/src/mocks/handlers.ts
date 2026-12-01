@@ -627,7 +627,7 @@ export function createHandlers(browserLatency = false) {
           : problem(
               404,
               'Plan not found',
-              'Create a new plan; this plan ID is not in the current session.',
+              `Unknown plan: ${params.plan_id}`,
               request.url,
             );
       },

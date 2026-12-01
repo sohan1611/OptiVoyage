@@ -223,6 +223,17 @@ describe('Live Operations', () => {
     await screen.findByRole('heading', { name: /Week 9 of 18/ });
     expect(create).not.toHaveBeenCalled();
   });
+  it('drops a restored session whose plan is missing and offers a new session', async () => {
+    const expired = mockPlan({ budget: 25_000_000 });
+    const saved = createSimulation(expired);
+    const { router } = openLive([], saved.session_id);
+    await screen.findByRole('button', { name: 'Start session' });
+    expect(router.state.location.search.session).toBeUndefined();
+    expect(router.state.location.search.plan).toEqual(expect.any(String));
+    expect(router.state.location.search.plan).not.toBe(expired.plan_id);
+    expect(screen.queryByText(/Unknown plan/)).not.toBeInTheDocument();
+  });
+
   it('advances in bounded batches to completion and retains the session URL', async () => {
     const advance = vi.spyOn(api, 'advanceSimSession');
     const view = openLive();

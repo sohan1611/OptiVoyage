@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, ApiError } from './client';
 import { useIdentity } from './identity';
 import { newIdempotencyKey } from './idempotency';
+import { recheckMissingPlan } from './planning-store';
 import type { OrderAction, OrdersParams } from './types';
 
 const listPrefix = ['orders'] as const;
@@ -35,6 +36,7 @@ export function useDraftOrders() {
     mutationFn: (planId: string) =>
       api.draftOrders(planId, newIdempotencyKey()),
     onSuccess: () => client.invalidateQueries({ queryKey: listPrefix }),
+    onError: (error, planId) => recheckMissingPlan(client, planId, error),
   });
 }
 

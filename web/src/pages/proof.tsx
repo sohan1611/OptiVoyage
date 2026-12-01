@@ -36,7 +36,9 @@ export default function Proof() {
   const metadata = useMeta();
   const budget = usePlanningStore((state) => state.budget);
   const selected = useSelectedPlan();
-  const selectedBudget = selected.query.data?.request.budget;
+  const selectedBudget = selected.missing
+    ? undefined
+    : selected.query.data?.request.budget;
   const { accepted, remember } = useJobSession('backtest');
   const tracker = useJob(accepted);
   const report = useBacktest(

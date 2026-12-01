@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import { useDestinations } from '@/api/hooks';
+import { useSelectedPlan } from '@/api/planning-store';
 import { useSupplier, useSuppliers } from '@/api/supplier-hooks';
 import type { ProductKind, SupplierScorecard } from '@/api/types';
 import { PageHeader } from '@/components/layout/page-header';
@@ -46,7 +47,11 @@ const selectStyle =
 const kinds = ['hotel_room', 'flight_block'] as const;
 
 export default function Suppliers() {
-  const { supplier, plan } = useSearch({ from: '/app/suppliers' });
+  const { supplier } = useSearch({ from: '/app/suppliers' });
+  const selected = useSelectedPlan();
+  const plan = selected.missing ? undefined : selected.id;
+  const exposurePlan =
+    selected.query.data && !selected.query.error ? plan : undefined;
   const navigate = useNavigate({ from: '/app/suppliers' });
   const [destination, setDestination] = useState('');
   const [kind, setKind] = useState<ProductKind | ''>('');
@@ -57,9 +62,9 @@ export default function Suppliers() {
   const list = useSuppliers({
     destination_id: destination || undefined,
     kind: kind || undefined,
-    plan_id: plan,
+    plan_id: exposurePlan,
   });
-  const detail = useSupplier(supplier, plan);
+  const detail = useSupplier(supplier, exposurePlan);
   const library = usePlanLibrary((store) => store.entries);
   const close = () =>
     void navigate({

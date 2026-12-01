@@ -1,6 +1,6 @@
 import { Amount } from '@/components/ui/amount';
 import { Link } from '@tanstack/react-router';
-import { ApiError } from '@/api/client';
+import { useMissingPlan } from '@/api/planning-store';
 import { usePlan } from '@/api/hooks';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -21,10 +21,11 @@ function LibraryRow({
 }) {
   const { id, label } = entry;
   const plan = usePlan(id, true);
-  const missing = plan.error instanceof ApiError && plan.error.status === 404;
+  const missing = useMissingPlan(id, plan.error);
   const saved = !plan.error && plan.data;
   const name = label || id;
 
+  if (missing) return null;
   return (
     <li className="grid min-w-0 gap-2 border-b py-3 last:border-b-0">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
@@ -36,11 +37,7 @@ function LibraryRow({
             {solverLabel(saved.solver)}
           </span>
         )}
-        {missing ? (
-          <span role="status" className="text-warning">
-            This plan is no longer on the demo server.
-          </span>
-        ) : plan.error ? (
+        {plan.error ? (
           <>
             <span role="status" className="text-warning">
               Unable to check this plan.

@@ -91,7 +91,7 @@ export function resetPlanLibrary() {
 }
 
 export function forgetPlan(id: string) {
-  saveLibrary(
-    usePlanLibrary.getState().entries.filter((entry) => entry.id !== id),
-  );
+  const { entries } = usePlanLibrary.getState();
+  if (entries.some((entry) => entry.id === id))
+    saveLibrary(entries.filter((entry) => entry.id !== id));
 }

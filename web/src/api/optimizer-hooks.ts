@@ -9,6 +9,7 @@ import { useJobPolling } from './identity';
 import { usePermission } from './identity-hooks';
 import { api, ApiError } from './client';
 import { queryKeys } from './hooks';
+import { cachedPlanMissing } from './planning-store';
 import { rememberPlan } from '@/lib/plan-library';
 import { isJobFinished, subscribeJob } from './job-events';
 import { newIdempotencyKey } from './idempotency';
@@ -49,6 +50,8 @@ export function useFastPlan(input: PlanInput, enabled = true) {
         JSON.parse(settledKey!) as PlanRequest,
         signal,
       );
+      if (cachedPlanMissing(cache, plan.plan_id))
+        cache.setQueryData(queryKeys.plan(plan.plan_id), plan);
       rememberPlan(plan.plan_id, dataset);
       return plan;
     },
@@ -56,6 +59,10 @@ export function useFastPlan(input: PlanInput, enabled = true) {
   });
   return {
     ...query,
+    data:
+      query.data && !cachedPlanMissing(cache, query.data.plan_id)
+        ? query.data
+        : undefined,
     requestKey,
     isUpdating: enabled && (requestKey !== settledKey || query.isFetching),
   };

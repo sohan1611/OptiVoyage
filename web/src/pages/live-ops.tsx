@@ -2,6 +2,8 @@ import { useEffect } from 'react';
 import { useNavigate, useSearch } from '@tanstack/react-router';
 import { useAnalysisPlans } from '@/api/analysis-hooks';
 import { useSimSession } from '@/api/operations-hooks';
+import { usePlan } from '@/api/hooks';
+import { useMissingPlan } from '@/api/planning-store';
 import { PageHeader } from '@/components/layout/page-header';
 import { LiveSession } from '@/components/live-ops/session';
 import { PlanPicker } from '@/components/plan/plan-picker';
@@ -21,18 +23,34 @@ export default function LiveOps() {
   const restored = useSimSession(sessionId);
   const source = useAnalysisPlans(!sessionId);
   const sessionPlanId = restored.data?.plan_id;
+  const sessionPlan = usePlan(sessionPlanId);
+  const sessionPlanMissing = useMissingPlan(sessionPlanId, sessionPlan.error);
   const { select, id, plan } = source;
   useEffect(() => {
-    if (!id && sessionPlanId) select(sessionPlanId, true);
-  }, [id, sessionPlanId, select]);
-  const mismatch = Boolean(id && sessionPlanId && id !== sessionPlanId);
+    if (sessionPlanMissing) {
+      void navigate({
+        search: (search) =>
+          search.session === sessionId
+            ? {
+                ...search,
+                session: undefined,
+                plan: search.plan === sessionPlanId ? undefined : search.plan,
+              }
+            : search,
+        replace: true,
+      });
+    } else if (!id && sessionPlanId) select(sessionPlanId, true);
+  }, [id, navigate, sessionId, sessionPlanId, sessionPlanMissing, select]);
+  const mismatch = Boolean(
+    !sessionPlanMissing && id && sessionPlanId && id !== sessionPlanId,
+  );
   const restoring = Boolean(sessionId && !restored.data);
   const plans = source.plans;
 
   const planPicker = (
     <PlanPicker
       plans={plans}
-      value={id ?? plan?.plan_id ?? ''}
+      value={(source.missing ? undefined : id) ?? plan?.plan_id ?? ''}
       onChange={(value) =>
         void navigate({ search: { plan: value, session: undefined } })
       }
@@ -41,6 +59,7 @@ export default function LiveOps() {
   const ready =
     !mismatch &&
     !restoring &&
+    !sessionPlanMissing &&
     plan &&
     (!sessionId || id) &&
     plan.lines.length > 0;
@@ -66,7 +85,7 @@ export default function LiveOps() {
             ' Open a saved plan from the page switcher.'
           }
         />
-      ) : restoring || !plan || (sessionId && !id) ? (
+      ) : sessionPlanMissing || restoring || !plan || (sessionId && !id) ? (
         <div className="space-y-3">
           <QueryState
             label={sessionId ? 'saved session' : 'plan'}

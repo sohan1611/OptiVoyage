@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, ApiError } from './client';
 import { newIdempotencyKey } from './idempotency';
+import { recheckMissingPlan } from './planning-store';
 import type { BacktestInput, SimActionInput, SimSession } from './types';
 
 export const operationsKeys = {
@@ -97,7 +98,10 @@ export function useSimulation(
       return current;
     },
     onSuccess: save,
-    onError: reconcile,
+    onError: (error, target) =>
+      target === 'start'
+        ? recheckMissingPlan(cache, planId, error)
+        : reconcile(error),
   });
   const revision = session.data?.current_week ?? '';
   const alerts = useQuery({

@@ -5,6 +5,7 @@ import {
   createRoute,
   createRouter,
   RouterProvider,
+  type RouterHistory,
 } from '@tanstack/react-router';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, type RenderResult } from '@testing-library/react';
@@ -15,7 +16,7 @@ export function renderWorkspace(
   component: FunctionComponent,
   cache: QueryClient,
   search = '',
-): RenderResult {
+): RenderResult & { history: RouterHistory } {
   const root = createRootRoute();
   const route = createRoute({
     getParentRoute: () => root,
@@ -28,11 +29,12 @@ export function renderWorkspace(
     routeTree: root.addChildren([route]),
     history,
   });
-  return render(
+  const view = render(
     <QueryClientProvider client={cache}>
       <ThemeProvider>
         <RouterProvider router={router} />
       </ThemeProvider>
     </QueryClientProvider>,
   );
+  return { ...view, history };
 }

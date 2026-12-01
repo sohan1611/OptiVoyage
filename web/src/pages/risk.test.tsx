@@ -3,6 +3,8 @@ import userEvent from '@testing-library/user-event';
 import { QueryClient } from '@tanstack/react-query';
 import { http, HttpResponse } from 'msw';
 import { describe, expect, it, vi } from 'vitest';
+import { toast } from 'sonner';
+import { readPlanLibrary, rememberPlan } from '@/lib/plan-library';
 import { api } from '@/api/client';
 import { usePlanningStore } from '@/api/planning-store';
 import type { PlanResponse } from '@/api/types';
@@ -20,7 +22,7 @@ vi.mock('@/components/charts/EChart', () => ({
     <div role="img" aria-label={ariaLabel} />
   ),
 }));
-function openRisk(cached: PlanResponse[] = []) {
+function openRisk(cached: PlanResponse[] = [], search = '') {
   const cache = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
@@ -32,8 +34,7 @@ function openRisk(cached: PlanResponse[] = []) {
       { updatedAt: index + 1 },
     );
   });
-  renderWorkspace('/app/risk', Risk, cache);
-  return cache;
+  return renderWorkspace('/app/risk', Risk, cache, search);
 }
 const simulate = async () => {
   await userEvent.click(
@@ -69,6 +70,65 @@ describe('Risk Lab', () => {
     ).toBeInTheDocument();
     expect(screen.getByText(/Baseline simulation/)).toBeInTheDocument();
   });
+  it('drops a missing selection and its cached estimate, then selects an available plan', async () => {
+    const valid = mockPlan({ budget: 25_000_000 });
+    const expired = mockPlan({ budget: 50_000_000 });
+    rememberPlan(expired.plan_id);
+    const notice = vi.spyOn(toast, 'info');
+    server.use(
+      http.get(`*/api/v1/plans/${expired.plan_id}`, () =>
+        problem(404, 'Not Found', `Unknown plan: ${expired.plan_id}`),
+      ),
+    );
+    const { history } = openRisk([valid, expired], `?plan=${expired.plan_id}`);
+    await waitFor(() =>
+      expect(new URLSearchParams(history.location.search).get('plan')).toBe(
+        valid.plan_id,
+      ),
+    );
+    expect(screen.getByRole('combobox', { name: 'Plan' })).toHaveValue(
+      valid.plan_id,
+    );
+    expect(
+      screen.queryByRole('option', { name: new RegExp(expired.plan_id) }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText(/Unknown plan/)).not.toBeInTheDocument();
+    expect(readPlanLibrary().map(({ id }) => id)).not.toContain(
+      expired.plan_id,
+    );
+    expect(notice).toHaveBeenCalledWith(
+      'That plan is no longer on the server',
+      expect.objectContaining({ id: 'missing-plan' }),
+    );
+  });
+
+  it('recovers when the server drops the displayed plan before simulation', async () => {
+    const expired = mockPlan({ budget: 50_000_000 });
+    const { history } = openRisk([expired], `?plan=${expired.plan_id}`);
+    const create = vi.spyOn(api, 'fastPlan');
+    const notice = vi.spyOn(toast, 'info');
+    server.use(
+      http.post(
+        '*/api/v1/risk/simulate',
+        () => {
+          plans.delete(expired.plan_id);
+          return problem(404, 'Not Found', `Unknown plan: ${expired.plan_id}`);
+        },
+        { once: true },
+      ),
+    );
+    await simulate();
+    await waitFor(() => expect(notice).toHaveBeenCalled());
+    await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
+    expect(
+      await screen.findByRole('button', { name: 'Simulate 10,000 scenarios' }),
+    ).toBeEnabled();
+    expect(new URLSearchParams(history.location.search).get('plan')).toEqual(
+      expect.any(String),
+    );
+    expect(screen.queryByText(/Unknown plan/)).not.toBeInTheDocument();
+  });
+
   it('shows spend concentration against both plan caps with a warning only for the higher share', async () => {
     const baseline = mockPlan({ budget: 25_000_000 });
     const [a, b] = baseline.lines;

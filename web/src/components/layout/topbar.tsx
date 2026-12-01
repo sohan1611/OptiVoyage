@@ -17,7 +17,10 @@ export function Topbar() {
   const { data: meta } = useMeta();
   const selected = useSelectedPlan();
   const { number_display } = usePlanningPreferences();
-  const budget = selected.id ? selected.query.data?.request.budget : undefined;
+  const budget =
+    selected.id && !selected.missing
+      ? selected.query.data?.request.budget
+      : undefined;
   const pathname = useRouterState({
     select: (state) => state.location.pathname,
   });

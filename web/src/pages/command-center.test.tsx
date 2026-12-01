@@ -5,6 +5,7 @@ import { http, HttpResponse } from 'msw';
 import { describe, expect, it, vi } from 'vitest';
 import { renderWorkspace } from '@/test/render-workspace';
 import { usePlanningStore } from '@/api/planning-store';
+import { api } from '@/api/client';
 import type { PlanRequest, PlanResponse } from '@/api/types';
 import { meta, mockPlan } from '@/mocks/fixtures';
 import { problem } from '@/mocks/handlers';
@@ -14,7 +15,8 @@ import {
   builtInPreferences,
   savePlanningPreferences,
 } from '@/lib/planning-preferences';
-import { rememberPlan } from '@/lib/plan-library';
+import { rememberPlan, usePlanLibrary } from '@/lib/plan-library';
+import { toast } from 'sonner';
 import { formatINR, formatPct } from '@/lib/format';
 import { BuyPlanTable } from '@/components/plan/buy-plan-table';
 import { buildPlanCsv } from '@/components/plan/csv';
@@ -692,5 +694,54 @@ describe('Command Center', () => {
     expect(buildPlanCsv(large.lines).split('\r\n')).toHaveLength(242);
     height.mockRestore();
     width.mockRestore();
+  });
+});
+
+describe('Command Center with a plan the server no longer has', () => {
+  it('forgets the missing plan, explains why and builds a fresh plan', async () => {
+    const notice = vi.spyOn(toast, 'info');
+    rememberPlan('vanished-plan');
+    const created: PlanRequest[] = [];
+    server.use(
+      http.post('*/api/v1/plans', async ({ request }) => {
+        const body = (await request.json()) as PlanRequest;
+        created.push(body);
+        const plan = mockPlan(body);
+        plans.set(plan.plan_id, plan);
+        return HttpResponse.json(plan, { status: 201 });
+      }),
+    );
+    openDesk('?plan=vanished-plan');
+    await ready();
+    expect(created).toHaveLength(1);
+    expect(screen.queryByText(/Unknown plan/)).not.toBeInTheDocument();
+    expect(
+      usePlanLibrary.getState().entries.map((entry) => entry.id),
+    ).not.toContain('vanished-plan');
+    expect(notice).toHaveBeenCalledWith(
+      'That plan is no longer on the server',
+      expect.objectContaining({ id: 'missing-plan' }),
+    );
+  });
+
+  it('builds another plan when a missing library entry is selected after the default loads', async () => {
+    rememberPlan('expired-picker-plan');
+    const create = vi.spyOn(api, 'fastPlan');
+    const { history } = openDesk();
+    await ready();
+    expect(create).toHaveBeenCalledTimes(1);
+    const notice = vi.spyOn(toast, 'info');
+
+    await userEvent.selectOptions(
+      screen.getByRole('combobox', { name: 'Selected plan' }),
+      'expired-picker-plan',
+    );
+    await waitFor(() => expect(notice).toHaveBeenCalled());
+    await waitFor(() => expect(create).toHaveBeenCalledTimes(2));
+    expect(await ready()).toBeVisible();
+    const selected = new URLSearchParams(history.location.search).get('plan');
+    expect(selected).toEqual(expect.any(String));
+    expect(selected).not.toBe('expired-picker-plan');
+    expect(screen.queryByText(/Unknown plan/)).not.toBeInTheDocument();
   });
 });

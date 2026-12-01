@@ -10,7 +10,12 @@ import { api } from './client';
 import { queryKeys, useMeta } from './hooks';
 import { newPlanDefaults } from '@/lib/planning-preferences';
 import { useFastPlan } from './optimizer-hooks';
-import { usePlanningStore, useSelectedPlan } from './planning-store';
+import {
+  cachedPlanMissing,
+  recheckMissingPlan,
+  usePlanningStore,
+  useSelectedPlan,
+} from './planning-store';
 import type { PlanResponse, RiskRequest } from './types';
 
 export const analysisKeys = {
@@ -36,12 +41,16 @@ export function useAnalysisPlans(enabled = true) {
           .filter(
             (query) =>
               ['plan', 'fast-plan'].includes(String(query.queryKey[0])) &&
-              query.state.data,
+              query.state.data &&
+              !cachedPlanMissing(
+                client,
+                (query.state.data as PlanResponse).plan_id,
+              ),
           )
           .sort((a, b) => b.state.dataUpdatedAt - a.state.dataUpdatedAt)
           .map((query) => [query.queryKey, query.state.dataUpdatedAt]),
       ),
-    [cache],
+    [cache, client],
   );
   const serialized = useSyncExternalStore(subscribe, snapshot, snapshot);
   const entries = JSON.parse(serialized) as [readonly unknown[], number][];
@@ -50,7 +59,7 @@ export function useAnalysisPlans(enabled = true) {
     const plan = client.getQueryData<PlanResponse>(key);
     if (plan && !unique.has(plan.plan_id)) unique.set(plan.plan_id, plan);
   }
-  const { id, query, select } = useSelectedPlan();
+  const { id, query, select, missing } = useSelectedPlan();
   const plans = [...unique.values()];
   const metadata = useMeta();
   const budget = usePlanningStore((state) => state.budget);
@@ -64,6 +73,7 @@ export function useAnalysisPlans(enabled = true) {
       Boolean(metadata.data),
   );
   const plan = id ? (query.data ?? unique.get(id)) : plans[0];
+  const error = id ? query.error : plan ? null : (metadata.error ?? fast.error);
   useEffect(() => {
     if (!enabled || id || !plan) return;
     const key = queryKeys.plan(plan.plan_id);
@@ -73,11 +83,12 @@ export function useAnalysisPlans(enabled = true) {
 
   return {
     id,
-    plan,
+    missing,
+    plan: missing ? undefined : plan,
     plans,
     select,
     planCreationBlocked: !id && !plan ? planWrite.reason : undefined,
-    error: id ? query.error : plan ? null : (metadata.error ?? fast.error),
+    error: missing ? null : error,
     retry: () => {
       if (id) void query.refetch();
       else if (metadata.data && planWrite.allowed) void fast.refetch();
@@ -87,8 +98,11 @@ export function useAnalysisPlans(enabled = true) {
 }
 
 export function useSimulateRisk() {
+  const client = useQueryClient();
   return useMutation({
     mutationFn: (request: RiskRequest) => api.simulateRisk(request),
+    onError: (error, request) =>
+      recheckMissingPlan(client, request.plan_id, error),
   });
 }
 export function useStressTests() {

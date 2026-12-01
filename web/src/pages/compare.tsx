@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
-import { ApiError } from '@/api/client';
+import { useMissingPlan } from '@/api/planning-store';
 import { usePlan } from '@/api/hooks';
 import { PageHeader } from '@/components/layout/page-header';
 import { comparePlans, comparisonCsv } from '@/components/plan/comparison';
@@ -18,6 +18,19 @@ export default function Compare() {
   const entries = usePlanLibrary((state) => state.entries);
   const first = usePlan(a, true);
   const second = usePlan(b, true);
+  const aMissing = useMissingPlan(a, first.error);
+  const bMissing = useMissingPlan(b, second.error);
+  useEffect(() => {
+    if (!aMissing && !bMissing) return;
+    void navigate({
+      search: (search) => ({
+        ...search,
+        a: aMissing && search.a === a ? undefined : search.a,
+        b: bMissing && search.b === b ? undefined : search.b,
+      }),
+      replace: true,
+    });
+  }, [a, b, aMissing, bMissing, navigate]);
   const aOpened = first.error ? undefined : first.data?.plan_id;
   const bOpened = second.error ? undefined : second.data?.plan_id;
   useEffect(() => {
@@ -28,8 +41,8 @@ export default function Compare() {
   }, [bOpened]);
 
   const selections = [
-    { key: 'a', label: 'Plan A', id: a, query: first },
-    { key: 'b', label: 'Plan B', id: b, query: second },
+    { key: 'a', label: 'Plan A', id: aMissing ? undefined : a, query: first },
+    { key: 'b', label: 'Plan B', id: bMissing ? undefined : b, query: second },
   ] as const;
   const comparison =
     a !== b &&
@@ -108,11 +121,7 @@ export default function Compare() {
               </select>
             </label>
             {id &&
-              (query.error instanceof ApiError && query.error.status === 404 ? (
-                <p role="status" className="text-sm text-warning">
-                  {label} is no longer on the demo server.
-                </p>
-              ) : query.error || !query.data ? (
+              (query.error || !query.data ? (
                 <QueryState
                   label={label}
                   error={query.error}

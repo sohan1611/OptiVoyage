@@ -1,7 +1,14 @@
 import { useRef, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import { useMe, usePermission } from '@/api/identity-hooks';
 import { useIdentity } from '@/api/identity';
+import { usePlan } from '@/api/hooks';
+import {
+  cachedPlanMissing,
+  useMissingPlan,
+  useSelectedPlan,
+} from '@/api/planning-store';
 import { useDraftOrders, useOrder, useOrders } from '@/api/order-hooks';
 import type { OrderState } from '@/api/types';
 import { usePlanLibrary } from '@/lib/plan-library';
@@ -32,7 +39,13 @@ import {
 } from '@/components/ui/table';
 
 export default function Orders() {
-  const { plan, order } = useSearch({ from: '/app/orders' });
+  const { order } = useSearch({ from: '/app/orders' });
+  const selected = useSelectedPlan();
+  const plan = selected.missing ? undefined : selected.id;
+  const canDraftPlan = Boolean(
+    plan && selected.query.data && !selected.query.error,
+  );
+  const cache = useQueryClient();
   const navigate = useNavigate({ from: '/app/orders' });
   const [selectedFilter, setSelectedFilter] = useState<string>();
   const [state, setState] = useState<OrderState | ''>('');
@@ -42,7 +55,10 @@ export default function Orders() {
   const { data: me } = useMe();
   const signIn = useIdentity((identity) => identity.signIn);
   const draftPermission = usePermission('order:draft');
-  const planFilter = selectedFilter ?? plan ?? '';
+  const filterId = selectedFilter || undefined;
+  const filterPlan = usePlan(filterId);
+  const filterMissing = useMissingPlan(filterId, filterPlan.error);
+  const planFilter = filterMissing ? '' : (selectedFilter ?? plan ?? '');
   const list = useOrders({
     plan_id: planFilter || undefined,
     state: state || undefined,
@@ -61,15 +77,19 @@ export default function Orders() {
   const knownPlans = new Map<string, string>();
   if (plan) knownPlans.set(plan, 'Selected plan · ' + plan);
   for (const entry of library)
-    if (!knownPlans.has(entry.id))
+    if (!knownPlans.has(entry.id) && !cachedPlanMissing(cache, entry.id))
       knownPlans.set(entry.id, entry.label ?? entry.id);
   for (const item of list.data?.items ?? [])
-    if (!knownPlans.has(item.plan_id))
+    if (
+      !knownPlans.has(item.plan_id) &&
+      !cachedPlanMissing(cache, item.plan_id)
+    )
       knownPlans.set(item.plan_id, item.plan_id);
   if (planFilter && !knownPlans.has(planFilter))
     knownPlans.set(planFilter, planFilter);
   const createDrafts = () => {
-    if (!plan || !draftPermission.allowed || create.isPending) return;
+    if (!plan || !canDraftPlan || !draftPermission.allowed || create.isPending)
+      return;
     create.mutate(plan, {
       onSuccess: () => {
         setSelectedFilter(undefined);
@@ -87,7 +107,9 @@ export default function Orders() {
         actions={
           <Button
             onClick={createDrafts}
-            disabled={!plan || !draftPermission.allowed || create.isPending}
+            disabled={
+              !canDraftPlan || !draftPermission.allowed || create.isPending
+            }
             title={
               draftPermission.reason ??
               (!plan ? 'Select a saved plan first.' : undefined)
@@ -108,7 +130,7 @@ export default function Orders() {
           drafts.
         </p>
       )}
-      {create.error && (
+      {create.error && plan && create.variables === plan && (
         <ErrorCard
           error={create.error}
           retry={createDrafts}

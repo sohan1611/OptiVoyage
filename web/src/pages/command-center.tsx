@@ -37,7 +37,7 @@ export default function CommandCenter() {
   const planWrite = usePermission('plan:write');
   const budget = usePlanningStore((state) => state.budget);
   const setBudget = usePlanningStore((state) => state.setBudget);
-  const { id, query } = useSelectedPlan();
+  const { id, query, missing } = useSelectedPlan();
   const recentPlans = usePlanLibrary((state) => state.entries);
   const { line } = useSearch({ from: '/app/command-center' });
   const navigate = useNavigate({ from: '/app/command-center' });
@@ -47,7 +47,7 @@ export default function CommandCenter() {
     metadata.data?.default_budget ?? 50_000_000,
     budget,
   );
-  const plan = query.data;
+  const plan = missing ? undefined : query.data;
   const started = useRef(false);
   const submit = (request: PlanInput, replace = false) => {
     if (!planWrite.allowed) return;
@@ -65,7 +65,11 @@ export default function CommandCenter() {
   const optimize = (value: number, replace = false) =>
     submit({ ...(plan?.request ?? defaults), budget: value }, replace);
   useEffect(() => {
-    if (!planWrite.allowed || !metadata.data || id || started.current) return;
+    if (id) {
+      started.current = false;
+      return;
+    }
+    if (!planWrite.allowed || !metadata.data || started.current) return;
     started.current = true;
     optimize(defaults.budget, true);
   });
@@ -83,8 +87,11 @@ export default function CommandCenter() {
     fieldErrors.exclude_offer_ids ||
     fieldErrors.locked_quantities;
   const error =
-    metadata.error ?? query.error ?? (inlineError ? null : planError);
+    metadata.error ??
+    (missing ? null : query.error) ??
+    (inlineError ? null : planError);
   const loading =
+    missing ||
     metadata.isPending ||
     query.isLoading ||
     (!plan && (isPending || (!planWrite.reason && !planError && !error)));

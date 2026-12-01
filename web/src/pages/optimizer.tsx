@@ -23,7 +23,12 @@ import {
   useFrontier,
   useJob,
 } from '@/api/optimizer-hooks';
-import { usePlanningStore, useSelectedPlan } from '@/api/planning-store';
+import {
+  cachedPlanMissing,
+  useMissingPlan,
+  usePlanningStore,
+  useSelectedPlan,
+} from '@/api/planning-store';
 import { toFrontierRequest, toPlanRequest } from '@/api/requests';
 import type {
   MetaResponse,
@@ -80,7 +85,12 @@ function OptimizerWorkspace({
   const planWrite = usePermission('plan:write');
   const [constraints, setConstraints] = useState(filters);
   const [budgetInvalid, setBudgetInvalid] = useState(false);
-  const { id: selectedId, query: selected, select } = useSelectedPlan();
+  const {
+    id: selectedId,
+    query: selected,
+    select,
+    missing: selectedMissing,
+  } = useSelectedPlan();
   const cache = useQueryClient();
   const metadata = useMeta();
   const destinations = useDestinations();
@@ -111,12 +121,13 @@ function OptimizerWorkspace({
   const exact = useExactPlan();
   const exactSubmission = useJobSession('exact');
   const exactJob = useJob(exactSubmission.accepted);
-  const exactResult = usePlan(
+  const exactPlanId =
     exactJob.data?.status === 'succeeded' &&
-      exactJob.data.result_type === 'plan'
+    exactJob.data.result_type === 'plan'
       ? (exactJob.data.result_id ?? undefined)
-      : undefined,
-  );
+      : undefined;
+  const exactResult = usePlan(exactPlanId);
+  const exactMissing = useMissingPlan(exactPlanId, exactResult.error);
   const [exactOrigin, setExactOrigin] = useState<{
     jobId: string;
     dataset: MetaResponse['dataset'] | undefined;
@@ -131,12 +142,17 @@ function OptimizerWorkspace({
       );
   }, [exactId, exactJobId, exactOrigin]);
   const exactMatches = Boolean(exactSubmission.requestKey === fast.requestKey);
-  const exactPlan = exactMatches ? exactResult.data : undefined;
+  const exactPlan =
+    exactMatches && !exactMissing ? exactResult.data : undefined;
   const holdingPrevious = Boolean(fast.isUpdating || fast.error);
+  const previous =
+    previousPlan && !cachedPlanMissing(cache, previousPlan.plan_id)
+      ? previousPlan
+      : undefined;
   const plan =
     exactPlan ??
-    (holdingPrevious ? (previousPlan ?? fast.data) : fast.data) ??
-    (planWrite.reason ? selected.data : undefined);
+    (holdingPrevious ? (previous ?? fast.data) : fast.data) ??
+    (planWrite.reason && !selectedMissing ? selected.data : undefined);
   useEffect(() => {
     if (selectedId || !plan || fast.isUpdating) return;
     const key = queryKeys.plan(plan.plan_id);
@@ -326,7 +342,7 @@ function OptimizerWorkspace({
               }}
             />
           )}
-          {exactSubmission.accepted && (
+          {exactSubmission.accepted && !exactMissing && (
             <JobProgress
               key={exactSubmission.accepted.job_id}
               accepted={exactSubmission.accepted}
@@ -335,7 +351,7 @@ function OptimizerWorkspace({
               restart={launchExact}
             />
           )}
-          {exactSubmission.accepted && !exactMatches && (
+          {exactSubmission.accepted && !exactMissing && !exactMatches && (
             <div className="flex flex-wrap items-center gap-2 text-xs text-subtle">
               <p>
                 Controls changed since the exact run. Its result applies to the
@@ -367,7 +383,7 @@ function OptimizerWorkspace({
               height={72}
             />
           )}
-          {exactResult.error && (
+          {exactResult.error && !exactMissing && (
             <OptimizerError
               error={exactResult.error}
               retry={() => {

@@ -4,6 +4,7 @@ import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import replace
+from datetime import datetime
 from typing import Any
 
 from fastapi import FastAPI
@@ -33,6 +34,7 @@ from optivoyage_api.services.jobs import JobManager
 from optivoyage_api.services.memory import ComputeGate, release_memory
 from optivoyage_api.services.orders import OrderStore
 from optivoyage_api.services.plans import PlanCache
+from optivoyage_api.services.reporting.data import ReportProvenance
 from optivoyage_api.services.sessions import SessionStore
 from optivoyage_api.settings import Settings, get_settings
 
@@ -77,13 +79,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.database = database
         try:
             store = active_settings.open_dataset()
+            dataset_generated_at = str(store.manifest["generated_at"])
+            context: PlanningContext
             if active_settings.profile == "free":
                 from optivoyage_api.services.snapshot import load_snapshot
 
-                app.state.planning_context = replace(
+                context = replace(
                     load_snapshot(store, active_settings.artifacts_dir),
                     price_extrapolation=active_settings.price_extrapolation,
                 )
+                model_info = context.model_info()
             else:
                 forecaster = active_settings.forecaster
                 if forecaster != "baseline" and load_latest(store) is None:
@@ -95,15 +100,37 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                         "No registered forecaster; using baseline. Run optivoyage bootstrap"
                     )
                     forecaster = "baseline"
-                app.state.planning_context = PlanningContext.build(
+                context = PlanningContext.build(
                     store,
                     forecaster=forecaster,
                     sale_price_calibration=active_settings.sale_price_calibration,
                     price_extrapolation=active_settings.price_extrapolation,
                 )
+                model_info = (
+                    {
+                        "name": "seasonal_naive",
+                        "version": f"baseline-{store.path.name}",
+                        "trained_at": dataset_generated_at,
+                    }
+                    if forecaster == "baseline"
+                    else context.model_info()
+                )
+            app.state.planning_context = context
             app.state.compute_gate = ComputeGate()
             app.state.plan_cache = PlanCache(
-                5 if active_settings.profile == "free" else 50, database
+                5 if active_settings.profile == "free" else 50,
+                database,
+                provenance=ReportProvenance(
+                    dataset=store.config.name,
+                    as_of=store.config.as_of,
+                    simulated=store.manifest.get("dataset_type") != "imported",
+                    dataset_generated_at=datetime.fromisoformat(dataset_generated_at),
+                    model_name=model_info.get("name"),
+                    model_version=model_info.get("version"),
+                    model_trained_at=datetime.fromisoformat(trained_at)
+                    if (trained_at := model_info.get("trained_at"))
+                    else None,
+                ),
             )
             app.state.backtests = BacktestStore(database)
             app.state.sim_sessions = SessionStore(

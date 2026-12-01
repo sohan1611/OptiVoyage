@@ -102,6 +102,11 @@ def test_tenants_cannot_see_each_others_records(tenants: TestClient) -> None:
     plan = plan_id(tenants, acme)
     assert tenants.get(f"{API}/plans/{plan}", headers=acme).status_code == 200
     assert tenants.get(f"{API}/plans/{plan}", headers=globex).status_code == 404
+    for extension in ("pdf", "xlsx"):
+        report = tenants.get(f"{API}/plans/{plan}/report.{extension}", headers=globex)
+        assert report.status_code == 404
+        assert report.headers["content-type"] == "application/problem+json"
+        assert report.json()["detail"] == f"Unknown plan: {plan}"
     other = tenants.post(f"{API}/sim/sessions", json={"plan_id": plan, "seed": 7}, headers=globex)
     assert other.status_code == 404
     session = tenants.post(f"{API}/sim/sessions", json={"plan_id": plan, "seed": 7}, headers=acme)

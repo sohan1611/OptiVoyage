@@ -31,6 +31,9 @@ def resolve_reference(document: dict, value: dict) -> dict:
 
 def assert_schema_parity(expected: dict, actual: dict) -> None:
     """Require identical fields/required sets and any explicitly specified defaults."""
+    if expected.get("format") == "binary":
+        assert actual.get("type") == "string"
+        assert actual.get("format") == "binary"
     assert set(actual.get("properties", {})) == set(expected.get("properties", {}))
     assert set(actual.get("required", [])) == set(expected.get("required", []))
     for name, field in expected.get("properties", {}).items():
@@ -65,8 +68,14 @@ def test_contract(api_settings: Settings) -> None:
             for code, response in operation["responses"].items():
                 expected_response = resolve_reference(contract, response)
                 actual_response = resolve_reference(live, actual["responses"][code])
+                for name, header in expected_response.get("headers", {}).items():
+                    assert actual_response["headers"][name]["schema"] == header["schema"]
                 content = expected_response.get("content", {})
                 assert set(content) <= set(actual_response.get("content", {}))
+                if any(
+                    media.get("schema", {}).get("format") == "binary" for media in content.values()
+                ):
+                    assert set(content) == set(actual_response["content"])
                 for media_type, media in content.items():
                     expected_schema = resolve_reference(contract, media.get("schema", {}))
                     actual_schema = resolve_reference(

@@ -15,15 +15,25 @@ from optivoyage_api.schemas.models import PlanResponse
 from optivoyage_api.security.identity import current, visible
 from optivoyage_api.services import audit
 from optivoyage_api.services.frontiers import with_plan_diagnostics
+from optivoyage_api.services.reporting.data import ReportProvenance
+
+type SavedPlan = tuple[PlanResponse, ReportProvenance | None]
 
 
 class PlanCache:
     """Least-recently-used plan storage, isolated to one application lifespan."""
 
-    def __init__(self, capacity: int = 50, engine: Engine | None = None) -> None:
+    def __init__(
+        self,
+        capacity: int = 50,
+        engine: Engine | None = None,
+        *,
+        provenance: ReportProvenance | None = None,
+    ) -> None:
         self.capacity = capacity
         self.engine = engine
-        self._plans: OrderedDict[str, PlanResponse] = OrderedDict()
+        self._provenance = provenance
+        self._plans: OrderedDict[str, SavedPlan] = OrderedDict()
         self._owners: dict[str, str | None] = {}
         self._lock = Lock()
 
@@ -32,10 +42,9 @@ class PlanCache:
         if self.engine is not None:
             with audit.transaction(self.engine) as session:
                 self._persist(session, plan)
-        self._retain(plan, current().tenant)
+        self._retain(plan, current().tenant, self._provenance)
 
-    @staticmethod
-    def _persist(session: Session, plan: PlanResponse) -> None:
+    def _persist(self, session: Session, plan: PlanResponse) -> None:
         session.add(
             Plan(
                 plan_id=plan.plan_id,
@@ -51,6 +60,9 @@ class PlanCache:
                     "empty_reason": plan.empty_reason,
                     "constraints": [row.model_dump(mode="json") for row in plan.constraints],
                     "excluded": [row.model_dump(mode="json") for row in plan.excluded],
+                    "report_provenance": self._provenance.model_dump(mode="json")
+                    if self._provenance is not None
+                    else None,
                 },
                 allocation=plan.allocation.model_dump(mode="json"),
                 tenant_id=current().tenant,
@@ -92,7 +104,7 @@ class PlanCache:
                 session, "create", "frontier", frontier.frontier_id, {"points": len(plans)}, at=now
             )
         for plan in plans:
-            self._retain(plan, current().tenant)
+            self._retain(plan, current().tenant, self._provenance)
 
     def get_frontier(self, frontier_id: str) -> Frontier | None:
         """Read a durable frontier independently of the process's job records."""
@@ -115,9 +127,11 @@ class PlanCache:
             payload = with_plan_diagnostics(payload, plans)
         return Frontier.model_validate(payload)
 
-    def _retain(self, plan: PlanResponse, owner: str | None) -> None:
+    def _retain(
+        self, plan: PlanResponse, owner: str | None, provenance: ReportProvenance | None
+    ) -> None:
         with self._lock:
-            self._plans[plan.plan_id] = plan
+            self._plans[plan.plan_id] = (plan, provenance)
             self._owners[plan.plan_id] = owner
             self._plans.move_to_end(plan.plan_id)
             while len(self._plans) > self.capacity:
@@ -126,13 +140,18 @@ class PlanCache:
 
     def get(self, plan_id: str) -> PlanResponse | None:
         """Read a response and refresh its recency, or return None for an unknown plan."""
+        saved = self.get_with_provenance(plan_id)
+        return saved[0] if saved is not None else None
+
+    def get_with_provenance(self, plan_id: str) -> SavedPlan | None:
+        """Read a visible plan and its saved forecast cutoff, if the plan recorded it."""
         with self._lock:
-            plan = self._plans.get(plan_id)
-            if plan is not None:
+            saved = self._plans.get(plan_id)
+            if saved is not None:
                 if not visible(self._owners.get(plan_id)):
                     return None
                 self._plans.move_to_end(plan_id)
-                return plan
+                return saved
         if self.engine is None:
             return None
         with Session(self.engine) as session:
@@ -140,6 +159,8 @@ class PlanCache:
             if header is None or not visible(header.tenant_id):
                 return None
             owner = header.tenant_id
+            metadata = header.metrics.get("report_provenance")
+            provenance = ReportProvenance.model_validate(metadata) if metadata is not None else None
             created_at = header.created_at
             if created_at.tzinfo is None:
                 created_at = created_at.replace(tzinfo=UTC)
@@ -161,5 +182,5 @@ class PlanCache:
                     "lines": [line.line for line in lines],
                 }
             )
-        self._retain(plan, owner)
-        return plan
+        self._retain(plan, owner, provenance)
+        return plan, provenance

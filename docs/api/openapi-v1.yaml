@@ -178,6 +178,48 @@ paths:
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
+  /plans/{plan_id}/report.pdf:
+    get:
+      operationId: getPlanReportPdf
+      tags: [plans]
+      summary: Download the saved plan's executive report
+      parameters:
+        - { name: plan_id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Executive plan report
+          headers:
+            Content-Disposition:
+              schema: { type: string }
+          content:
+            application/pdf:
+              schema: { type: string, format: binary }
+        "404":
+          description: Unknown plan
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+  /plans/{plan_id}/report.xlsx:
+    get:
+      operationId: getPlanReportXlsx
+      tags: [plans]
+      summary: Download the saved plan's detailed workbook
+      parameters:
+        - { name: plan_id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Detailed plan workbook
+          headers:
+            Content-Disposition:
+              schema: { type: string }
+          content:
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema: { type: string, format: binary }
+        "404":
+          description: Unknown plan
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
   # ---------------------------------------------------------------- M2 additions
   /forecasts/heatmap:
     get:

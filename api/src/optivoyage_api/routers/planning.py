@@ -1,12 +1,13 @@
 """Versioned metadata, catalog and purchasing endpoints."""
 
-from datetime import datetime
+import re
+from datetime import UTC, datetime
 from os import getenv
-from typing import Annotated
+from typing import Annotated, Literal
 
 import pandas as pd
 from fastapi import APIRouter, Depends, Query, Request
-from starlette.responses import JSONResponse
+from starlette.responses import JSONResponse, Response
 
 from optivoyage import __version__ as engine_version
 from optivoyage.domain.time import week_start
@@ -42,13 +43,18 @@ from optivoyage_api.services.assistant.chat import assistant_capability
 from optivoyage_api.services.free_profile import capabilities, compute, planning_progress
 from optivoyage_api.services.imports import publish_capability
 from optivoyage_api.services.jobs import Commit, JobManager, Progress
-from optivoyage_api.services.plans import PlanCache
+from optivoyage_api.services.plans import PlanCache, SavedPlan
+from optivoyage_api.services.reporting.data import ReportProvenance
+from optivoyage_api.services.reporting.pdf import build_pdf
+from optivoyage_api.services.reporting.xlsx import build_xlsx
 from optivoyage_api.settings import Settings
 
 router = APIRouter()
 Context = Annotated[PlanningContext, Depends(get_context)]
 Cache = Annotated[PlanCache, Depends(get_plan_cache)]
 Jobs = Annotated[JobManager, Depends(get_jobs)]
+PDF = "application/pdf"
+XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 
 @router.get(
@@ -221,7 +227,63 @@ def create_plan(
 )
 def get_plan(plan_id: str, cache: Cache) -> PlanResponse:
     """Read a durable plan through the bounded response cache."""
-    response = cache.get(plan_id)
-    if response is None:
+    return _require_plan(plan_id, cache)[0]
+
+
+def _require_plan(plan_id: str, cache: PlanCache) -> SavedPlan:
+    saved = cache.get_with_provenance(plan_id)
+    if saved is None:
         raise ProblemError(404, "Not Found", f"Unknown plan: {plan_id}")
-    return response
+    return saved
+
+
+def _report_responses(media_type: str, description: str) -> dict[int | str, dict[str, object]]:
+    return {
+        200: {
+            "description": description,
+            "headers": {"Content-Disposition": {"schema": {"type": "string"}}},
+            "content": {media_type: {"schema": {"type": "string", "format": "binary"}}},
+        },
+        **problem_responses(404),
+    }
+
+
+def _attachment(
+    content: bytes,
+    plan: PlanResponse,
+    provenance: ReportProvenance | None,
+    extension: Literal["pdf", "xlsx"],
+) -> Response:
+    safe_id = re.sub(r"[^A-Za-z0-9._-]", "_", plan.plan_id)[:96].strip("._-") or "plan"
+    cutoff = provenance.as_of.isoformat() if provenance is not None else "unknown"
+    filename = f"optivoyage-plan-{safe_id}-{cutoff}.{extension}"
+    return Response(
+        content,
+        media_type=PDF if extension == "pdf" else XLSX,
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@router.get(
+    "/plans/{plan_id}/report.pdf",
+    operation_id="getPlanReportPdf",
+    response_class=Response,
+    responses=_report_responses(PDF, "Executive plan report"),
+)
+def get_plan_report_pdf(plan_id: str, cache: Cache) -> Response:
+    """Download the saved plan's executive report as an A4 PDF."""
+    plan, provenance = _require_plan(plan_id, cache)
+    return _attachment(build_pdf(plan, provenance), plan, provenance, "pdf")
+
+
+@router.get(
+    "/plans/{plan_id}/report.xlsx",
+    operation_id="getPlanReportXlsx",
+    response_class=Response,
+    responses=_report_responses(XLSX, "Detailed plan workbook"),
+)
+def get_plan_report_xlsx(plan_id: str, cache: Cache) -> Response:
+    """Download the saved plan's inventory lines and diagnostics as an Excel workbook."""
+    plan, provenance = _require_plan(plan_id, cache)
+    content = build_xlsx(plan, provenance, generated_at=datetime.now(UTC))
+    return _attachment(content, plan, provenance, "xlsx")

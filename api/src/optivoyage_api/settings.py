@@ -64,6 +64,7 @@ class Settings(BaseSettings):
     max_active_jobs_per_tenant: int = Field(4, ge=1)
     seed: int = 7
     preset: str = "small"
+    timezone: str = "Asia/Kolkata"
     dataset: str | None = None
     forecaster: Literal["auto", "baseline", "lightgbm"] = "auto"
     sale_price_calibration: bool = DEFAULT_SALE_PRICE_CALIBRATION

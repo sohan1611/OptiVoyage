@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 from optivoyage.optimize.distributions import WEIGHTS
-from optivoyage.pricing.curve import PricingInputs, pricing_curve
+from optivoyage.pricing.curve import PricingInputs, markdown_ladder, pricing_curve
 
 
 def test_curve_grid_and_refined_optimal_profit(inputs: PricingInputs) -> None:
@@ -73,7 +73,9 @@ def test_conservative_tail_keeps_guardrails_and_lot_capacity(inputs: PricingInpu
 
 
 def test_markdowns_nonincreasing_and_above_salvage(inputs: PricingInputs) -> None:
-    ladder = pricing_curve(inputs).markdown_ladder
+    curve = pricing_curve(inputs)
+    ladder = curve.markdown_ladder
+    assert ladder == markdown_ladder(curve.optimal_price, inputs.salvage_value)
     assert [step.days_before for step in ladder] == [60, 30, 14, 7, 3]
     assert [step.price for step in ladder] == sorted([step.price for step in ladder], reverse=True)
     assert all(

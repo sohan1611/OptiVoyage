@@ -198,6 +198,25 @@ def optimal_point(inputs: PricingInputs, quantity: int) -> PricingPoint:
     return best
 
 
+def markdown_ladder(price: float, salvage_value: float) -> tuple[MarkdownStep, ...]:
+    """Return conditional INR markdown prices at the standard offsets before travel."""
+    start = max(price, salvage_value)
+    return tuple(
+        MarkdownStep(
+            days,
+            max(salvage_value, start - fraction * (start - salvage_value)),
+            f"Pickup below {pickup}% of expected at {days} days before travel",
+        )
+        for days, fraction, pickup in (
+            (60, 0.0, 50),
+            (30, 0.25, 70),
+            (14, 0.5, 80),
+            (7, 0.75, 90),
+            (3, 1.0, 95),
+        )
+    )
+
+
 def pricing_curve(inputs: PricingInputs) -> PricingCurve:
     """Return 41 price points from 0.7 to 1.4 times market, optimal profit and markdowns.
 
@@ -219,21 +238,6 @@ def pricing_curve(inputs: PricingInputs) -> PricingCurve:
     best = optimal_point(inputs, quantity)
     sales = best.expected_revenue / best.price
     net_cost = quantity * inputs.unit_cost - (quantity - sales) * inputs.salvage_value
-    start = max(best.price, inputs.salvage_value)
-    ladder = tuple(
-        MarkdownStep(
-            days,
-            max(inputs.salvage_value, start - fraction * (start - inputs.salvage_value)),
-            f"Pickup below {pickup}% of expected at {days} days before travel",
-        )
-        for days, fraction, pickup in (
-            (60, 0.0, 50),
-            (30, 0.25, 70),
-            (14, 0.5, 80),
-            (7, 0.75, 90),
-            (3, 1.0, 95),
-        )
-    )
     return PricingCurve(
         inputs.product_id,
         inputs.travel_week,
@@ -243,7 +247,7 @@ def pricing_curve(inputs: PricingInputs) -> PricingCurve:
         best.price,
         inputs.response.elasticity(best.price),
         points,
-        ladder,
+        markdown_ladder(best.price, inputs.salvage_value),
         net_cost / sales if sales > 0 else None,
         None if sales > 0 else "No expected sales at the recommended price.",
         lower,

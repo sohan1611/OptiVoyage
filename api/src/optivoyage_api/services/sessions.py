@@ -8,7 +8,7 @@ from threading import RLock
 from typing import TypeVar, cast
 
 from pydantic import BaseModel, TypeAdapter
-from sqlalchemy import Engine, func, update
+from sqlalchemy import Engine, func, or_, select, update
 from sqlalchemy.orm import Session
 
 from optivoyage.data.store import DatasetStore
@@ -303,6 +303,33 @@ class SessionStore:
             return InventoryLedger.model_validate(
                 self._load(identifier, fresh=True).engine.ledger()
             )
+
+    def plan_ledger(self, plan_id: str, as_of: date) -> tuple[InventoryLedger | None, str | None]:
+        """Read the latest visible ledger snapshot with no revealed week beyond the cutoff."""
+        linked = select(SessionRecord).where(
+            SessionRecord.plan_id == plan_id,
+            or_(SessionRecord.tenant_id.is_(None), SessionRecord.tenant_id == current().tenant),
+        )
+        with Session(self.engine) as session:
+            record = session.scalar(
+                linked.where(
+                    SessionRecord.state["dataset"].as_string() == self.store.path.name,
+                    SessionRecord.state["revealed_week"].as_string() <= as_of.isoformat(),
+                )
+                .order_by(SessionRecord.created_at.desc(), SessionRecord.session_id)
+                .limit(1)
+            )
+            if record is None:
+                exists = session.scalar(linked.with_only_columns(SessionRecord.session_id).limit(1))
+                reason = (
+                    "No linked ledger snapshot is available at the decision cutoff."
+                    if exists
+                    else "No visible live-ops session is linked to the plan."
+                )
+                return None, reason
+            snapshot = record.state
+        engine = OpsSession.from_dict(snapshot, self.store)
+        return InventoryLedger.model_validate(engine.ledger()), None
 
     def apply(
         self,

@@ -9,6 +9,63 @@ info:
 servers:
   - url: /api/v1
 paths:
+  /calendar:
+    get:
+      operationId: getProcurementCalendar
+      tags: [procurement]
+      summary: List point-in-time procurement milestones and projected weekly demand
+      parameters:
+        - { name: plan_id, in: query, schema: { type: string } }
+        - { name: destination_id, in: query, schema: { type: string } }
+        - { name: supplier_id, in: query, schema: { type: string } }
+        - name: from
+          in: query
+          description: Inclusive ISO Monday. Defaults to the decision week.
+          schema: { type: string, format: date }
+        - name: to
+          in: query
+          description: Inclusive ISO Monday. Defaults to the dataset horizon end.
+          schema: { type: string, format: date }
+        - name: kinds
+          in: query
+          description: Repeat to select several calendar item kinds.
+          schema:
+            type: array
+            items: { $ref: "#/components/schemas/CalendarKind" }
+      responses:
+        "200":
+          description: Calendar milestones sorted by date and kind
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProcurementCalendar" }
+        "404":
+          description: Unknown plan
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "422":
+          description: Invalid calendar window or query
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+  /plans/{plan_id}/financials:
+    get:
+      operationId: getPlanFinancials
+      tags: [procurement]
+      summary: Read saved plan economics and projected INR cash flows
+      parameters:
+        - { name: plan_id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Projected plan financials with eligible realized simulation totals
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PlanFinancials" }
+        "404":
+          description: Unknown plan
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
   /health:
     get:
       operationId: getHealth
@@ -1294,6 +1351,127 @@ components:
       description: Replay the original result for the same request during its retention period. A different payload with the same key returns 409.
       schema: { type: string, minLength: 1, maxLength: 128 }
   schemas:
+    CalendarKind:
+      type: string
+      enum: [purchase_window, quote_expiry, release_deadline, markdown, event, demand_peak]
+    CalendarItem:
+      type: object
+      required: [id, kind, week, date, title, detail, status, basis, link]
+      properties:
+        id: { type: string }
+        kind: { $ref: "#/components/schemas/CalendarKind" }
+        week: { type: string, format: date }
+        date: { type: [string, "null"], format: date }
+        title: { type: string }
+        detail: { type: string }
+        destination_id: { type: [string, "null"] }
+        supplier_id: { type: [string, "null"] }
+        product_id: { type: [string, "null"] }
+        plan_id: { type: [string, "null"] }
+        offer_id: { type: [string, "null"] }
+        status: { type: string, enum: [upcoming, due_soon, expired, stale] }
+        basis: { type: string, enum: [observed, catalog, projected] }
+        link: { type: string }
+    CalendarWeek:
+      type: object
+      required: [week]
+      properties:
+        week: { type: string, format: date }
+        demand_index:
+          type: [number, "null"]
+          description: Projected sum of median forecast units for the filtered products.
+    ProcurementCalendar:
+      type: object
+      required: [as_of, timezone, from, to, items, weeks, truncated]
+      properties:
+        as_of: { type: string, format: date }
+        timezone: { type: string }
+        from: { type: string, format: date }
+        to: { type: string, format: date }
+        items: { type: array, items: { $ref: "#/components/schemas/CalendarItem" } }
+        weeks: { type: array, items: { $ref: "#/components/schemas/CalendarWeek" } }
+        truncated: { type: boolean }
+    PaymentTerms:
+      type: string
+      enum: [prepaid, deferred]
+    FinancialSummary:
+      type: object
+      required: [budget, committed_capital, remaining_budget, expected_revenue, expected_cost, expected_refunds, expected_salvage, expected_profit]
+      properties:
+        budget: { type: number }
+        committed_capital: { type: number }
+        remaining_budget: { type: number }
+        expected_revenue:
+          type: number
+          description: Saved expected revenue, including modeled recovery on unsold inventory.
+        expected_cost:
+          type: number
+          description: Nominal acquisition cost, equal to committed capital.
+        expected_refunds: { type: [number, "null"] }
+        expected_salvage: { type: [number, "null"] }
+        expected_profit: { type: number }
+    FinancialReconciliation:
+      type: object
+      required: [identity, basis_adjustment, basis_adjustment_reason, difference]
+      properties:
+        identity: { type: string }
+        basis_adjustment:
+          type: number
+          description: Bridge from nominal revenue less nominal cost to saved expected profit.
+        basis_adjustment_reason: { type: [string, "null"] }
+        difference: { type: number }
+    FinancialPayment:
+      type: object
+      required: [due_date, amount, supplier_id, supplier_name, terms, reason]
+      properties:
+        due_date: { type: [string, "null"], format: date }
+        amount: { type: number }
+        supplier_id: { type: string }
+        supplier_name: { type: string }
+        terms:
+          anyOf:
+            - { $ref: "#/components/schemas/PaymentTerms" }
+            - { type: "null" }
+        reason: { type: [string, "null"] }
+    FinancialCashWeek:
+      type: object
+      required: [week, basis, outflows, unscheduled_outflows, inflows, running_balance]
+      properties:
+        week: { type: string, format: date }
+        basis: { type: string, const: projected }
+        outflows: { type: number }
+        unscheduled_outflows:
+          type: number
+          description: Undated commitments included in outflows as a reserve in the decision week.
+        inflows: { type: number }
+        running_balance: { type: number }
+    FinancialRealized:
+      type: object
+      required: [basis, session_id, revealed_week, cost, revenue, profit]
+      properties:
+        basis: { type: string, const: realized }
+        session_id: { type: string }
+        revealed_week: { type: string, format: date }
+        cost: { type: number }
+        revenue: { type: number }
+        profit: { type: number }
+    PlanFinancials:
+      type: object
+      required: [as_of, currency, basis, realized, realized_reason, summary, reconciliation, not_modeled, payments, cash_flow]
+      properties:
+        as_of: { type: string, format: date }
+        currency: { type: string, const: INR }
+        basis: { type: string, const: projected }
+        realized:
+          anyOf:
+            - { $ref: "#/components/schemas/FinancialRealized" }
+            - { type: "null" }
+        realized_reason: { type: [string, "null"] }
+        summary: { $ref: "#/components/schemas/FinancialSummary" }
+        reconciliation: { $ref: "#/components/schemas/FinancialReconciliation" }
+        not_modeled: { type: object, additionalProperties: { type: string } }
+        payments: { type: array, items: { $ref: "#/components/schemas/FinancialPayment" } }
+        cash_flow: { type: array, items: { $ref: "#/components/schemas/FinancialCashWeek" } }
     Problem:
       type: object
       required: [type, title, status]

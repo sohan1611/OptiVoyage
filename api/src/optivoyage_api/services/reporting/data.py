@@ -47,6 +47,8 @@ class ReportProvenance(BaseModel):
     model_name: str | None
     model_version: str | None
     model_trained_at: datetime | None
+    dataset_hash: str | None = None
+    horizon_end: date | None = None
 
 
 def identity_fields(

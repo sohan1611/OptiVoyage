@@ -24,6 +24,7 @@ from optivoyage_api.routers.intelligence import router as intelligence_router
 from optivoyage_api.routers.m4 import router as m4_router
 from optivoyage_api.routers.orders import router as orders_router
 from optivoyage_api.routers.planning import router
+from optivoyage_api.routers.procurement import router as procurement_router
 from optivoyage_api.schemas.analytics import JobEvent
 from optivoyage_api.security.middleware import IdentityMiddleware, SecurityMiddleware
 from optivoyage_api.services.analytics import ReadCache
@@ -122,7 +123,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 database,
                 provenance=ReportProvenance(
                     dataset=store.config.name,
+                    dataset_hash=store.path.name,
                     as_of=store.config.as_of,
+                    horizon_end=store.config.horizon_end,
                     simulated=store.manifest.get("dataset_type") != "imported",
                     dataset_generated_at=datetime.fromisoformat(dataset_generated_at),
                     model_name=model_info.get("name"),
@@ -212,6 +215,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(m4_router, prefix="/api/v1")
     application.include_router(imports_router, prefix="/api/v1")
     application.include_router(orders_router, prefix="/api/v1")
+    application.include_router(procurement_router, prefix="/api/v1")
     return application
 
 

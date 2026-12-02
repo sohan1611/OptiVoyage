@@ -12,8 +12,22 @@ for (const theme of ['light', 'dark'] as const) {
     await page.setViewportSize({ width, height: 780 });
     await page.addInitScript(
       ({ key, theme }) => {
-        sessionStorage.setItem(key, 'on');
+        sessionStorage.setItem(key, 'google');
         localStorage.setItem('optivoyage-theme', theme);
+        Reflect.set(window, 'google', {
+          accounts: {
+            id: {
+              initialize() {},
+              renderButton(host: HTMLElement, options: { theme: string }) {
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.textContent = 'Sign in with Google';
+                button.dataset.theme = options.theme;
+                host.append(button);
+              },
+            },
+          },
+        });
       },
       { key: 'optivoyage-mock-accounts', theme },
     );
@@ -25,6 +39,12 @@ for (const theme of ['light', 'dark'] as const) {
     await page.getByRole('menuitem', { name: 'Sign in', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'Sign in', exact: true });
     await expect(dialog.getByLabel('Email')).toBeFocused();
+    const google = dialog.getByRole('button', { name: 'Sign in with Google' });
+    await expect(google).toBeVisible();
+    await expect(google).toHaveAttribute(
+      'data-theme',
+      theme === 'dark' ? 'filled_black' : 'outline',
+    );
     const result = await new AxeBuilder({ page }).analyze();
     expect(
       result.violations.filter(({ impact }) =>

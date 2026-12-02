@@ -5,6 +5,7 @@ import {
   clearAccountSession,
   setAccountSession,
   useIdentity,
+  type AccountSignInMethod,
 } from '@/api/identity';
 import { Button } from '@/components/ui/button';
 import {
@@ -16,17 +17,18 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { GoogleButton } from './google-button';
 
 const actions = {
   'sign-in': {
     title: 'Sign in',
-    description: 'Enter the email and password for your workspace.',
+    description: 'Sign in to your workspace.',
     pending: 'Signing in…',
   },
   register: {
     title: 'Create account',
     description:
-      'Create a personal workspace. Use a password of at least 10 characters.',
+      'Create a personal workspace. For email sign-up, use a password of at least 10 characters.',
     pending: 'Creating account…',
   },
   password: {
@@ -35,17 +37,25 @@ const actions = {
       'Use a new password of at least 10 characters. Changing it signs you out of all sessions.',
     pending: 'Changing password…',
   },
+  'set-password': {
+    title: 'Set a password',
+    description:
+      'Use at least 10 characters. Setting a password signs you out of all sessions.',
+    pending: 'Setting password…',
+  },
 };
 
 export type AccountAction = keyof typeof actions;
 
 export function AccountDialog({
   action,
+  googleClientId,
   onClose,
   onReturnFocus,
   onComplete,
 }: {
   action: AccountAction;
+  googleClientId?: string | null;
   onClose: () => void;
   onReturnFocus: () => void;
   onComplete: () => void;
@@ -53,9 +63,43 @@ export function AccountDialog({
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
   const active = useRef<AbortController | undefined>(undefined);
+  const emailInput = useRef<HTMLInputElement>(null);
   useEffect(() => () => active.current?.abort(), []);
   const copy = actions[action];
-  const changingPassword = action === 'password';
+  const passwordAction = action === 'password' || action === 'set-password';
+
+  const run = async (request: (signal: AbortSignal) => Promise<void>) => {
+    if (active.current) return;
+    const controller = new AbortController();
+    active.current = controller;
+    setPending(true);
+    setError('');
+    try {
+      await request(controller.signal);
+    } catch (issue) {
+      if (!controller.signal.aborted)
+        setError(
+          issue instanceof Error
+            ? issue.message
+            : 'The account request failed. Try again.',
+        );
+    } finally {
+      if (!controller.signal.aborted) setPending(false);
+      active.current = undefined;
+    }
+  };
+
+  const signIn = (
+    method: AccountSignInMethod,
+    authenticate: (signal: AbortSignal) => ReturnType<typeof api.loginAccount>,
+  ) =>
+    run(async (signal) => {
+      const identity = useIdentity.getState().session;
+      const session = await authenticate(signal);
+      if (signal.aborted || useIdentity.getState().session !== identity) return;
+      setAccountSession(session, method);
+      onComplete();
+    });
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -71,56 +115,37 @@ export function AccountDialog({
     ))
       input.value = '';
 
-    const controller = new AbortController();
-    const identity = useIdentity.getState().session;
-    active.current = controller;
-    setPending(true);
-    setError('');
-    try {
-      if (changingPassword) {
+    if (passwordAction) {
+      return run(async (signal) => {
+        const identity = useIdentity.getState().session;
         await api.changeAccountPassword(
           {
-            current_password: field('current_password'),
+            current_password:
+              action === 'password' ? field('current_password') : undefined,
             new_password: field('new_password'),
           },
-          controller.signal,
+          signal,
         );
-        if (
-          controller.signal.aborted ||
-          useIdentity.getState().session !== identity
-        )
+        if (signal.aborted || useIdentity.getState().session !== identity)
           return;
         clearAccountSession();
-        toast.success('Password changed. Sign in with your new password.');
-      } else {
-        const authenticate =
-          action === 'register' ? api.registerAccount : api.loginAccount;
-        const session = await authenticate(
-          {
-            email: field('email').trim(),
-            password: field('password'),
-          },
-          controller.signal,
+        toast.success(
+          action === 'set-password'
+            ? 'Password set. Sign in again to continue.'
+            : 'Password changed. Sign in with your new password.',
         );
-        if (
-          controller.signal.aborted ||
-          useIdentity.getState().session !== identity
-        )
-          return;
-        setAccountSession(session);
-      }
-      onComplete();
-    } catch (issue) {
-      if (!controller.signal.aborted)
-        setError(
-          issue instanceof Error
-            ? issue.message
-            : 'The account request failed. Try again.',
-        );
-    } finally {
-      if (!controller.signal.aborted) setPending(false);
-      active.current = undefined;
+        onComplete();
+      });
     }
+
+    const authenticate =
+      action === 'register' ? api.registerAccount : api.loginAccount;
+    return signIn('password', (signal) =>
+      authenticate(
+        { email: field('email').trim(), password: field('password') },
+        signal,
+      ),
+    );
   };
 
   return (
@@ -131,6 +156,12 @@ export function AccountDialog({
       }}
     >
       <DialogContent
+        onOpenAutoFocus={(event) => {
+          if (emailInput.current) {
+            event.preventDefault();
+            emailInput.current.focus();
+          }
+        }}
         onCloseAutoFocus={(event) => {
           event.preventDefault();
           onReturnFocus();
@@ -138,24 +169,37 @@ export function AccountDialog({
       >
         <DialogTitle>{copy.title}</DialogTitle>
         <DialogDescription>{copy.description}</DialogDescription>
+        {!passwordAction && googleClientId && (
+          <GoogleButton
+            clientId={googleClientId}
+            disabled={pending}
+            onCredential={(credential) => {
+              void signIn('google', (signal) =>
+                api.loginGoogle(credential, signal),
+              );
+            }}
+          />
+        )}
         <form
           className="space-y-4"
           onSubmit={(event) => void submit(event)}
           aria-busy={pending}
         >
-          {changingPassword ? (
+          {passwordAction ? (
             <div className="space-y-4">
-              <div className="space-y-2">
-                <Label htmlFor="current-password">Current password</Label>
-                <Input
-                  id="current-password"
-                  type="password"
-                  name="current_password"
-                  autoComplete="current-password"
-                  maxLength={1024}
-                  required
-                />
-              </div>
+              {action === 'password' && (
+                <div className="space-y-2">
+                  <Label htmlFor="current-password">Current password</Label>
+                  <Input
+                    id="current-password"
+                    type="password"
+                    name="current_password"
+                    autoComplete="current-password"
+                    maxLength={1024}
+                    required
+                  />
+                </div>
+              )}
               <div className="space-y-2">
                 <Label htmlFor="new-password">New password</Label>
                 <Input
@@ -174,6 +218,7 @@ export function AccountDialog({
                 <Label htmlFor="account-email">Email</Label>
                 <Input
                   id="account-email"
+                  ref={emailInput}
                   type="email"
                   name="email"
                   autoComplete="username"

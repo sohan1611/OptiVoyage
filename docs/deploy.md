@@ -329,6 +329,7 @@ The API environment is defined in the blueprint:
 | `OPTIVOYAGE_AUTH_MODE` | `accounts`, with optional account sign-in |
 | `OPTIVOYAGE_AUTH_SECRET` | Generated and stored by Render |
 | `OPTIVOYAGE_ALLOW_SIGNUP` | `"true"` to allow personal workspace registration |
+| `OPTIVOYAGE_GOOGLE_CLIENT_ID` | Optional public OAuth web client ID for Google sign-in in accounts mode |
 | `OPTIVOYAGE_JOB_WORKERS` / `OPTIVOYAGE_JOB_QUEUE_CAPACITY` | `1` / `1` in the free profile |
 | `OMP_NUM_THREADS` / `OPENBLAS_NUM_THREADS` | `1` / `1` |
 | `PORT` | Injected by Render; leave it unset manually. Defaults to `8000` locally |
@@ -339,6 +340,25 @@ To switch presets, change both preset variables and **rebuild** the image; a run
 preset change fails with an actionable error. Empty `OPTIVOYAGE_BAKE_PRESET` keeps first-run
 bootstrap behavior for local use. The API uses a single server process; avoid adding
 multiple server workers because job progress is held in process memory.
+
+### Google sign-in
+
+1. In Google Cloud Console, configure the OAuth consent screen for an **External**
+   audience. Set the app name to **OptiVoyage**, enter a support email your team
+   monitors, and add the scopes `openid`, `email` and `profile`.
+2. Under **Credentials**, create an **OAuth client ID** of type **Web application**.
+   Authorize both JavaScript origins.
+   - `https://optivoyage-web.onrender.com`
+   - `http://localhost:5173`
+3. Set `OPTIVOYAGE_GOOGLE_CLIENT_ID` on the Render **optivoyage-api** service to
+   the public client ID. Keep `OPTIVOYAGE_AUTH_MODE=accounts`. The browser receives
+   the ID from `/api/v1/meta`. No client secret is needed.
+   [Google Identity Services setup](https://developers.google.com/identity/gsi/web/guides/get-google-api-clientid)
+
+On the first Google sign-in, a verified email matching an existing password
+account links the Google identity to that workspace. Linking removes the old
+password and revokes existing sessions so an unverified password set during
+registration cannot retain access. [Account linking details](security.md#google-sign-in)
 
 ### Neon Postgres
 

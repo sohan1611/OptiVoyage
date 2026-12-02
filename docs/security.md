@@ -103,10 +103,43 @@ revoked Bearer token returns `401`. `GET /api/v1/meta` reports account sign-in a
   password check. The API stores salted scrypt hashes.
 - `POST /api/v1/auth/login` issues a signed access token for 12 hours. Five failed
   attempts lock an account for 15 minutes. Wrong passwords, unknown accounts and
-  locked accounts receive the same error. Per-client rate limits also apply.
-- `POST /api/v1/auth/password` takes the current and new passwords. It revokes all
-  sessions so the user must sign in again. `POST /api/v1/auth/logout` also revokes
-  all sessions for the caller.
+  locked accounts receive the same error as accounts without a password. Per-client
+  rate limits also apply.
+- `POST /api/v1/auth/password` takes `current_password` and `new_password`.
+  A signed-in account without a password can send just `new_password` to set its
+  first password. Both operations revoke all sessions. `POST /api/v1/auth/logout`
+  also revokes all sessions for the caller.
+
+### Google sign-in
+
+1. In Google Cloud Console, configure an **External** OAuth consent screen with the
+   app name **OptiVoyage**, a support email, and the `openid`, `email` and `profile` scopes.
+2. Under **Credentials**, create an **OAuth client ID** for a **Web application**.
+   Add `https://optivoyage-web.onrender.com` and `http://localhost:5173` as Authorized
+   JavaScript origins.
+3. Set the public ID as `OPTIVOYAGE_GOOGLE_CLIENT_ID` on the Render API service
+   with `OPTIVOYAGE_AUTH_MODE=accounts`. No client secret is needed.
+   [Google Identity Services setup](https://developers.google.com/identity/gsi/web/guides/get-google-api-clientid)
+
+`POST /api/v1/auth/google` exchanges a Google ID token for an OptiVoyage session.
+The API verifies the RS256 signature against Google's cached signing keys and
+checks the audience, issuer, expiry, issue time, subject and verified email.
+Returning users are identified by their Google subject. A first Google sign-in
+links a previously unlinked account with the same lower-cased email. Any
+stored password is removed, all prior sessions are revoked, and the audit trail
+records the link. Password registration does not verify email ownership, so
+retaining the old password would let someone who registered that email before
+its owner keep access.
+
+Google's verified-email claim for a third-party address can reflect earlier
+verification even after mailbox ownership changes. The automatic linking policy
+uses that claim for those addresses too.
+[Google ID token verification](https://developers.google.com/identity/gsi/web/guides/verify-google-id-token)
+
+With public sign-up closed, users can still sign into linked accounts or link
+existing accounts. Google sign-in uses the normal per-client rate limits.
+`GET /api/v1/meta` advertises the capability and public client ID, and
+`GET /api/v1/me` lists the account's configured sign-in methods.
 
 ### Team membership and account recovery
 

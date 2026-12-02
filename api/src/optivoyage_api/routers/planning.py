@@ -69,6 +69,7 @@ def meta(context: Context, request: Request) -> MetaResponse:
     config, manifest = context.store.config, context.store.manifest
     settings: Settings = request.app.state.settings
     accounts_enabled = settings.auth_mode == "accounts"
+    google_client_id = settings.accounts_google_client_id
     simulated = manifest.get("dataset_type") != "imported"
     return MetaResponse(
         dataset=DatasetInfo(
@@ -100,6 +101,8 @@ def meta(context: Context, request: Request) -> MetaResponse:
             "accounts": AccountsCapability(
                 available=accounts_enabled,
                 signup_available=accounts_enabled and settings.allow_signup,
+                google_client_id=google_client_id,
+                google_available=google_client_id is not None,
                 reason=None if accounts_enabled else "Account sign-in is disabled.",
                 alternative=None,
             ),

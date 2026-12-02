@@ -745,6 +745,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/auth/google": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Sign in with a Google Identity Services ID token */
+        post: operations["loginGoogle"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/logout": {
         parameters: {
             query?: never;
@@ -771,7 +788,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Change the account password and revoke all access tokens */
+        /** Set or change the account password and revoke all access tokens */
         post: operations["changeAccountPassword"];
         delete?: never;
         options?: never;
@@ -1198,6 +1215,14 @@ export interface components {
             alternative: string | null;
             /** @description Public registration is available */
             signup_available: boolean;
+            /** @description Public Google web client ID */
+            google_client_id: string | null;
+            /** @description Google sign-in is available */
+            google_available: boolean;
+        };
+        GoogleCredential: {
+            /** Format: password */
+            credential: string;
         };
         Credentials: {
             email: string;
@@ -1205,8 +1230,11 @@ export interface components {
             password: string;
         };
         PasswordChange: {
-            /** Format: password */
-            current_password: string;
+            /**
+             * Format: password
+             * @description Required when the account already has a password
+             */
+            current_password?: string | null;
             /** Format: password */
             new_password: string;
         };
@@ -2667,6 +2695,7 @@ export interface components {
             /** @enum {string} */
             auth_mode: "off" | "token" | "accounts";
             signed_in: boolean;
+            sign_in_methods: ("password" | "google")[];
             email: string | null;
             demo_identity: boolean;
             approval_threshold_inr: number;
@@ -4585,6 +4614,66 @@ export interface operations {
             };
             /** @description Validation error */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    loginGoogle: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GoogleCredential"];
+            };
+        };
+        responses: {
+            /** @description Signed-in account */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountSession"];
+                };
+            };
+            /** @description Invalid Google credential */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Public sign-up is disabled for new accounts */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Validation error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Google sign-in is unavailable */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -3,7 +3,7 @@ import { webcrypto } from 'node:crypto';
 import { QueryClient } from '@tanstack/react-query';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { http } from 'msw';
+import { http, HttpResponse } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '@/api/client';
 import {
@@ -16,11 +16,14 @@ import {
 import { Providers } from '@/app/providers';
 import {
   accountsMockKey,
+  findMockAccount,
+  issueMockSession,
   mockAccountEmail,
   mockAccountPassword,
   mockWorkspace,
 } from '@/mocks/account-fixtures';
 import { problem } from '@/mocks/handlers';
+import { mockMe } from '@/mocks/identity';
 import { server } from '@/mocks/node';
 import { renderWorkspace } from '@/test/render-workspace';
 import { AccountMenu } from './account-menu';
@@ -288,6 +291,171 @@ describe('Workspace accounts', () => {
       expect(
         menu.queryByRole('menuitem', { name: 'Create account' }),
       ).not.toBeInTheDocument();
+    },
+  );
+});
+
+const googleCredential = 'stub-google-id-token';
+const googleScript = 'https://accounts.google.com/gsi/client';
+
+function mockGoogleIdentity() {
+  type GoogleIdentity = NonNullable<Window['google']>['accounts']['id'];
+  let callback: Parameters<GoogleIdentity['initialize']>[0]['callback'];
+  const initialize = vi.fn<GoogleIdentity['initialize']>((options) => {
+    callback = options.callback;
+  });
+  const renderButton = vi.fn<GoogleIdentity['renderButton']>((host) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = 'Sign in with Google';
+    button.addEventListener('click', () =>
+      callback({ credential: googleCredential }),
+    );
+    host.append(button);
+  });
+  vi.stubGlobal('google', { accounts: { id: { initialize, renderButton } } });
+  return { initialize, renderButton };
+}
+
+describe('Google sign-in', () => {
+  it.each(['Sign in', 'Create account'] as const)(
+    'renders Google Identity Services in the %s dialog when available',
+    async (action) => {
+      sessionStorage.setItem(accountsMockKey, 'google');
+      const { initialize, renderButton } = mockGoogleIdentity();
+      openAccountArea();
+      const dialog = await dialogFor(action);
+      expect(
+        await dialog.findByRole('button', { name: 'Sign in with Google' }),
+      ).toBeVisible();
+      expect(initialize.mock.calls[0]?.[0].client_id).toBe(
+        'mock-google-client.apps.googleusercontent.com',
+      );
+      expect(initialize.mock.calls[0]?.[0].callback).toBeTypeOf('function');
+      expect(renderButton).toHaveBeenCalledWith(
+        expect.any(HTMLElement),
+        expect.objectContaining({ theme: 'outline', text: 'signin_with' }),
+      );
+      expect(dialog.getByText('or', { exact: true })).toBeVisible();
+    },
+  );
+
+  it('hides the button and leaves the script unloaded when unavailable', async () => {
+    const { initialize } = mockGoogleIdentity();
+    openAccountArea();
+    const dialog = await dialogFor('Sign in');
+    expect(
+      dialog.queryByRole('button', { name: 'Sign in with Google' }),
+    ).not.toBeInTheDocument();
+    expect(initialize).not.toHaveBeenCalled();
+    expect(document.querySelector(`script[src="${googleScript}"]`)).toBeNull();
+  });
+
+  it('offers email sign-in if the Google script fails to load', async () => {
+    sessionStorage.setItem(accountsMockKey, 'google');
+    openAccountArea();
+    const dialog = await dialogFor('Sign in');
+    const script = document.querySelector(`script[src="${googleScript}"]`);
+    expect(script).not.toBeNull();
+    script?.dispatchEvent(new Event('error'));
+    expect(await dialog.findByRole('status')).toHaveTextContent(
+      'Google sign-in is unavailable',
+    );
+    expect(
+      dialog.queryByRole('button', { name: 'Sign in with Google' }),
+    ).not.toBeInTheDocument();
+    expect(dialog.getByRole('button', { name: /^Sign in$/ })).toBeEnabled();
+  });
+
+  it('exchanges the credential and loads the signed-in account with a first password action', async () => {
+    sessionStorage.setItem(accountsMockKey, 'google');
+    mockGoogleIdentity();
+    const account = findMockAccount(mockAccountEmail);
+    if (!account) throw new Error('The account fixture is missing.');
+    let accepted = false;
+    const bodies: unknown[] = [];
+    const passwordBodies: unknown[] = [];
+    server.use(
+      http.post('*/api/v1/auth/google', async ({ request }) => {
+        expect(request.headers.has('authorization')).toBe(false);
+        bodies.push(await request.json());
+        accepted = true;
+        return HttpResponse.json(issueMockSession(account));
+      }),
+      http.get('*/api/v1/me', ({ request }) => {
+        const me = mockMe(request);
+        return HttpResponse.json({
+          ...me,
+          sign_in_methods: accepted && me.signed_in ? ['google'] : [],
+        });
+      }),
+      http.post('*/api/v1/auth/password', async ({ request }) => {
+        expect(request.headers.get('authorization')).toMatch(
+          /^Bearer mock-account-/,
+        );
+        passwordBodies.push(await request.json());
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+
+    openAccountArea();
+    const dialog = await dialogFor('Sign in');
+    await userEvent.click(
+      await dialog.findByRole('button', { name: 'Sign in with Google' }),
+    );
+    await waitFor(() =>
+      expect(sessionStorage.getItem(accessTokenKey)).toMatch(/^mock-account-/),
+    );
+    expect(bodies).toEqual([{ credential: googleCredential }]);
+    expect(useIdentity.getState().signInMethod).toBe('google');
+    expect(Object.values(sessionStorage)).not.toContain(googleCredential);
+    await waitFor(() => expect(trigger()).toHaveFocus());
+    const menu = await openMenu();
+    expect(await menu.findByText('Signed in with Google')).toBeVisible();
+    await userEvent.click(
+      menu.getByRole('menuitem', { name: 'Set a password' }),
+    );
+    const passwordDialog = within(
+      await screen.findByRole('dialog', { name: 'Set a password' }),
+    );
+    expect(
+      passwordDialog.queryByLabelText('Current password'),
+    ).not.toBeInTheDocument();
+    await userEvent.type(
+      passwordDialog.getByLabelText('New password'),
+      mockAccountPassword,
+    );
+    await userEvent.click(
+      passwordDialog.getByRole('button', { name: 'Set a password' }),
+    );
+    await waitFor(() =>
+      expect(sessionStorage.getItem(accessTokenKey)).toBeNull(),
+    );
+    expect(passwordBodies).toEqual([{ new_password: mockAccountPassword }]);
+    expect(useIdentity.getState().signInMethod).toBeUndefined();
+  });
+
+  it.each([
+    [401, 'Sign in with a valid Google credential.'],
+    [403, 'Public sign-up is disabled.'],
+  ] as const)(
+    'announces a Google error with status %s',
+    async (status, detail) => {
+      sessionStorage.setItem(accountsMockKey, 'google');
+      mockGoogleIdentity();
+      server.use(
+        http.post('*/api/v1/auth/google', () =>
+          problem(status, 'Sign-in failed', detail),
+        ),
+      );
+      openAccountArea();
+      const dialog = await dialogFor('Sign in');
+      await userEvent.click(
+        await dialog.findByRole('button', { name: 'Sign in with Google' }),
+      );
+      expect(await dialog.findByRole('alert')).toHaveTextContent(detail);
+      expect(sessionStorage.getItem(accessTokenKey)).toBeNull();
+      expect(useIdentity.getState().signIn).toBeUndefined();
     },
   );
 });

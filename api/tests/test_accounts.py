@@ -1,12 +1,13 @@
 """Built-in account workflows, tenant boundaries and credential protection."""
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from uuid import UUID
 
 import jwt
 import pytest
+from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
 from sqlalchemy import select
@@ -16,6 +17,7 @@ from optivoyage_api.backup import export_database, restore_database
 from optivoyage_api.db.models import User
 from optivoyage_api.db.session import open_database
 from optivoyage_api.main import create_app
+from optivoyage_api.security.google import GOOGLE_JWKS_URL
 from optivoyage_api.services import accounts as account_service
 from optivoyage_api.settings import Settings
 
@@ -67,9 +69,12 @@ def test_register_login_me_and_demo(accounts: TestClient) -> None:
     assert (demo["tenant"], demo["role"], demo["email"]) == ("demo", "approver", None)
     assert demo["demo_identity"]
     assert not demo["signed_in"]
+    assert demo["sign_in_methods"] == []
     cap = accounts.get(f"{API}/meta").json()["capabilities"]["accounts"]
     assert cap["available"]
     assert cap["signup_available"]
+    assert not cap["google_available"]
+    assert cap["google_client_id"] is None
 
     created = register(accounts, "  Asha@Example.COM ")
     assert set(created) == {"user", "expires_at", "access_token"}
@@ -94,6 +99,7 @@ def test_register_login_me_and_demo(accounts: TestClient) -> None:
     ).json()
     assert (me["user"], me["email"], me["role"]) == (user["id"], user["email"], "admin")
     assert me["signed_in"]
+    assert me["sign_in_methods"] == ["password"]
     assert not me["demo_identity"]
 
     duplicate = accounts.post(
@@ -226,6 +232,7 @@ def test_session_revocation_and_audit(
     with Session(accounts.app.state.database) as database:
         stored = database.scalar(select(User))
         assert stored is not None
+        assert stored.password_hash is not None
         algorithm, n, r, p, salt, digest = stored.password_hash.split("$")
         assert (algorithm, int(n), int(r), int(p)) == ("scrypt", 2**15, 8, 1)
         assert len(bytes.fromhex(salt)) == 16
@@ -354,3 +361,238 @@ def test_backup_restores_accounts(accounts: TestClient, config: Settings, tmp_pa
     with TestClient(create_app(config.model_copy(update={"database_url": restored_url}))) as client:
         session = bearer(login(client, "backup@example.com")["access_token"])
         assert client.get(f"{API}/me", headers=session).json()["email"] == "backup@example.com"
+
+
+GOOGLE_CLIENT_ID = "test-client.apps.googleusercontent.com"
+GOOGLE_PATH = f"{API}/auth/google"
+GOOGLE_KID = "test-google-key"
+
+
+@pytest.fixture
+def google_config(config: Settings) -> Settings:
+    return config.model_copy(update={"google_client_id": GOOGLE_CLIENT_ID})
+
+
+@pytest.fixture
+def google_accounts(google_config: Settings) -> Iterator[TestClient]:
+    with TestClient(create_app(google_config)) as client:
+        yield client
+
+
+@pytest.fixture(scope="module")
+def google_key() -> rsa.RSAPrivateKey:
+    return rsa.generate_private_key(public_exponent=65537, key_size=2048)
+
+
+@pytest.fixture
+def google_jwks(google_key: rsa.RSAPrivateKey, monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    keys = [GOOGLE_KID]
+    calls: list[str] = []
+
+    def fetch(client: jwt.PyJWKClient) -> dict[str, object]:
+        assert client.uri == GOOGLE_JWKS_URL
+        calls.append(client.uri)
+        public = jwt.algorithms.RSAAlgorithm.to_jwk(google_key.public_key(), as_dict=True)
+        return {"keys": [{**public, "alg": "RS256", "use": "sig", "kid": kid} for kid in keys]}
+
+    monkeypatch.setattr(jwt.PyJWKClient, "fetch_data", fetch)
+    return calls
+
+
+@pytest.fixture
+def google_token(google_key: rsa.RSAPrivateKey, google_jwks: list[str]) -> Callable[..., str]:
+    def issue(kid: str = GOOGLE_KID, **overrides: object) -> str:
+        now = datetime.now(UTC)
+        claims: dict[str, object] = {
+            "sub": "10000000123456789",
+            "email": "Google-User@Example.com",
+            "email_verified": True,
+            "iss": "https://accounts.google.com",
+            "aud": GOOGLE_CLIENT_ID,
+            "iat": now,
+            "exp": now + timedelta(minutes=5),
+        }
+        return jwt.encode(
+            {**claims, **overrides}, google_key, algorithm="RS256", headers={"kid": kid}
+        )
+
+    return issue
+
+
+def test_google_enrollment_returning_subject_and_first_password(
+    google_accounts: TestClient, google_token: Callable[..., str], google_jwks: list[str]
+) -> None:
+    client = google_accounts
+    cap = client.get(f"{API}/meta").json()["capabilities"]["accounts"]
+    assert cap["google_available"]
+    assert cap["google_client_id"] == GOOGLE_CLIENT_ID
+    credential = google_token(iss="accounts.google.com")
+    first = client.post(GOOGLE_PATH, json={"credential": credential})
+    assert first.status_code == 200, first.text
+    assert first.headers["cache-control"] == "no-store"
+    assert credential not in first.text
+    created = first.json()
+    assert set(created) == {"access_token", "expires_at", "user"}
+    user = created["user"]
+    assert user["email"] == "google-user@example.com"
+    assert user["tenant"] == f"user-{UUID(user['id']).hex[:12]}"
+    assert user["role"] == "admin"
+    second = client.post(GOOGLE_PATH, json={"credential": google_token(email="other@example.com")})
+    assert second.status_code == 200
+    assert second.json()["user"]["id"] == user["id"]
+    headers = bearer(second.json()["access_token"])
+    assert client.get(f"{API}/me", headers=headers).json()["sign_in_methods"] == ["google"]
+    assert google_jwks == [GOOGLE_JWKS_URL]
+
+    path = f"{API}/auth/password"
+    assert client.post(path, json={"new_password": ORIGINAL}).status_code == 401
+    assert client.post(path, headers=headers, json={"new_password": ORIGINAL}).status_code == 204
+    assert client.get(f"{API}/me", headers=headers).status_code == 401
+    session = bearer(login(client, user["email"])["access_token"])
+    assert client.get(f"{API}/me", headers=session).json()["sign_in_methods"] == [
+        "password",
+        "google",
+    ]
+    audit = client.get(f"{API}/audit", params={"entity": "user"}, headers=session).json()
+    assert audit["verified"]
+    actions = [item["action"] for item in audit["items"]]
+    assert actions.count("create") == 1
+    assert actions.count("google login") == 2
+
+
+def test_google_link_removes_password_and_revokes_old_sessions(
+    google_accounts: TestClient, google_token: Callable[..., str], caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level("INFO", logger="optivoyage_api.access")
+    client = google_accounts
+    email = "google-user@example.com"
+    registered = register(client, email)
+    old_token = str(registered["access_token"])
+    old_headers = bearer(old_token)
+    assert (
+        client.post(
+            f"{API}/auth/password", headers=old_headers, json={"new_password": REPLACEMENT}
+        ).status_code
+        == 401
+    )
+    for _ in range(5):
+        assert (
+            client.post(f"{API}/auth/login", json={"email": email, "password": WRONG}).status_code
+            == 401
+        )
+
+    credential = google_token()
+    linked = client.post(GOOGLE_PATH, json={"credential": credential})
+    assert linked.status_code == 200, linked.text
+    account = linked.json()
+    assert isinstance(registered["user"], dict)
+    assert account["user"]["id"] == registered["user"]["id"]
+    assert credential not in linked.text
+    assert old_token not in linked.text
+    assert client.get(f"{API}/me", headers=old_headers).status_code == 401
+    failed = client.post(f"{API}/auth/login", json={"email": email, "password": ORIGINAL})
+    assert failed.status_code == 401
+    assert failed.json()["detail"] == "Email or password is incorrect"
+    conflict = client.post(GOOGLE_PATH, json={"credential": google_token(sub="different-subject")})
+    assert conflict.status_code == 401
+
+    headers = bearer(account["access_token"])
+    trail = client.get(f"{API}/audit", params={"entity": "user"}, headers=headers)
+    assert trail.json()["verified"]
+    assert {event["action"] for event in trail.json()["items"]} == {
+        "create",
+        "failed login",
+        "google linked; password removed",
+        "google login",
+    }
+    assert all(event["payload"] == {} for event in trail.json()["items"])
+    with Session(client.app.state.database) as session:
+        user = session.scalar(select(User))
+        assert user is not None
+        assert user.google_sub == "10000000123456789"
+        assert user.password_hash is None
+        assert user.token_version == 1
+        assert user.failed_attempts == 0
+        assert user.locked_until is None
+
+    malformed = client.post(GOOGLE_PATH, json={"credential": [credential], credential: True})
+    assert malformed.status_code == 422
+    for secret in (credential, old_token, account["access_token"], ORIGINAL, WRONG):
+        assert secret not in caplog.text
+        assert all(secret not in response.text for response in (trail, failed, conflict, malformed))
+
+
+@pytest.mark.parametrize(
+    "override",
+    [
+        {"aud": "wrong-client"},
+        {"aud": [GOOGLE_CLIENT_ID, "wrong-client"]},
+        {"iss": "https://example.com"},
+        {"email_verified": False},
+        {"email_verified": "true"},
+        {"exp": 1},
+        {"iat": 4_102_444_800},
+        {"sub": ""},
+        {"kid": "unknown-key"},
+    ],
+)
+def test_invalid_google_credentials(
+    google_accounts: TestClient,
+    google_token: Callable[..., str],
+    google_jwks: list[str],
+    override: dict[str, object],
+) -> None:
+    credential = google_token(**override)
+    response = google_accounts.post(GOOGLE_PATH, json={"credential": credential})
+    assert response.status_code == 401
+    assert response.json()["detail"] == "Sign in with a valid Google credential."
+    assert credential not in response.text
+    if "kid" in override:
+        assert google_jwks == [GOOGLE_JWKS_URL, GOOGLE_JWKS_URL]
+
+
+def test_google_rejects_non_rsa_tokens_before_fetching_keys(
+    google_accounts: TestClient, google_jwks: list[str]
+) -> None:
+    credential = jwt.encode({"sub": "unexpected"}, SIGNING_KEY, headers={"kid": GOOGLE_KID})
+    assert google_accounts.post(GOOGLE_PATH, json={"credential": credential}).status_code == 401
+    assert google_jwks == []
+
+
+@pytest.mark.parametrize("mode", ["accounts", "off"])
+def test_google_not_configured(config: Settings, mode: str) -> None:
+    client_id = GOOGLE_CLIENT_ID if mode == "off" else None
+    with TestClient(
+        create_app(config.model_copy(update={"auth_mode": mode, "google_client_id": client_id}))
+    ) as client:
+        response = client.post(GOOGLE_PATH, json={"credential": "mock-id-token"})
+        assert response.status_code == 503
+        assert response.json()["detail"] == "Google sign-in is not configured."
+        cap = client.get(f"{API}/meta").json()["capabilities"]["accounts"]
+        assert not cap["google_available"]
+        assert cap["google_client_id"] is None
+
+
+def test_google_link_and_return_when_signup_closed(
+    google_config: Settings, google_token: Callable[..., str]
+) -> None:
+    with TestClient(create_app(google_config)) as client:
+        register(client, "google-user@example.com")
+    restricted = google_config.model_copy(update={"allow_signup": False})
+    with TestClient(create_app(restricted)) as client:
+        for _ in range(2):
+            assert client.post(GOOGLE_PATH, json={"credential": google_token()}).status_code == 200
+        response = client.post(
+            GOOGLE_PATH,
+            json={"credential": google_token(sub="fresh-subject", email="fresh@example.com")},
+        )
+        assert response.status_code == 403
+        assert response.json()["title"] == "Sign-up disabled"
+
+
+def test_google_uses_client_write_rate_limit(google_config: Settings) -> None:
+    restricted = google_config.model_copy(update={"rate_limit_writes_per_minute": 1})
+    with TestClient(create_app(restricted)) as client:
+        for status in (401, 429):
+            response = client.post(GOOGLE_PATH, json={"credential": "invalid-google-token"})
+            assert response.status_code == status

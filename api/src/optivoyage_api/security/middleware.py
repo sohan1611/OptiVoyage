@@ -232,6 +232,9 @@ class IdentityMiddleware:
         if scope["type"] != "http" or scope.get("method") == "OPTIONS":
             await self.app(scope, receive, send)
             return
+        if path == "/api/v1/auth/google" and scope.get("method") == "POST":
+            await self.app(scope, receive, send)
+            return
         headers = {
             name.decode("latin-1").lower(): value.decode("latin-1")
             for name, value in scope.get("headers", [])

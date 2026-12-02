@@ -164,6 +164,8 @@ export const meta: MetaResponse = {
     accounts: {
       available: false,
       signup_available: false,
+      google_available: false,
+      google_client_id: null,
       reason: 'Account sign-in is disabled.',
       alternative: null,
     },

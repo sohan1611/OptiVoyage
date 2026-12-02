@@ -129,6 +129,8 @@ export const api = {
     unwrap(await client.POST('/auth/register', { body, signal })),
   loginAccount: async (body: Credentials, signal?: AbortSignal) =>
     unwrap(await client.POST('/auth/login', { body, signal })),
+  loginGoogle: async (credential: string, signal?: AbortSignal) =>
+    unwrap(await client.POST('/auth/google', { body: { credential }, signal })),
   logoutAccount: async () => assertOk(await client.POST('/auth/logout')),
   changeAccountPassword: async (body: PasswordChange, signal?: AbortSignal) =>
     assertOk(await client.POST('/auth/password', { body, signal })),

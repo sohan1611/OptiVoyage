@@ -114,9 +114,11 @@ class BuildInfo(BaseModel):
 
 
 class AccountsCapability(Capability):
-    """Availability of local sign-in and open registration."""
+    """Availability of account sign-in, open registration and Google sign-in."""
 
     signup_available: bool
+    google_client_id: str | None
+    google_available: bool
 
 
 class MetaResponse(BaseModel):

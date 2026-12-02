@@ -84,7 +84,9 @@ export async function requestWithRecovery(request: Request): Promise<Response> {
   const path = new URL(request.url).pathname;
   const credentials =
     request.method === 'POST' &&
-    (path.endsWith('/auth/login') || path.endsWith('/auth/register'));
+    ['/auth/login', '/auth/register', '/auth/google'].some((route) =>
+      path.endsWith(route),
+    );
   if (credentials) request.headers.delete('Authorization');
   else if (token) request.headers.set('Authorization', 'Bearer ' + token);
   else if (mode !== 'token') request.headers.set(demoRoleHeader, demoRole);

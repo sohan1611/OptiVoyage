@@ -12,9 +12,11 @@ from sqlalchemy.orm import Session
 from optivoyage_api.db.models import User
 from optivoyage_api.errors import ProblemError
 from optivoyage_api.schemas.accounts import AccountSession, UserAccount, UserUpdate
+from optivoyage_api.security.google import GoogleVerifier, invalid_google_credential
 from optivoyage_api.security.identity import (
     ROLES,
     Principal,
+    SignInMethod,
     current,
     invalid_access_token,
 )
@@ -31,6 +33,11 @@ _EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 _ANONYMOUS = Principal("demo", "anonymous", "buyer", "off")
 
 
+def google_unavailable() -> ProblemError:
+    """Explain why Google sign-in is unavailable on this deployment."""
+    return ProblemError(503, "Service Unavailable", "Google sign-in is not configured.")
+
+
 def _utc(value: datetime | None) -> datetime | None:
     if value is None:
         return None
@@ -41,7 +48,14 @@ def _principal(user: User) -> Principal:
     role = next((role for role in ROLES if role == user.role), None)
     if role is None:
         raise invalid_access_token()
-    return Principal(user.tenant, str(user.id), role, "accounts", user.email, user.token_version)
+    methods: list[SignInMethod] = []
+    if user.password_hash is not None:
+        methods.append("password")
+    if user.google_sub is not None:
+        methods.append("google")
+    return Principal(
+        user.tenant, str(user.id), role, "accounts", user.email, user.token_version, tuple(methods)
+    )
 
 
 def _account(user: User) -> UserAccount:
@@ -60,12 +74,14 @@ def _by_email(session: Session, email: str) -> User | None:
 
 
 class AccountStore:
-    """Manage local accounts with database-backed session versions and lockouts."""
+    """Manage accounts with database-backed session versions and password lockouts."""
 
     def __init__(self, engine: Engine, settings: Settings) -> None:
         self.engine = engine
         self.settings = settings
         self.bootstrap_email = settings.bootstrap_admin_email.strip().lower()
+        client_id = settings.accounts_google_client_id
+        self._google = GoogleVerifier(client_id) if client_id else None
 
     def _session(self, user: User, now: datetime) -> AccountSession:
         expires_at = now.replace(microsecond=0) + ACCESS_LIFETIME
@@ -85,6 +101,33 @@ class AccountStore:
         )
         return AccountSession(access_token=token, expires_at=expires_at, user=_account(user))
 
+    @staticmethod
+    def _create(
+        session: Session,
+        email: str,
+        now: datetime,
+        *,
+        password_hash: str | None = None,
+        google_sub: str | None = None,
+    ) -> User:
+        identifier = uuid4()
+        user = User(
+            id=identifier,
+            email=email,
+            password_hash=password_hash,
+            google_sub=google_sub,
+            tenant=f"user-{identifier.hex[:12]}",
+            role="admin",
+            created_at=now,
+            last_login_at=now,
+            failed_attempts=0,
+            token_version=0,
+        )
+        session.add(user)
+        principal = _principal(user)
+        audit.record(session, "create", "user", principal.user, {}, at=now, principal=principal)
+        return user
+
     def register(self, email: str, password: str) -> AccountSession:
         """Create and sign in a personal workspace admin when public signup is enabled."""
         if not self.settings.allow_signup:
@@ -96,21 +139,52 @@ class AccountStore:
         with audit.transaction(self.engine) as session:
             if email == self.bootstrap_email or _by_email(session, email) is not None:
                 raise ProblemError(409, "Account unavailable", "This email cannot be registered.")
-            identifier, now = uuid4(), datetime.now(UTC)
-            user = User(
-                id=identifier,
-                email=email,
-                password_hash=encoded,
-                tenant=f"user-{identifier.hex[:12]}",
-                role="admin",
-                created_at=now,
-                last_login_at=now,
-                failed_attempts=0,
-                token_version=0,
-            )
-            session.add(user)
+            now = datetime.now(UTC)
+            user = self._create(session, email, now, password_hash=encoded)
+            return self._session(user, now)
+
+    def login_google(self, credential: str) -> AccountSession:
+        """Sign in by Google subject, link an existing email, or enroll a workspace admin."""
+        if self._google is None:
+            raise google_unavailable()
+        subject, email = self._google.verify(credential)
+        email = email.strip().lower()
+        if len(email) > 254 or not _EMAIL.fullmatch(email):
+            raise invalid_google_credential()
+        with audit.transaction(self.engine) as session:
+            now = datetime.now(UTC)
+            user = session.scalar(select(User).where(User.google_sub == subject))
+            if user is None:
+                user = _by_email(session, email)
+                if user is None:
+                    if not self.settings.allow_signup:
+                        raise ProblemError(403, "Sign-up disabled", "Public sign-up is disabled.")
+                    if email == self.bootstrap_email:
+                        raise invalid_google_credential()
+                    user = self._create(session, email, now, google_sub=subject)
+                else:
+                    if user.google_sub is not None:
+                        raise invalid_google_credential()
+                    user.google_sub = subject
+                    user.password_hash = None
+                    user.token_version += 1
+                    user.failed_attempts = 0
+                    user.locked_until = None
+                    principal = _principal(user)
+                    audit.record(
+                        session,
+                        "google linked; password removed",
+                        "user",
+                        principal.user,
+                        {},
+                        at=now,
+                        principal=principal,
+                    )
+            user.last_login_at = now
             principal = _principal(user)
-            audit.record(session, "create", "user", principal.user, {}, at=now, principal=principal)
+            audit.record(
+                session, "google login", "user", principal.user, {}, at=now, principal=principal
+            )
             return self._session(user, now)
 
     def login(self, email: str, password: str) -> AccountSession:
@@ -140,7 +214,7 @@ class AccountStore:
                         session, "login", "user", principal.user, {}, at=now, principal=principal
                     )
                     return self._session(user, now)
-                if not locked and encoded == user.password_hash:
+                if not locked and encoded is not None and encoded == user.password_hash:
                     user.failed_attempts = (
                         1 if locked_until is not None else user.failed_attempts + 1
                     )
@@ -207,11 +281,11 @@ class AccountStore:
             user.token_version += 1
             audit.record(session, "logout", "user", str(user.id), {})
 
-    def change_password(self, current_password: str, new_password: str) -> None:
-        """Replace the verified caller's password and revoke all their sessions."""
+    def change_password(self, current_password: str | None, new_password: str) -> None:
+        """Set or replace the verified caller's password and revoke all their sessions."""
         with Session(self.engine) as session:
             previous = self._authenticated(session).password_hash
-        if not verify_password(current_password, previous):
+        if previous is not None and not verify_password(current_password or "", previous):
             raise ProblemError(401, "Unauthorized", "Current password is incorrect.")
         encoded = hash_password(new_password)
         with audit.transaction(self.engine) as session:

@@ -53,6 +53,7 @@ export function AccountMenu() {
   const accounts = useAccountsCapability();
   const mode = useIdentity((state) => state.mode);
   const signIn = useIdentity((state) => state.signIn);
+  const signedInWith = useIdentity((state) => state.signInMethod);
   const [dialog, setDialog] = useState<AccountAction | 'token'>();
   const [signingOut, setSigningOut] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -72,6 +73,13 @@ export function AccountMenu() {
   const prompt = useRef<HTMLButtonElement>(null);
   const available = accounts?.available === true;
   const signedIntoAccount = me?.auth_mode === 'accounts' && me.signed_in;
+  const signInMethods = me?.sign_in_methods ?? [];
+  const hasGoogle = signInMethods.includes('google');
+  const hasPassword = signInMethods.includes('password');
+  const googleOnly = hasGoogle && !hasPassword;
+  const method =
+    signInMethods.find((candidate) => candidate === signedInWith) ??
+    (signInMethods.length === 1 ? signInMethods[0] : undefined);
   const tokenMode = mode === 'token' && !available;
   const showDialog = (
     action?: AccountAction | 'token',
@@ -162,6 +170,15 @@ export function AccountMenu() {
               <p className="text-xs font-normal text-subtle">
                 {signedIntoAccount ? 'Workspace' : 'Tenant'} {me.tenant}
               </p>
+              {signedIntoAccount && (hasGoogle || hasPassword) && (
+                <p className="text-xs font-normal text-subtle">
+                  {method === 'google'
+                    ? 'Signed in with Google'
+                    : method === 'password'
+                      ? 'Signed in with a password'
+                      : 'Google and password sign-in enabled'}
+                </p>
+              )}
             </DropdownMenuLabel>
           ) : (
             <DropdownMenuLabel>
@@ -202,8 +219,12 @@ export function AccountMenu() {
           )}
           {signedIntoAccount ? (
             <>
-              <DropdownMenuItem onSelect={() => showDialog('password')}>
-                Change password
+              <DropdownMenuItem
+                onSelect={() =>
+                  showDialog(googleOnly ? 'set-password' : 'password')
+                }
+              >
+                {googleOnly ? 'Set a password' : 'Change password'}
               </DropdownMenuItem>
               <DropdownMenuItem
                 disabled={signingOut}
@@ -311,6 +332,9 @@ export function AccountMenu() {
         <AccountDialog
           key={dialog}
           action={dialog}
+          googleClientId={
+            accounts?.google_available ? accounts.google_client_id : null
+          }
           onClose={() => showDialog()}
           onReturnFocus={returnFocus}
           onComplete={complete}

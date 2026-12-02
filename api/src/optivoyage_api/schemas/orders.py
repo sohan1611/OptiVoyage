@@ -7,6 +7,7 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 from optivoyage_api.schemas.models import ProductKind
+from optivoyage_api.security.identity import SignInMethod
 
 SUBMISSION_DISABLED = (
     "Supplier submission is disabled: no authorized supplier integration is connected. "
@@ -117,6 +118,7 @@ class Me(BaseModel):
     permissions: list[str]
     auth_mode: Literal["off", "token", "accounts"]
     signed_in: bool
+    sign_in_methods: tuple[SignInMethod, ...]
     email: str | None
     demo_identity: bool
     approval_threshold_inr: float

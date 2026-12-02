@@ -9,11 +9,12 @@ from optivoyage_api.errors import ProblemError, problem_responses
 from optivoyage_api.schemas.accounts import (
     AccountSession,
     Credentials,
+    GoogleCredential,
     PasswordChange,
     UserAccount,
     UserUpdate,
 )
-from optivoyage_api.services.accounts import AccountStore
+from optivoyage_api.services.accounts import AccountStore, google_unavailable
 
 router = APIRouter(tags=["accounts"])
 
@@ -49,6 +50,18 @@ def login(body: Credentials, response: Response, accounts: Accounts) -> AccountS
 
 
 @router.post(
+    "/auth/google", operation_id="loginGoogle", responses=problem_responses(401, 403, 422, 503)
+)
+def login_google(body: GoogleCredential, response: Response, request: Request) -> AccountSession:
+    """Exchange a verified Google ID token for an account session."""
+    accounts = cast(AccountStore | None, getattr(request.app.state, "accounts", None))
+    if accounts is None:
+        raise google_unavailable()
+    response.headers["Cache-Control"] = "no-store"
+    return accounts.login_google(body.credential.get_secret_value())
+
+
+@router.post(
     "/auth/logout",
     status_code=204,
     operation_id="logoutAccount",
@@ -66,9 +79,10 @@ def logout(accounts: Accounts) -> None:
     responses=problem_responses(401, 404, 422),
 )
 def change_password(body: PasswordChange, accounts: Accounts) -> None:
-    """Change the caller's password and revoke all access tokens for the account."""
+    """Set or change the caller's password and revoke all of the account's access tokens."""
     accounts.change_password(
-        body.current_password.get_secret_value(), body.new_password.get_secret_value()
+        body.current_password.get_secret_value() if body.current_password is not None else None,
+        body.new_password.get_secret_value(),
     )
 
 

@@ -21,12 +21,20 @@ class Credentials(BaseModel):
     password: Password
 
 
-class PasswordChange(BaseModel):
-    """A replacement password authorized by the current password."""
+class GoogleCredential(BaseModel):
+    """An ID token returned by Google Identity Services."""
 
     model_config = ConfigDict(extra="forbid")
 
-    current_password: Password
+    credential: SecretStr
+
+
+class PasswordChange(BaseModel):
+    """A new password, with the current password required when one exists."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    current_password: Password | None = None
     new_password: Password
 
 

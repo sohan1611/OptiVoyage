@@ -32,6 +32,7 @@ export function mockMe(request: Request): Me {
     permissions: permissions[account?.role ?? selected],
     auth_mode: accounts ? 'accounts' : 'off',
     signed_in: Boolean(account),
+    sign_in_methods: account ? ['password'] : [],
     email: account?.email ?? null,
     demo_identity: !account,
     approval_threshold_inr: mockApprovalThreshold,

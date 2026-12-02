@@ -64,6 +64,7 @@ class Settings(BaseSettings):
     auth_tokens: list[AuthToken] = Field(default_factory=list)
     auth_secret: SecretStr = SecretStr("")
     allow_signup: bool = True
+    google_client_id: str | None = None
     bootstrap_admin_email: str = ""
     approval_threshold_inr: float = Field(1_000_000, gt=0, allow_inf_nan=False)
     max_active_jobs_per_tenant: int = Field(4, ge=1)
@@ -86,6 +87,13 @@ class Settings(BaseSettings):
     assistant_per_client_per_minute: int = Field(6, ge=1)
     assistant_per_client_per_day: int = Field(60, ge=1)
     assistant_server_per_day: int = Field(300, ge=1)
+
+    @property
+    def accounts_google_client_id(self) -> str | None:
+        """Expose Google sign-in configuration only when account sign-in is enabled."""
+        if self.auth_mode != "accounts" or self.google_client_id is None:
+            return None
+        return self.google_client_id.strip() or None
 
     def assistant_endpoints(self) -> tuple[AssistantEndpoint, ...]:
         """Return fully configured chat endpoint slots in fallback order."""

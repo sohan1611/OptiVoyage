@@ -21,6 +21,7 @@ from optivoyage_api.errors import ProblemError
 from optivoyage_api.settings import AuthToken, Settings
 
 type Role = Literal["buyer", "analyst", "approver", "admin"]
+type SignInMethod = Literal["password", "google"]
 ROLES: tuple[Role, ...] = ("buyer", "analyst", "approver", "admin")
 DEMO_TENANT = "demo"
 DEMO_ROLE_HEADER = "x-optivoyage-demo-role"
@@ -61,6 +62,7 @@ class Principal:
     mode: Literal["off", "token", "accounts"]
     email: str | None = None
     token_version: int | None = None
+    sign_in_methods: tuple[SignInMethod, ...] = ()
 
     @property
     def permissions(self) -> frozenset[str]:

@@ -1167,6 +1167,42 @@ paths:
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
+  /auth/google:
+    post:
+      operationId: loginGoogle
+      tags: [accounts]
+      summary: Sign in with a Google Identity Services ID token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/GoogleCredential' }
+      responses:
+        "200":
+          description: Signed-in account
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AccountSession' }
+        "401":
+          description: Invalid Google credential
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        "403":
+          description: Public sign-up is disabled for new accounts
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        "422":
+          description: Validation error
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        "503":
+          description: Google sign-in is unavailable
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
   /auth/logout:
     post:
       operationId: logoutAccount
@@ -1189,7 +1225,7 @@ paths:
     post:
       operationId: changeAccountPassword
       tags: [accounts]
-      summary: Change the account password and revoke all access tokens
+      summary: Set or change the account password and revoke all access tokens
       requestBody:
         required: true
         content:
@@ -1791,12 +1827,20 @@ components:
         build: { $ref: '#/components/schemas/BuildInfo' }
     AccountsCapability:
       type: object
-      required: [available, reason, alternative, signup_available]
+      required: [available, reason, alternative, signup_available, google_client_id, google_available]
       properties:
         available: { type: boolean, description: Sign-in is available }
         reason: { type: [string, 'null'] }
         alternative: { type: [string, 'null'] }
         signup_available: { type: boolean, description: Public registration is available }
+        google_client_id: { type: [string, 'null'], description: Public Google web client ID }
+        google_available: { type: boolean, description: Google sign-in is available }
+    GoogleCredential:
+      type: object
+      required: [credential]
+      additionalProperties: false
+      properties:
+        credential: { type: string, format: password, writeOnly: true }
     Credentials:
       type: object
       required: [email, password]
@@ -1806,10 +1850,10 @@ components:
         password: { type: string, format: password, writeOnly: true, minLength: 1, maxLength: 1024 }
     PasswordChange:
       type: object
-      required: [current_password, new_password]
+      required: [new_password]
       additionalProperties: false
       properties:
-        current_password: { type: string, format: password, writeOnly: true, minLength: 1, maxLength: 1024 }
+        current_password: { type: [string, 'null'], format: password, writeOnly: true, minLength: 1, maxLength: 1024, description: Required when the account already has a password }
         new_password: { type: string, format: password, writeOnly: true, minLength: 10, maxLength: 1024 }
     UserAccount:
       type: object
@@ -3100,7 +3144,7 @@ components:
     Me:
       type: object
       description: The caller's sign-in state, tenant, role and permissions.
-      required: [tenant, user, role, permissions, auth_mode, signed_in, email, demo_identity, approval_threshold_inr]
+      required: [tenant, user, role, permissions, auth_mode, signed_in, sign_in_methods, email, demo_identity, approval_threshold_inr]
       properties:
         tenant: {type: string}
         user: {type: string}
@@ -3108,6 +3152,7 @@ components:
         permissions: {items: {type: string}, type: array}
         auth_mode: {type: string, enum: ['off', token, accounts]}
         signed_in: {type: boolean}
+        sign_in_methods: {type: array, items: {type: string, enum: [password, google]}}
         email: {type: [string, 'null']}
         demo_identity: {type: boolean}
         approval_threshold_inr: {type: number}

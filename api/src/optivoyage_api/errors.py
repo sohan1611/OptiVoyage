@@ -17,6 +17,7 @@ _ACCOUNT_FIELDS = {
     "id",
     "email",
     "password",
+    "credential",
     "current_password",
     "new_password",
     "tenant",

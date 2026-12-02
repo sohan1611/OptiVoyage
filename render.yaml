@@ -36,6 +36,8 @@ services:
         generateValue: true
       - key: OPTIVOYAGE_ALLOW_SIGNUP
         value: "true"
+      - key: OPTIVOYAGE_GOOGLE_CLIENT_ID
+        sync: false
       - key: OPTIVOYAGE_JOB_WORKERS
         value: "1"
       - key: OPTIVOYAGE_JOB_QUEUE_CAPACITY

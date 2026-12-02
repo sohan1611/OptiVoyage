@@ -17,10 +17,15 @@ export function mockAccountsCapability(): AccountsCapability {
   } catch {
     // Keep normal demo behavior without browser storage.
   }
-  const available = setting === 'on' || setting === 'invite-only';
+  const google = setting === 'google';
+  const available = google || setting === 'on' || setting === 'invite-only';
   return {
     available,
-    signup_available: setting === 'on',
+    signup_available: setting === 'on' || google,
+    google_available: google,
+    google_client_id: google
+      ? 'mock-google-client.apps.googleusercontent.com'
+      : null,
     reason: available ? null : 'Account sign-in is disabled.',
     alternative: null,
   };

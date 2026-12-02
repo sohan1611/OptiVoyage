@@ -6,6 +6,9 @@ export const demoRoleHeader = 'X-OptiVoyage-Demo-Role';
 export const demoRoleKey = 'optivoyage-demo-role';
 export const accessTokenKey = 'optivoyage-access-token';
 export const accessTokenExpiryKey = 'optivoyage-access-token-expiry';
+const signInMethodKey = 'optivoyage-sign-in-method';
+export type AccountSignInMethod = Me['sign_in_methods'][number];
+
 export const roles = ['buyer', 'analyst', 'approver', 'admin'] as const;
 
 export const roleLabel: Record<Role, string> = {
@@ -19,25 +22,37 @@ export function isRole(value: unknown): value is Role {
   return roles.some((role) => role === value);
 }
 
-function readCredential() {
+function readCredential(): {
+  token: string;
+  expiresAt?: string;
+  method?: AccountSignInMethod;
+} {
   try {
+    const method = window.sessionStorage.getItem(signInMethodKey);
     return {
       token: window.sessionStorage.getItem(accessTokenKey) ?? '',
       expiresAt:
         window.sessionStorage.getItem(accessTokenExpiryKey) ?? undefined,
+      method: method === 'password' || method === 'google' ? method : undefined,
     };
   } catch {
-    return { token: '', expiresAt: undefined };
+    return { token: '', expiresAt: undefined, method: undefined };
   }
 }
 
-function saveCredential(token: string, expiresAt?: string) {
+function saveCredential(
+  token: string,
+  expiresAt?: string,
+  method?: AccountSignInMethod,
+) {
   try {
     if (token) window.sessionStorage.setItem(accessTokenKey, token);
     else window.sessionStorage.removeItem(accessTokenKey);
     if (token && expiresAt)
       window.sessionStorage.setItem(accessTokenExpiryKey, expiresAt);
     else window.sessionStorage.removeItem(accessTokenExpiryKey);
+    if (token && method) window.sessionStorage.setItem(signInMethodKey, method);
+    else window.sessionStorage.removeItem(signInMethodKey);
   } catch {
     // Credentials remain available in memory for the current visit.
   }
@@ -48,6 +63,7 @@ type Identity = {
   token: string;
   expiresAt?: string;
   mode?: Me['auth_mode'];
+  signInMethod?: AccountSignInMethod;
   signIn: 'required' | 'expired' | undefined;
   revision: number;
   /** Changes only at a credential boundary. Demo roles share the same tenant. */
@@ -56,7 +72,7 @@ type Identity = {
 
 const initialIdentity = (): Identity => {
   const preference = readPreference(demoRoleKey);
-  const { token, expiresAt } = readCredential();
+  const { token, expiresAt, method } = readCredential();
   const expired = Boolean(
     token && expiresAt && !(Date.parse(expiresAt) > Date.now()),
   );
@@ -66,6 +82,7 @@ const initialIdentity = (): Identity => {
     token: expired ? '' : token,
     expiresAt: expired || !token ? undefined : expiresAt,
     mode: token ? (expiresAt ? 'accounts' : 'token') : undefined,
+    signInMethod: !expired && token && expiresAt ? method : undefined,
     signIn: expired ? 'expired' : undefined,
     revision: 0,
     session: 0,
@@ -92,14 +109,16 @@ function replaceCredential(
   mode: Me['auth_mode'],
   signIn: Identity['signIn'],
   expiresAt?: string,
+  method?: AccountSignInMethod,
 ) {
   const { revision, session } = useIdentity.getState();
-  saveCredential(token, expiresAt);
+  saveCredential(token, expiresAt, method);
   useIdentity.setState({
     token,
     expiresAt,
     mode,
     signIn,
+    signInMethod: method,
     revision: revision + 1,
     session: session + 1,
   });
@@ -111,6 +130,7 @@ export function setAccessToken(token: string) {
 
 export function setAccountSession(
   session: Pick<AccountSession, 'access_token' | 'expires_at'>,
+  method: AccountSignInMethod = 'password',
 ) {
   if (!(Date.parse(session.expires_at) > Date.now())) {
     replaceCredential('', 'accounts', 'expired');
@@ -121,6 +141,7 @@ export function setAccountSession(
     'accounts',
     undefined,
     session.expires_at,
+    method,
   );
 }
 

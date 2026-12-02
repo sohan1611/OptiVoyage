@@ -53,6 +53,7 @@ def get_me(request: Request) -> Me:
         permissions=sorted(principal.permissions),
         auth_mode=settings.auth_mode,
         signed_in=principal.mode != "off",
+        sign_in_methods=principal.sign_in_methods,
         email=principal.email,
         demo_identity=principal.mode == "off",
         approval_threshold_inr=settings.approval_threshold_inr,

@@ -27,7 +27,7 @@ export function buildRiskDistributionOption(
     ...report.histogram.map((bin) => bin.lo),
   );
   return {
-    grid: { left: 8, right: 24, top: 65, bottom: 48, containLabel: true },
+    grid: { left: 30, right: 24, top: 40, bottom: 48, containLabel: true },
     tooltip: {
       renderMode: 'richText',
       formatter: (params) => {
@@ -45,9 +45,13 @@ export function buildRiskDistributionOption(
       nameGap: 32,
       axisLabel: { formatter: moneyAxis },
     },
+    // A vertical axis title keeps the space above the plot free for the CVaR label.
     yAxis: {
       type: 'value',
       name: 'Scenarios',
+      nameLocation: 'middle',
+      nameRotate: 90,
+      nameGap: 44,
       axisLabel: { formatter: (value: number) => formatNumber(value) },
     },
     series: [
@@ -99,8 +103,8 @@ export function buildRiskDistributionOption(
         markArea: {
           silent: true,
           itemStyle: { color: colors.red, opacity: 0.16 },
-          // Anchor the label at the tail and let it run right, so it never clips at the left edge.
-          label: { position: 'top', align: 'left' },
+          // Above the plot, starting at the tail and running right, so it never clips or overlaps.
+          label: { position: 'top', align: 'left', distance: 8, fontSize: 11 },
           data: [
             [
               {
@@ -421,6 +425,13 @@ export function buildTimingOption(
           ? undefined
           : {
               itemStyle: { color: colors.coral, opacity: 0.12 },
+              // In the plot's empty middle-left, clear of the axis titles and both lines.
+              label: {
+                position: 'insideLeft',
+                distance: 6,
+                color: colors.coral,
+                fontSize: 11,
+              },
               data: [
                 [
                   {

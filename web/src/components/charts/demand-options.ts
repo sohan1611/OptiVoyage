@@ -11,6 +11,7 @@ export type DemandColors = {
   diverging: string[];
   land: string;
   border: string;
+  surface: string;
 };
 export type FanChartOptions = { colors: DemandColors; asOf: string };
 const timestamp = (date: string) => Date.parse(`${date}T00:00:00Z`);
@@ -92,15 +93,11 @@ export function buildFanChartOption(
         lineStyle: { color: colors.muted, type: 'dashed' },
         data: [{ xAxis: timestamp(opts.asOf) }],
       },
+      // Event names live in the tooltip; printing them on the bands crowded the plot.
       markArea: {
         silent: true,
         itemStyle: { color: colors.coral, opacity: 0.07 },
-        label: {
-          color: colors.muted,
-          fontSize: 10,
-          rotate: 90,
-          position: 'insideTopLeft',
-        },
+        label: { show: false },
         data: item.events.map((event) => [
           {
             name: event.name + ' · ' + event.source,
@@ -129,7 +126,7 @@ export function buildFanChartOption(
     });
   }
   return {
-    grid: { left: 8, right: 16, top: 70, bottom: 76, containLabel: true },
+    grid: { left: 8, right: 16, top: 56, bottom: 76, containLabel: true },
     legend: {
       data: [
         'Observed bookings',
@@ -171,11 +168,20 @@ export function buildFanChartOption(
         const week = new Date(Number(value[0])).toISOString().slice(0, 10);
         const forecast = item.forecast.find((p) => p.stay_week === week);
         const history = item.history.find((p) => p.stay_week === week);
+        const start = timestamp(week);
+        const events = item.events
+          .filter(
+            (event) =>
+              timestamp(event.start_date) < start + 7 * 86400000 &&
+              timestamp(event.end_date) >= start,
+          )
+          .map((event) => `\n${event.name} · ${event.source}`)
+          .join('');
         return forecast
-          ? `${week}\nP10 / P50 / P90: ${formatNumber(forecast.q10)} / ${formatNumber(forecast.q50)} / ${formatNumber(forecast.q90)}\nP05 / P95: ${formatNumber(forecast.q05)} / ${formatNumber(forecast.q95)}\nClick P50 to inspect drivers`
+          ? `${week}\nP10 / P50 / P90: ${formatNumber(forecast.q10)} / ${formatNumber(forecast.q50)} / ${formatNumber(forecast.q90)}\nP05 / P95: ${formatNumber(forecast.q05)} / ${formatNumber(forecast.q95)}${events}\nClick P50 to inspect drivers`
           : history
-            ? `${week}\nBookings: ${formatNumber(history.bookings)}\nUnconstrained: ${formatNumber(history.unconstrained)}${history.sold_out ? '\nSold out' : ''}`
-            : week;
+            ? `${week}\nBookings: ${formatNumber(history.bookings)}\nUnconstrained: ${formatNumber(history.unconstrained)}${history.sold_out ? '\nSold out' : ''}${events}`
+            : week + events;
       },
     },
     series,
@@ -188,26 +194,41 @@ export function buildHeatmapOption(
   opts: { colors: DemandColors },
 ): ChartOption {
   const values = heatmap.cells.map((cell) => cell.p50);
+  const short = new Intl.DateTimeFormat('en-GB', {
+    day: 'numeric',
+    month: 'short',
+    timeZone: 'UTC',
+  });
   return {
-    grid: { left: 8, right: 12, top: 10, bottom: 90, containLabel: true },
+    grid: { left: 8, right: 12, top: 8, bottom: 64, containLabel: true },
     xAxis: {
       type: 'category',
       data: heatmap.weeks,
-      splitArea: { show: true },
-      axisLabel: { rotate: 45, formatter: (value: string) => value.slice(5) },
+      axisLine: { show: false },
+      axisTick: { show: false },
+      axisLabel: {
+        hideOverlap: true,
+        formatter: (value: string) => short.format(timestamp(value)),
+      },
     },
     yAxis: {
       type: 'category',
       data: heatmap.destinations.map((d) => d.name),
       inverse: true,
+      axisLine: { show: false },
+      axisTick: { show: false },
     },
     visualMap: {
       min: Math.min(...values),
       max: Math.max(...values),
-      calculable: true,
+      calculable: false,
       orient: 'horizontal',
       left: 'center',
       bottom: 0,
+      itemWidth: 10,
+      itemHeight: 160,
+      text: ['Higher P50 demand', 'Lower'],
+      textGap: 10,
       inRange: { color: opts.colors.sequential },
       formatter: (value) => formatNumber(Number(value)),
     },
@@ -235,6 +256,12 @@ export function buildHeatmapOption(
           ),
           cell.p50,
         ]),
+        // A gap in the page colour separates cells so the grid reads as weeks, not a smear.
+        itemStyle: {
+          borderWidth: 2,
+          borderColor: opts.colors.surface,
+          borderRadius: 3,
+        },
         emphasis: {
           itemStyle: { borderWidth: 2, borderColor: opts.colors.coral },
         },

@@ -171,12 +171,8 @@ export function buildDemandProvenanceOption(
         markArea: {
           silent: true,
           itemStyle: { color: colors.blue, opacity: 0.08 },
-          label: {
-            color: colors.muted,
-            fontSize: 10,
-            rotate: 90,
-            position: 'insideTopLeft',
-          },
+          // Event names are listed in the tooltip instead of crowding the plot.
+          label: { show: false },
           data: item.events.map((event) => [
             {
               name: event.name + ' · ' + event.source,

@@ -53,7 +53,7 @@ export function DemandSelector({
           aria-label="Destinations"
           className={
             layout === 'row'
-              ? 'flex max-h-28 flex-wrap items-start gap-1 overflow-y-auto rounded-md border p-1'
+              ? 'flex max-h-40 flex-wrap items-start gap-1 overflow-y-auto rounded-md border p-1'
               : 'grid max-h-72 gap-1 overflow-y-auto'
           }
         >

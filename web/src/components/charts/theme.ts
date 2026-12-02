@@ -115,7 +115,7 @@ export function demandColors(mode: ResolvedTheme) {
   const theme = buildChartTheme(mode);
   const sequentialFallback =
     mode === 'dark'
-      ? ['#2d2823', '#594938', '#8e7151', '#b89b6b', '#e0c9a3']
+      ? ['#4a3f34', '#6b5843', '#937555', '#bc9c6c', '#e6cfa2']
       : ['#f4f0e8', '#e1d5c2', '#c6ae88', '#a58b65', '#796044'];
   const divergingFallback =
     mode === 'dark'
@@ -140,5 +140,6 @@ export function demandColors(mode: ResolvedTheme) {
     ),
     land: get('--paper', fallback[mode].paper),
     border: get('--line', fallback[mode].line),
+    surface: get('--background', fallback[mode].paper),
   };
 }

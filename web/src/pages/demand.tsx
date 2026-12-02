@@ -134,7 +134,11 @@ export default function DemandExplorer() {
                 <div className="min-w-[640px]">
                   <EChart
                     option={heatmapOption}
-                    height={320}
+                    // About 30 px per destination row keeps cells legible as the list grows.
+                    height={Math.max(
+                      220,
+                      heatmap.data.destinations.length * 30 + 90,
+                    )}
                     ariaLabel="Destination by travel week demand heatmap"
                     summary={
                       formatNumber(heatmap.data.destinations.length) +

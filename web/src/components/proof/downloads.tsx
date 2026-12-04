@@ -1,3 +1,4 @@
+import { tailLossLabel } from '@/lib/glossary';
 import type { BacktestReport } from '@/api/types';
 import { Button } from '@/components/ui/button';
 import { downloadCsv, encodeCsv, type CsvCell } from '@/lib/csv';
@@ -34,9 +35,9 @@ function backtestCsv(report: BacktestReport) {
       'Realized ROI (fraction)',
       'Sell-through (fraction)',
       'Unsold units',
-      'Unsold cost (INR)',
+      'Realized unsold inventory cost (INR)',
       'Lost sales units',
-      'CVaR 95% loss (INR)',
+      tailLossLabel + ' (INR)',
     ],
     ...report.results.map((row) => [
       row.strategy,

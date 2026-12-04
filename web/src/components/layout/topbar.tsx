@@ -1,3 +1,4 @@
+import type { Ref } from 'react';
 import { useRouterState } from '@tanstack/react-router';
 import { Menu } from 'lucide-react';
 import { Amount } from '@/components/ui/amount';
@@ -13,7 +14,7 @@ import { DatasetBadge } from './dataset-badge';
 import { allNavItems } from './navigation';
 import { PageSwitcher } from './page-switcher';
 
-export function Topbar() {
+export function Topbar({ headerRef }: { headerRef: Ref<HTMLElement> }) {
   const { data: meta } = useMeta();
   const selected = useSelectedPlan();
   const { number_display } = usePlanningPreferences();
@@ -26,7 +27,10 @@ export function Topbar() {
   });
   const page = allNavItems.find((item) => pathname === '/app/' + item.slug);
   return (
-    <header className="sticky top-0 z-40 border-b bg-background">
+    <header
+      ref={headerRef}
+      className="sticky top-0 z-40 border-b bg-background"
+    >
       <div className="mx-auto flex min-h-16 w-full max-w-[1600px] flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2 sm:px-8">
         <SheetTrigger asChild>
           <Button

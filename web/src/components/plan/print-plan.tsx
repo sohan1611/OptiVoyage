@@ -1,3 +1,4 @@
+import { expectedUnsoldCostLabel, tailLossLabel } from '@/lib/glossary';
 import { createPortal } from 'react-dom';
 import { format, parseISO } from 'date-fns';
 import { simulationLabel } from '@/lib/provenance';
@@ -19,8 +20,9 @@ export function PrintPlan({
     ['Expected profit', formatExactINR(metrics.expected_profit)],
     ['Expected ROI', formatPct(metrics.expected_roi)],
     ['Sell-through', formatPct(metrics.expected_sell_through)],
+    [expectedUnsoldCostLabel, formatExactINR(metrics.expected_unsold_cost)],
     [
-      'CVaR 95',
+      tailLossLabel,
       metrics.cvar_95 == null
         ? 'Unavailable for fast estimates'
         : formatExactINR(metrics.cvar_95),

@@ -25,13 +25,13 @@ export async function waitForPlan(page: Page) {
     page.getByRole('heading', { name: 'Command Center', exact: true }),
   ).toBeVisible();
   await expect(
-    page.getByRole('button', { name: 'Optimize plan', exact: true }),
+    page.getByRole('button', { name: 'Run optimization', exact: true }),
   ).toBeEnabled();
   await expect(
     page.getByRole('table', { name: 'Buy plan', exact: true }),
   ).toBeVisible();
   await expect(
-    page.getByRole('region', { name: 'Budget used', exact: true }),
+    page.getByRole('region', { name: 'Planned spend', exact: true }),
   ).toContainText('of');
 }
 

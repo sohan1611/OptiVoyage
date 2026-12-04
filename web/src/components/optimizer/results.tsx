@@ -1,3 +1,4 @@
+import { tailLossLabel } from '@/lib/glossary';
 import { Amount } from '@/components/ui/amount';
 import { GlossaryLabel } from '@/components/ui/glossary';
 import type { PlanResponse } from '@/api/types';
@@ -48,7 +49,7 @@ export function OptimizerKpis({
       metrics ? <Amount value={metrics.expected_profit} /> : '—',
     ],
     [
-      'CVaR₉₅',
+      tailLossLabel,
       metrics?.cvar_95 != null ? <Amount value={metrics.cvar_95} /> : null,
     ],
     ['Spend / budget', metrics ? <Amount value={metrics.spend} /> : '—'],
@@ -73,7 +74,7 @@ export function OptimizerKpis({
           <span className="tabular-nums">{value ?? <RiskUnavailable />}</span>
         ),
         detail:
-          label === 'CVaR₉₅' ? (
+          label === tailLossLabel ? (
             'Worst 5% average loss. Negative means tail profit.'
           ) : label === 'Spend / budget' && metrics ? (
             <>

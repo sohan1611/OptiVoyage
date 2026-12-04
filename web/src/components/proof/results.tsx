@@ -334,12 +334,12 @@ export function ProofResults({ report }: { report: BacktestReport }) {
           The two sides of inventory risk
         </h2>
         <p className="mt-2 text-sm text-subtle">
-          Overbuying leaves unsold cost; underbuying loses sales. Each dot
-          represents one season.
+          Overbuying leaves realized unsold inventory cost, while underbuying
+          loses sales. Each dot represents one season.
         </p>
         <EChart
           height={360}
-          ariaLabel="Unsold cost versus lost sales"
+          ariaLabel="Realized unsold inventory cost versus lost sales"
           summary="Compare excess inventory cost with missed sales; closer to the lower left is better."
           option={buildNewsvendorScatterOption(report)}
         />

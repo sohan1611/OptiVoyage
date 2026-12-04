@@ -1,3 +1,4 @@
+import { tailLossLabel } from '@/lib/glossary';
 import { usePermission } from '@/api/identity-hooks';
 import { PermissionNotice } from '@/components/ui/permission-notice';
 import { Amount } from '@/components/ui/amount';
@@ -191,13 +192,16 @@ export function RiskSimulation({ plan }: { plan: PlanResponse }) {
                     <Table aria-label="Stress results">
                       <TableHeader>
                         <TableRow>
-                          {['Stress test', 'Δ profit', 'CVaR₉₅', 'P(loss)'].map(
-                            (label) => (
-                              <TableHead key={label} scope="col">
-                                <GlossaryLabel label={label} />
-                              </TableHead>
-                            ),
-                          )}
+                          {[
+                            'Stress test',
+                            'Δ profit',
+                            tailLossLabel,
+                            'P(loss)',
+                          ].map((label) => (
+                            <TableHead key={label} scope="col">
+                              <GlossaryLabel label={label} />
+                            </TableHead>
+                          ))}
                         </TableRow>
                       </TableHeader>
                       <TableBody>

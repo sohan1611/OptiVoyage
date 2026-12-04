@@ -4,7 +4,6 @@ import {
   buildFanChartOption,
   buildHeatmapOption,
   clickedWeek,
-  hiddenDemand,
 } from './demand-options';
 import {
   destinationBubbles,
@@ -72,7 +71,7 @@ describe('demand option builders', () => {
         }),
         expect.objectContaining({
           name: 'Unconstrained demand',
-          lineStyle: { color: colors.blue },
+          lineStyle: { color: colors.blue, type: 'solid' },
         }),
       ]),
     );
@@ -82,13 +81,14 @@ describe('demand option builders', () => {
     expect(median.markLine).toMatchObject({
       data: [{ xAxis: Date.parse(meta.dataset.as_of) }],
     });
-    expect(median.markArea?.data).toContainEqual([
-      expect.objectContaining({
-        name: 'Christmas · Simulated calendar',
-        xAxis: Date.parse('2026-12-25'),
-      }),
-      expect.objectContaining({ xAxis: Date.parse('2026-12-26') }),
-    ]);
+    expect(median.markArea?.label).toMatchObject({ show: false });
+    expect(median.markArea?.data?.flat()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          name: expect.stringContaining('Christmas · 2026-12-25') as unknown,
+        }),
+      ]),
+    );
     expect(option.dataZoom).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
@@ -96,11 +96,6 @@ describe('demand option builders', () => {
           endValue: Date.parse(item.forecast.at(-1)!.stay_week),
         }),
       ]),
-    );
-    expect(hiddenDemand(item)).toBe(
-      item.history
-        .slice(-52)
-        .reduce((sum, p) => sum + p.unconstrained - p.bookings, 0),
     );
     expect(clickedWeek({ value: [Date.parse('2026-12-21'), 500] })).toBe(
       '2026-12-21',

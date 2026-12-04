@@ -297,7 +297,7 @@ describe('procurement workspace', () => {
     await open('/app/command-center?plan=' + plan.plan_id);
     await screen.findByRole('table', { name: 'Buy plan' });
     expect(
-      screen.getByRole('button', { name: 'Optimize plan' }),
+      screen.getByRole('button', { name: 'Run optimization' }),
     ).toBeDisabled();
     await screen.findByText(
       'Your role does not have permission to create plans or run analyses.',

@@ -71,7 +71,7 @@ describe('Command Center', () => {
     await ready();
     expect(
       screen.getByRole('textbox', { name: 'Maximum buy budget' }),
-    ).toHaveValue('₹4,00,00,000.00');
+    ).toHaveValue('₹4,00,00,000');
     expect(create).not.toHaveBeenCalled();
     expect(
       screen.getByRole('button', {
@@ -85,7 +85,7 @@ describe('Command Center', () => {
     await ready();
     expect(
       screen.getByRole('textbox', { name: 'Maximum buy budget' }),
-    ).toHaveValue('₹3,00,00,000.00');
+    ).toHaveValue('₹3,00,00,000');
     expect(create).not.toHaveBeenCalled();
     existing.unmount();
     openDesk();
@@ -124,17 +124,19 @@ describe('Command Center', () => {
     const input = screen.getByRole('textbox', { name: 'Maximum buy budget' });
     fireEvent.change(input, { target: { value: '3 Cr' } });
     await userEvent.click(
-      screen.getByRole('button', { name: 'Optimize plan' }),
+      screen.getByRole('button', { name: 'Run optimization' }),
     );
     await screen.findByText('The budget exceeds the available limit.');
     expect(input).toHaveAttribute('aria-invalid', 'true');
     expect(
-      screen.getByRole('button', { name: 'Optimize plan' }),
+      screen.getByRole('button', { name: 'Run optimization' }),
     ).toBeDisabled();
     expect(screen.getByRole('table', { name: 'Buy plan' })).toBe(table);
     expect(usePlanningStore.getState().budget).toBe(50_000_000);
     fireEvent.change(input, { target: { value: '2 Cr' } });
-    expect(screen.getByRole('button', { name: 'Optimize plan' })).toBeEnabled();
+    expect(
+      screen.getByRole('button', { name: 'Run optimization' }),
+    ).toBeEnabled();
   });
   it('includes a print-only header and full plan table', async () => {
     openDesk();
@@ -163,7 +165,7 @@ describe('Command Center', () => {
     expect(requests).toHaveLength(1);
     expect(requests[0]).toMatchObject({ budget: 50_000_000, mode: 'fast' });
     expect(
-      screen.getByRole('region', { name: 'Budget used' }),
+      screen.getByRole('region', { name: 'Planned spend' }),
     ).toHaveTextContent(formatINR(initial.metrics.spend));
     expect(
       screen.getByRole('region', { name: 'Expected profit' }),
@@ -175,11 +177,11 @@ describe('Command Center', () => {
       screen.getByRole('region', { name: 'Expected sell-through' }),
     ).toHaveTextContent(formatPct(initial.metrics.expected_sell_through));
     expect(
-      screen.getByRole('region', { name: 'Expected unsold cost' }),
+      screen.getByRole('region', { name: 'Expected unsold inventory cost' }),
     ).toHaveTextContent(formatINR(initial.metrics.expected_unsold_cost));
-    expect(screen.getByRole('region', { name: 'Lines' })).toHaveTextContent(
-      '48',
-    );
+    expect(
+      screen.getByRole('region', { name: 'Planned lines' }),
+    ).toHaveTextContent('48');
     expect(
       screen.getByRole('progressbar', { name: 'Budget utilization' }),
     ).toHaveAttribute(
@@ -189,9 +191,13 @@ describe('Command Center', () => {
     expect(
       screen.getByRole('list', { name: 'Inventory spend by destination' }),
     ).toBeInTheDocument();
+    const solver = screen.getByRole('group', {
+      name: 'Plan method and solver',
+    });
     expect(
-      screen.getByRole('region', { name: 'Expected sell-through' }),
-    ).toHaveTextContent(initial.solver.status);
+      within(solver).getByLabelText('Solver status: Fast heuristic'),
+    ).toBeVisible();
+    expect(solver).toHaveTextContent('Solve time');
     expect(usePlanningStore.getState().budget).toBe(50_000_000);
   });
   it('sends INR 25,000,000 for 2.5 Cr and updates the KPIs and shared budget', async () => {
@@ -211,11 +217,11 @@ describe('Command Center', () => {
     const input = screen.getByRole('textbox', { name: 'Maximum buy budget' });
     await user.clear(input);
     await user.type(input, '2.5 Cr');
-    await user.click(screen.getByRole('button', { name: 'Optimize plan' }));
+    await user.click(screen.getByRole('button', { name: 'Run optimization' }));
     await waitFor(() => expect(requests.at(-1)?.budget).toBe(25_000_000));
     await ready();
     expect(
-      screen.getByRole('region', { name: 'Budget used' }),
+      screen.getByRole('region', { name: 'Planned spend' }),
     ).toHaveTextContent(
       formatINR(mockPlan({ budget: 25_000_000 }).metrics.spend),
     );
@@ -299,15 +305,15 @@ describe('Command Center', () => {
     await user.clear(input);
     await user.type(input, '49 L');
     expect(
-      screen.getByRole('button', { name: 'Optimize plan' }),
+      screen.getByRole('button', { name: 'Run optimization' }),
     ).toBeDisabled();
     expect(screen.getByRole('alert')).toHaveTextContent(
       'between ₹50 L (₹50,00,000) and ₹25 Cr (₹25,00,00,000)',
     );
     expect(usePlanningStore.getState().budget).toBe(50_000_000);
     await user.click(screen.getByRole('button', { name: '₹1.00 Cr' }));
-    expect(input).toHaveValue('₹1,00,00,000.00');
-    await user.click(screen.getByRole('button', { name: 'Apply budget' }));
+    expect(input).toHaveValue('₹1,00,00,000');
+    await user.click(screen.getByRole('button', { name: 'Run optimization' }));
     await ready();
     expect(usePlanningStore.getState().budget).toBe(10_000_000);
   });
@@ -346,15 +352,26 @@ describe('Command Center', () => {
     const summary = within(
       await screen.findByRole('region', { name: 'What to do next' }),
     );
-    const deadline = await summary.findByText(
-      /2 lines must be bought by 07 Dec 2026/,
-    );
+    const deadline = await summary.findByRole('heading', {
+      name: '2 lines must be bought by 07 Dec 2026',
+    });
     expect(deadline.parentElement).toHaveTextContent(formatINR(20_000));
     expect(summary.getByText('used')).toHaveTextContent(formatINR(70_000));
     expect(summary.getByText('unused')).toHaveTextContent(
       formatINR(24_930_000),
     );
-    expect(summary.getByText('(CVaR₉₅)')).toHaveTextContent(formatINR(900));
+    expect(
+      summary.getByText('Tail loss (CVaR₉₅)').closest('div'),
+    ).toHaveTextContent(formatINR(900));
+    expect(
+      summary.getByText('Expected unsold inventory cost').closest('div'),
+    ).toHaveTextContent(formatINR(plan.metrics.expected_unsold_cost));
+    expect(
+      summary.getByRole('link', { name: 'Review buy plan' }),
+    ).toHaveAttribute(
+      'href',
+      '/app/command-center?plan=' + plan.plan_id + '#buy-plan',
+    );
     expect(
       summary.getByRole('link', { name: /Largest city · 57.1%/ }),
     ).toBeVisible();
@@ -364,15 +381,19 @@ describe('Command Center', () => {
     expect(
       summary
         .getAllByRole('listitem')
-        .map((item) => within(item).getAllByRole('link')[0]!.textContent),
+        .map((item) =>
+          within(item)
+            .getAllByRole('link')[0]!
+            .textContent?.replace(/\s+/g, ' '),
+        ),
     ).toEqual(
       plan.lines
         .slice(2)
         .reverse()
-        .map((line) => `${line.product_name} · ${line.travel_week}`),
+        .map((line) => line.product_name),
     );
     expect(
-      summary.getByRole('link', { name: 'Capital at risk' }),
+      summary.getByRole('link', { name: 'Open Risk Lab' }),
     ).toHaveAttribute('href', '/app/risk?plan=' + plan.plan_id);
   });
 
@@ -394,7 +415,7 @@ describe('Command Center', () => {
       await screen.findByRole('status', { name: 'Loading buy plan' }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole('region', { name: 'Budget used' }),
+      screen.getByRole('region', { name: 'Planned spend' }),
     ).not.toHaveTextContent('₹');
     expect(
       await screen.findByRole('button', { name: 'Optimizing…' }),
@@ -455,7 +476,8 @@ describe('Command Center', () => {
     expect(
       summary.getByText('No purchases recommended for this plan.'),
     ).toBeVisible();
-    expect(summary.getByText(/\(expected unsold cost\)/)).toBeVisible();
+    expect(summary.getByText('Expected unsold inventory cost')).toBeVisible();
+    expect(summary.getByText(/Not computed for fast plans/)).toBeVisible();
     // ROI is undefined when nothing is bought.
     expect(
       screen.getByRole('region', { name: 'Expected ROI' }),
@@ -509,7 +531,7 @@ describe('Command Center', () => {
     openDesk('?plan=' + plan.plan_id);
     await screen.findByRole('heading', { name: 'Why this plan' });
     expect(
-      screen.getByRole('link', { name: 'Binding constraints' }),
+      screen.getByRole('link', { name: 'Plan diagnostics' }),
     ).toHaveAttribute(
       'href',
       '/app/command-center?plan=' + plan.plan_id + '#plan-diagnostics',

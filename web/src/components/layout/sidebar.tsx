@@ -128,12 +128,12 @@ export function Sidebar({
                   title={collapsed ? title : undefined}
                   activeOptions={{ exact: true, includeSearch: false }}
                   className={cn(
-                    'flex min-h-8 items-center gap-2 rounded-md border border-transparent px-2 text-sm text-subtle hover:bg-parchment hover:text-foreground focus-visible:outline-offset-0',
+                    'relative flex min-h-8 items-center gap-2 rounded-md border border-transparent px-2 text-sm text-subtle hover:bg-parchment hover:text-foreground focus-visible:outline-offset-0',
                     collapsed && 'justify-center px-0',
                   )}
                   activeProps={{
                     className:
-                      'border-line bg-parchment !text-foreground font-semibold',
+                      'border-line bg-parchment !text-foreground font-semibold before:absolute before:inset-y-1 before:left-0 before:w-0.5 before:rounded-full before:bg-current',
                     'aria-current': 'page',
                   }}
                 >

@@ -1,4 +1,10 @@
-import { useCallback, useEffect, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import { GuidedDemoOffer } from '@/components/guided-demo/guided-demo';
 import { Outlet, useLocation } from '@tanstack/react-router';
 import {
@@ -28,6 +34,37 @@ export default function AppShell() {
     writePreference(sidebarKey, collapsed ? 'expanded' : 'collapsed');
   };
   const pathname = useLocation({ select: (location) => location.pathname });
+  const hash = useLocation({ select: (location) => location.hash });
+  const header = useRef<HTMLElement>(null);
+  const main = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const bar = header.current!;
+    const scrollRoot = document.documentElement;
+    const update = () =>
+      scrollRoot.style.setProperty('--top-bar-height', bar.offsetHeight + 'px');
+    update();
+    const resize = new ResizeObserver(update);
+    resize.observe(bar);
+    return () => {
+      resize.disconnect();
+      scrollRoot.style.removeProperty('--top-bar-height');
+    };
+  }, []);
+  useEffect(() => {
+    if (!hash || !main.current) return;
+    const scrollToTarget = () => {
+      const target = document.getElementById(hash);
+      if (!target) return false;
+      target.scrollIntoView();
+      return true;
+    };
+    if (scrollToTarget()) return;
+    const observer = new MutationObserver(() => {
+      if (scrollToTarget()) observer.disconnect();
+    });
+    observer.observe(main.current, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, [pathname, hash]);
   const page = allNavItems.find((item) => pathname === '/app/' + item.slug);
   const [view, setView] = useState<AssistantInventory>();
   const publish = useCallback(
@@ -61,9 +98,19 @@ export default function AppShell() {
             <Sidebar collapsed={collapsed} onCollapse={toggleSidebar} />
           </aside>
           <div className="app-content flex min-w-0 flex-1 flex-col">
-            <Topbar />
+            <Topbar headerRef={header} />
             <main
               id="main-content"
+              ref={main}
+              onFocus={(event) => {
+                const bar = header.current;
+                if (
+                  bar &&
+                  event.target.getBoundingClientRect().top <
+                    bar.getBoundingClientRect().bottom
+                )
+                  event.target.scrollIntoView({ block: 'nearest' });
+              }}
               tabIndex={-1}
               className="mx-auto w-full max-w-[1600px] min-w-0 flex-1 px-4 py-8 outline-none sm:px-8"
             >

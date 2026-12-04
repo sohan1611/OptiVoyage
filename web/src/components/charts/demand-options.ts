@@ -1,3 +1,8 @@
+import {
+  displayQuantiles,
+  eventAnnotations,
+  timestamp,
+} from './demand-display';
 import type { DemandHeatmap, ItemForecast } from '@/api/types';
 import type { ChartOption } from './echarts';
 import { formatNumber, formatPct } from '@/lib/format';
@@ -13,15 +18,35 @@ export type DemandColors = {
   border: string;
   surface: string;
 };
-export type FanChartOptions = { colors: DemandColors; asOf: string };
-const timestamp = (date: string) => Date.parse(`${date}T00:00:00Z`);
+export type FanChartOptions = {
+  colors: DemandColors;
+  asOf: string;
+  showEvents?: boolean;
+};
 
-/** Builds weekly demand series in inventory units; quantiles must be non-crossing. */
+/** Builds weekly demand series in inventory units; clamping quantiles for display. */
 export function buildFanChartOption(
   item: ItemForecast,
   opts: FanChartOptions,
 ): ChartOption {
-  const { colors } = opts;
+  const { colors, showEvents = true } = opts;
+  const events = showEvents
+    ? eventAnnotations(item.events, colors.muted)
+    : undefined;
+  const points = item.forecast.map((point) => {
+    const q = displayQuantiles(point.q10, point.q50, point.q90);
+    const inner = displayQuantiles(point.q25, q.q50, point.q75);
+    const q25 = Math.max(q.q10, inner.q10);
+    const q75 = Math.min(q.q90, inner.q90);
+    return {
+      ...point,
+      ...q,
+      q25,
+      q75,
+      q05: Math.max(0, Math.min(point.q05, q.q10)),
+      q95: Math.max(point.q95, q.q90),
+    };
+  });
   const series: NonNullable<ChartOption['series']> = [];
   for (const [low, high, label, opacity] of [
     ['q05', 'q95', 'P05–P95', 0.13],
@@ -35,7 +60,7 @@ export function buildFanChartOption(
       silent: true,
       lineStyle: { opacity: 0 },
       areaStyle: { opacity: 0 },
-      data: item.forecast.map((p) => [timestamp(p.stay_week), p[low]]),
+      data: points.map((p) => [timestamp(p.stay_week), p[low]]),
       tooltip: { show: false },
     });
     series.push({
@@ -46,10 +71,7 @@ export function buildFanChartOption(
       silent: false,
       lineStyle: { opacity: 0 },
       areaStyle: { color: colors.coral, opacity },
-      data: item.forecast.map((p) => [
-        timestamp(p.stay_week),
-        p[high] - p[low],
-      ]),
+      data: points.map((p) => [timestamp(p.stay_week), p[high] - p[low]]),
       tooltip: { show: false },
     });
   }
@@ -57,17 +79,23 @@ export function buildFanChartOption(
     {
       name: 'Observed bookings',
       type: 'bar',
-      itemStyle: { color: colors.muted, opacity: 0.4 },
-      data: item.history.map((p) => [timestamp(p.stay_week), p.bookings]),
+      itemStyle: { color: colors.muted },
+      data: item.history.map((p) => [
+        timestamp(p.stay_week),
+        Math.max(0, p.bookings),
+      ]),
     },
     {
       name: 'Unconstrained demand',
       type: 'line',
       symbol: 'none',
       smooth: false,
-      lineStyle: { color: colors.blue },
+      lineStyle: { color: colors.blue, type: 'solid' },
       itemStyle: { color: colors.blue },
-      data: item.history.map((p) => [timestamp(p.stay_week), p.unconstrained]),
+      data: item.history.map((p) => [
+        timestamp(p.stay_week),
+        Math.max(0, p.unconstrained),
+      ]),
     },
     {
       name: 'Sold out',
@@ -77,35 +105,24 @@ export function buildFanChartOption(
       itemStyle: { color: colors.red },
       data: item.history
         .filter((p) => p.sold_out)
-        .map((p) => [timestamp(p.stay_week), p.bookings]),
+        .map((p) => [timestamp(p.stay_week), Math.max(0, p.bookings)]),
     },
     {
       name: 'P50',
       type: 'line',
       smooth: false,
+      symbol: 'circle',
       symbolSize: 7,
       itemStyle: { color: colors.coral },
       lineStyle: { color: colors.coral },
-      data: item.forecast.map((p) => [timestamp(p.stay_week), p.q50]),
+      data: points.map((p) => [timestamp(p.stay_week), p.q50]),
       markLine: {
         symbol: 'none',
         label: { formatter: 'As of', position: 'insideEndTop' },
         lineStyle: { color: colors.muted, type: 'dashed' },
         data: [{ xAxis: timestamp(opts.asOf) }],
       },
-      // Event names live in the tooltip; printing them on the bands crowded the plot.
-      markArea: {
-        silent: true,
-        itemStyle: { color: colors.coral, opacity: 0.07 },
-        label: { show: false },
-        data: item.events.map((event) => [
-          {
-            name: event.name + ' · ' + event.source,
-            xAxis: timestamp(event.start_date),
-          },
-          { xAxis: timestamp(event.end_date) + 86400000 },
-        ]),
-      },
+      markArea: events?.markers,
     },
   );
   for (const [name, quantile, type] of [
@@ -119,14 +136,14 @@ export function buildFanChartOption(
       smooth: false,
       lineStyle: { color: colors.blue, type, width: 1.5 },
       itemStyle: { color: colors.blue },
-      data: item.forecast.map((point) => [
+      data: points.map((point) => [
         timestamp(point.stay_week),
         point[quantile],
       ]),
     });
   }
   return {
-    grid: { left: 8, right: 16, top: 56, bottom: 76, containLabel: true },
+    grid: { left: 8, right: 16, top: 64, bottom: 76, containLabel: true },
     legend: {
       data: [
         'Observed bookings',
@@ -139,21 +156,24 @@ export function buildFanChartOption(
         'P25–P75',
       ],
       type: 'scroll',
-      top: 0,
+      top: 4,
     },
     xAxis: { type: 'time' },
     yAxis: {
       type: 'value',
       name: 'Demand (units)',
+      min: 0,
       axisLabel: { formatter: (value: number) => formatNumber(value) },
     },
     dataZoom: [
       {
         type: 'slider',
         startValue: timestamp(
-          item.history.at(-26)?.stay_week ?? item.forecast[0]!.stay_week,
+          item.history.at(-26)?.stay_week ??
+            item.history[0]?.stay_week ??
+            points[0]!.stay_week,
         ),
-        endValue: timestamp(item.forecast.at(-1)!.stay_week),
+        endValue: timestamp(points.at(-1)!.stay_week),
         bottom: 8,
       },
       { type: 'inside' },
@@ -166,22 +186,18 @@ export function buildFanChartOption(
         const value = first?.value;
         if (!Array.isArray(value)) return '';
         const week = new Date(Number(value[0])).toISOString().slice(0, 10);
-        const forecast = item.forecast.find((p) => p.stay_week === week);
+        const forecast = points.find((p) => p.stay_week === week);
         const history = item.history.find((p) => p.stay_week === week);
-        const start = timestamp(week);
-        const events = item.events
-          .filter(
-            (event) =>
-              timestamp(event.start_date) < start + 7 * 86400000 &&
-              timestamp(event.end_date) >= start,
-          )
-          .map((event) => `\n${event.name} · ${event.source}`)
-          .join('');
+        const eventNote =
+          events
+            ?.detailsAt(week)
+            .map((detail) => '\n' + detail)
+            .join('') ?? '';
         return forecast
-          ? `${week}\nP10 / P50 / P90: ${formatNumber(forecast.q10)} / ${formatNumber(forecast.q50)} / ${formatNumber(forecast.q90)}\nP05 / P95: ${formatNumber(forecast.q05)} / ${formatNumber(forecast.q95)}${events}\nClick P50 to inspect drivers`
+          ? `${week}\nP10 / P50 / P90: ${formatNumber(forecast.q10)} / ${formatNumber(forecast.q50)} / ${formatNumber(forecast.q90)}\nP05 / P95: ${formatNumber(forecast.q05)} / ${formatNumber(forecast.q95)}${eventNote}\nClick P50 to inspect drivers`
           : history
-            ? `${week}\nBookings: ${formatNumber(history.bookings)}\nUnconstrained: ${formatNumber(history.unconstrained)}${history.sold_out ? '\nSold out' : ''}${events}`
-            : week + events;
+            ? `${week}\nBookings: ${formatNumber(Math.max(0, history.bookings))}\nUnconstrained: ${formatNumber(Math.max(0, history.unconstrained))}${history.sold_out ? '\nSold out' : ''}${eventNote}`
+            : week + eventNote;
       },
     },
     series,
@@ -193,7 +209,11 @@ export function buildHeatmapOption(
   heatmap: DemandHeatmap,
   opts: { colors: DemandColors },
 ): ChartOption {
-  const values = heatmap.cells.map((cell) => cell.p50);
+  const cells = heatmap.cells.map((cell) => ({
+    ...cell,
+    ...displayQuantiles(cell.p10, cell.p50, cell.p90),
+  }));
+  const values = cells.map((cell) => cell.q50);
   const short = new Intl.DateTimeFormat('en-GB', {
     day: 'numeric',
     month: 'short',
@@ -237,24 +257,24 @@ export function buildHeatmapOption(
       renderMode: 'richText',
       formatter: (params) => {
         const point = Array.isArray(params) ? params[0] : params;
-        const cell = point ? heatmap.cells[point.dataIndex] : undefined;
+        const cell = point ? cells[point.dataIndex] : undefined;
         const name = heatmap.destinations.find(
           (d) => d.destination_id === cell?.destination_id,
         )?.name;
         return cell
-          ? `${name} · ${cell.week}\nP10: ${formatNumber(cell.p10)}\nP50: ${formatNumber(cell.p50)}\nP90: ${formatNumber(cell.p90)}\nYoY: ${cell.yoy_lift === null ? 'Unavailable' : formatPct(cell.yoy_lift)}${cell.event ? `\n${cell.event}` : ''}`
+          ? `${name} · ${cell.week}\nP10: ${formatNumber(cell.q10)}\nP50: ${formatNumber(cell.q50)}\nP90: ${formatNumber(cell.q90)}\nYoY: ${cell.yoy_lift === null ? 'Unavailable' : formatPct(cell.yoy_lift)}${cell.event ? `\n${cell.event}` : ''}`
           : '';
       },
     },
     series: [
       {
         type: 'heatmap',
-        data: heatmap.cells.map((cell) => [
+        data: cells.map((cell) => [
           heatmap.weeks.indexOf(cell.week),
           heatmap.destinations.findIndex(
             (d) => d.destination_id === cell.destination_id,
           ),
-          cell.p50,
+          cell.q50,
         ]),
         // A gap in the page colour separates cells so the grid reads as weeks, not a smear.
         itemStyle: {
@@ -289,9 +309,4 @@ export function clickedIndex(params: unknown): number | undefined {
     typeof params.dataIndex === 'number'
     ? params.dataIndex
     : undefined;
-}
-export function hiddenDemand(item: ItemForecast): number {
-  return item.history
-    .slice(-52)
-    .reduce((sum, p) => sum + p.unconstrained - p.bookings, 0);
 }

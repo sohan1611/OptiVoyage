@@ -9,7 +9,7 @@ import {
   useRouter,
   useSearch,
 } from '@tanstack/react-router';
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useRef } from 'react';
 import { useCreatePlan, useMeta } from '@/api/hooks';
 import { planFieldErrors } from '@/api/plan-validation';
 import type { PlanInput } from '@/api/types';
@@ -101,24 +101,24 @@ export default function CommandCenter() {
     else if (!isPending)
       submit(variables ?? { ...defaults, budget: defaults.budget }, !id);
   };
-  const heading = (action?: ReactNode) => (
+  const heading = (
     <PageHeader
       eyebrow="Inventory intelligence"
       title="Command Center"
       description="Review planned inventory, expected returns and the buying rationale before you commit."
-      actions={action}
+      actions={<GuidedDemoButton />}
       className="mb-4 border-b pb-4 sm:flex-row sm:items-center sm:[&_h1]:text-5xl [&>div>p:last-child]:mt-2"
     />
   );
   return (
     <div className="min-w-0">
       {plan && metadata.data && <PrintPlan plan={plan} meta={metadata.data} />}
+      {heading}
       {metadata.data ? (
         <BudgetControl
           key={id}
-          heading={heading}
           planPicker={
-            <label className="grid w-full gap-2 text-sm font-medium sm:w-52">
+            <label className="grid w-48 max-w-full gap-2 text-sm font-medium">
               Selected plan
               <select
                 className="h-10 w-full rounded-md border border-input bg-linen px-2 text-sm"
@@ -152,14 +152,8 @@ export default function CommandCenter() {
           serverIssue={planError}
         />
       ) : (
-        <>
-          {heading()}
-          {!metadata.error && <Skeleton className="h-16 max-w-2xl" />}
-        </>
+        !metadata.error && <Skeleton className="h-16 max-w-2xl" />
       )}
-      <div className="mt-3">
-        <GuidedDemoButton />
-      </div>
       <PermissionNotice reason={planWrite.reason} />
       {!plan && !loading && planWrite.reason && (
         <p className="mb-4 text-sm text-subtle">
@@ -264,27 +258,12 @@ export default function CommandCenter() {
                 plan &&
                 !loading && (
                   <div className="mt-4 border-t pt-4">
-                    <dl
-                      aria-label="Plan summary"
-                      className="grid gap-3 text-sm sm:grid-cols-3"
-                    >
-                      <div>
-                        <dt className="text-subtle">Method</dt>
-                        <dd>
-                          {plan.metrics.method === 'greedy_lagrangian'
-                            ? 'Fast · Greedy Lagrangian'
-                            : 'Exact · MILP CVaR'}
-                        </dd>
-                      </div>
+                    <dl aria-label="Plan summary" className="text-sm">
                       <div>
                         <dt className="text-subtle">Candidates</dt>
                         <dd>
                           {formatNumber(plan.metrics.candidates_considered)}
                         </dd>
-                      </div>
-                      <div>
-                        <dt className="text-subtle">Solve time</dt>
-                        <dd>{formatNumber(plan.metrics.solve_ms)} ms</dd>
                       </div>
                     </dl>
                     <p className="mt-2 text-xs text-subtle">

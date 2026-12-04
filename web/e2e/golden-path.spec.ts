@@ -18,11 +18,11 @@ test('builds and exports a plan, explores demand and operates the inventory', as
       .getByRole('textbox', { name: 'Maximum buy budget' })
       .fill('2.5 Cr');
     await page
-      .getByRole('button', { name: 'Optimize plan', exact: true })
+      .getByRole('button', { name: 'Run optimization', exact: true })
       .click();
     await waitForPlan(page);
     await expect(
-      page.getByRole('region', { name: 'Budget used', exact: true }),
+      page.getByRole('region', { name: 'Planned spend', exact: true }),
     ).toContainText('₹2.50 Cr');
     await expect(
       page.getByText('Fast · Greedy Lagrangian', { exact: true }),
@@ -31,8 +31,8 @@ test('builds and exports a plan, explores demand and operates the inventory', as
       'Expected profit',
       'Expected ROI',
       'Expected sell-through',
-      'Expected unsold cost',
-      'Lines',
+      'Expected unsold inventory cost',
+      'Planned lines',
     ]) {
       await expect(
         page.getByRole('region', { name, exact: true }),

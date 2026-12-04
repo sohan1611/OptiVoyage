@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { setPlatformAPI } from 'echarts/core';
 import { init, registerMap } from './echarts';
 import { buildChartTheme, demandColors } from './theme';
+import { buildDemandProvenanceOption } from './demand-provenance-options';
 import { buildFanChartOption, buildHeatmapOption } from './demand-options';
 import { buildDestinationMapOption } from './destination-map-options';
 import { worldCountries } from '@/assets/world-map';
@@ -23,6 +24,7 @@ describe('demand chart rendering', () => {
           colors,
           asOf: meta.dataset.as_of,
         }),
+        buildDemandProvenanceOption(itemForecasts[0]!, colors),
         buildHeatmapOption(heatmap, { colors }),
         buildDestinationMapOption(heatmap, colors),
       ];

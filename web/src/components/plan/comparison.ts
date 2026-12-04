@@ -1,3 +1,4 @@
+import { tailLossLabel } from '@/lib/glossary';
 import type { PlanLine, PlanResponse } from '@/api/types';
 import { encodeCsv, type CsvCell } from '@/lib/csv';
 import { formatNumber } from '@/lib/format';
@@ -158,7 +159,7 @@ function metrics(a: PlanResponse, b: PlanResponse) {
   ];
   if (isExact(a) && isExact(b))
     rows.push(
-      numeric('CVaR 95% (loss)', x.cvar_95, y.cvar_95, 'money'),
+      numeric(tailLossLabel, x.cvar_95, y.cvar_95, 'money'),
       numeric('Probability of loss', x.prob_loss, y.prob_loss, 'percent'),
     );
   return rows;

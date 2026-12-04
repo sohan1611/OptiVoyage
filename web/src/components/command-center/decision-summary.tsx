@@ -1,3 +1,6 @@
+import { TrendingUp } from 'lucide-react';
+import { GlossaryLabel } from '@/components/ui/glossary';
+import { expectedUnsoldCostLabel, tailLossLabel } from '@/lib/glossary';
 import { Amount } from '@/components/ui/amount';
 import { Link } from '@tanstack/react-router';
 import { format, isValid, parseISO } from 'date-fns';
@@ -8,7 +11,9 @@ import { formatNumber, formatPct } from '@/lib/format';
 
 import { constraintNames } from '@/components/plan/constraint-format';
 
-const linkStyle = 'text-info underline underline-offset-4';
+const linkStyle = 'text-info underline-offset-4 hover:underline';
+const inlineLinkStyle = 'text-info underline underline-offset-4';
+const actionStyle = buttonVariants({ variant: 'outline', size: 'sm' });
 
 function largestSupplier(lines: PlanLine[]) {
   const suppliers = new Map<string, { line: PlanLine; spend: number }>();
@@ -86,24 +91,33 @@ export function DecisionSummary({
         {data ? (
           <>
             {data.deadline ? (
-              <h3 className="font-editorial text-2xl leading-tight">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b pb-3">
+                <div>
+                  <h3 className="font-editorial text-2xl leading-tight">
+                    {formatNumber(data.due.length)}{' '}
+                    {data.due.length === 1 ? 'line' : 'lines'} must be bought by{' '}
+                    <time dateTime={data.deadline}>
+                      {format(parseISO(data.deadline), 'dd MMM yyyy')}
+                    </time>
+                  </h3>
+                  <p className="mt-1 text-xs text-subtle">
+                    Planned spend{' '}
+                    {data.dueSpend === undefined ? (
+                      'unavailable'
+                    ) : (
+                      <Amount value={data.dueSpend} />
+                    )}
+                  </p>
+                </div>
                 <Link
                   to="/app/command-center"
                   search={{ ...search, line: singleDueLine?.line_id }}
                   hash={singleDueLine ? undefined : 'buy-plan'}
-                  className={linkStyle}
+                  className={actionStyle}
                 >
-                  {formatNumber(data.due.length)}{' '}
-                  {data.due.length === 1 ? 'line' : 'lines'} must be bought by{' '}
-                  {format(parseISO(data.deadline), 'dd MMM yyyy')}
+                  {singleDueLine ? 'Review line' : 'Review buy plan'}
                 </Link>
-                {data.dueSpend !== undefined && (
-                  <>
-                    {' '}
-                    — <Amount value={data.dueSpend} />
-                  </>
-                )}
-              </h3>
+              </div>
             ) : (
               <p className="text-subtle">
                 {plan?.lines.length
@@ -111,36 +125,9 @@ export function DecisionSummary({
                   : 'No purchases recommended for this plan.'}
               </p>
             )}
-            {binding.length > 0 && (
-              <p>
-                <Link
-                  to="/app/command-center"
-                  search={search}
-                  hash="plan-diagnostics"
-                  className={linkStyle}
-                >
-                  Binding constraints
-                </Link>
-                {' · '}
-                {binding.map(({ name }) => constraintNames[name]).join(', ')}
-              </p>
-            )}
-            <dl className="grid grid-cols-2 gap-3">
+            <dl className="grid grid-cols-2 gap-3 text-xs">
               <div>
-                <dt className="font-medium">
-                  {plan?.lines.length ? (
-                    <Link
-                      to="/app/command-center"
-                      search={search}
-                      hash="buy-plan"
-                      className={linkStyle}
-                    >
-                      Budget
-                    </Link>
-                  ) : (
-                    'Budget'
-                  )}
-                </dt>
+                <dt className="font-medium">Budget</dt>
                 <dd>
                   {Number.isFinite(data.spend) ? (
                     <>
@@ -161,23 +148,13 @@ export function DecisionSummary({
                 </dd>
               </div>
               <div>
-                <dt className="font-medium">
-                  <Link to="/app/risk" search={search} className={linkStyle}>
-                    Capital at risk
-                  </Link>
-                </dt>
+                <dt className="font-medium">Binding constraints</dt>
                 <dd>
-                  {data.cvar != null && Number.isFinite(data.cvar) ? (
-                    <>
-                      <Amount value={data.cvar} /> (CVaR₉₅)
-                    </>
-                  ) : Number.isFinite(data.unsold) ? (
-                    <>
-                      <Amount value={data.unsold} /> (expected unsold cost)
-                    </>
-                  ) : (
-                    'Unavailable'
-                  )}
+                  {binding.length
+                    ? binding
+                        .map(({ name }) => constraintNames[name])
+                        .join(', ')
+                    : 'None'}
                 </dd>
               </div>
               <div>
@@ -215,6 +192,48 @@ export function DecisionSummary({
                   )}
                 </dd>
               </div>
+              <div>
+                <dt className="font-medium">
+                  <GlossaryLabel label={expectedUnsoldCostLabel} />
+                </dt>
+                <dd>
+                  {Number.isFinite(data.unsold) ? (
+                    <Amount value={data.unsold} />
+                  ) : (
+                    'Unavailable'
+                  )}
+                </dd>
+              </div>
+              <div>
+                <dt className="font-medium">
+                  <GlossaryLabel label={tailLossLabel} />
+                </dt>
+                <dd>
+                  {data.cvar != null && Number.isFinite(data.cvar) ? (
+                    <>
+                      <Amount value={data.cvar} /> ·{' '}
+                      <Link
+                        to="/app/risk"
+                        search={search}
+                        className={inlineLinkStyle}
+                      >
+                        Open Risk Lab
+                      </Link>
+                    </>
+                  ) : (
+                    <>
+                      Not computed for fast plans: run an exact plan or{' '}
+                      <Link
+                        to="/app/risk"
+                        search={search}
+                        className={inlineLinkStyle}
+                      >
+                        open Risk Lab
+                      </Link>
+                    </>
+                  )}
+                </dd>
+              </div>
             </dl>
             {data.top.length > 0 && (
               <div className="border-t pt-3">
@@ -223,17 +242,25 @@ export function DecisionSummary({
                   {data.top.map((line) => (
                     <li
                       key={line.line_id}
-                      className="flex flex-wrap items-baseline gap-x-3 gap-y-1"
+                      className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-2"
                     >
-                      <Link
-                        to="/app/command-center"
-                        search={{ ...search, line: line.line_id }}
-                        className={linkStyle}
-                      >
-                        {line.product_name} · {line.travel_week}
-                      </Link>
+                      <div className="min-w-0">
+                        <Link
+                          to="/app/command-center"
+                          search={{ ...search, line: line.line_id }}
+                          className={linkStyle}
+                        >
+                          {line.product_name}
+                        </Link>
+                        <time
+                          className="ml-2 text-xs text-subtle"
+                          dateTime={line.travel_week}
+                        >
+                          {line.travel_week}
+                        </time>
+                      </div>
                       <span className="font-medium tabular-nums">
-                        {<Amount value={line.expected_profit} />}
+                        <Amount value={line.expected_profit} />
                       </span>
                       <Link
                         to="/app/pricing"
@@ -243,9 +270,13 @@ export function DecisionSummary({
                           week: line.travel_week,
                         }}
                         aria-label={`Pricing & Timing for ${line.product_name}, ${line.travel_week}`}
-                        className={linkStyle}
+                        title="Pricing & Timing"
+                        className={buttonVariants({
+                          variant: 'ghost',
+                          size: 'icon-sm',
+                        })}
                       >
-                        Pricing &amp; Timing
+                        <TrendingUp aria-hidden="true" />
                       </Link>
                     </li>
                   ))}
@@ -253,18 +284,14 @@ export function DecisionSummary({
               </div>
             )}
             <div className="flex flex-wrap gap-2 border-t pt-3">
-              <Link
-                to="/app/pricing"
-                search={search}
-                className={buttonVariants({ variant: 'outline', size: 'sm' })}
-              >
+              <Link to="/app/pricing" search={search} className={actionStyle}>
                 Pricing &amp; Timing
               </Link>
               <Link
                 to="/app/command-center"
                 search={search}
                 hash="plan-diagnostics"
-                className={buttonVariants({ variant: 'outline', size: 'sm' })}
+                className={actionStyle}
               >
                 Plan diagnostics
               </Link>

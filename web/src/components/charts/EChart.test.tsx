@@ -1,10 +1,11 @@
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, it, expect, vi } from 'vitest';
 import { ThemeProvider } from '@/app/theme-provider';
 import { useTheme } from '@/app/theme-context';
 const mocks = vi.hoisted(() => ({
   setOption: vi.fn(),
+  getOption: vi.fn(),
   dispose: vi.fn(),
   resize: vi.fn(),
   showLoading: vi.fn(),
@@ -19,6 +20,7 @@ vi.mock('echarts/core', () => ({
   registerTheme: mocks.registerTheme,
   init: mocks.init.mockImplementation(() => ({
     setOption: mocks.setOption,
+    getOption: mocks.getOption,
     dispose: mocks.dispose,
     resize: mocks.resize,
     showLoading: mocks.showLoading,
@@ -85,6 +87,47 @@ describe('EChart lifecycle', () => {
     );
     unmount();
     expect(mocks.dispose).toHaveBeenCalled();
+  });
+  it('announces the displayed weeks when the range slider changes', () => {
+    render(
+      <ThemeProvider>
+        <EChart
+          ariaLabel="Weekly demand"
+          summary="Observed and forecast demand"
+          describeTimeRange
+          option={{
+            xAxis: { type: 'time' },
+            dataZoom: [
+              {
+                type: 'slider',
+                startValue: Date.parse('2026-11-23'),
+                endValue: Date.parse('2026-12-21'),
+              },
+            ],
+            series: [{ type: 'line', data: [[Date.parse('2026-12-07'), 10]] }],
+          }}
+        />
+      </ThemeProvider>,
+    );
+    const chart = screen.getByRole('img', { name: 'Weekly demand' });
+    expect(chart).toHaveAccessibleDescription(
+      /Selected range 2026-11-23 to 2026-12-21/,
+    );
+    mocks.getOption.mockReturnValue({
+      dataZoom: [
+        {
+          startValue: Date.parse('2026-12-07'),
+          endValue: Date.parse('2026-12-14'),
+        },
+      ],
+    });
+    const update = mocks.on.mock.calls.findLast(
+      ([event]) => event === 'datazoom',
+    )?.[1] as () => void;
+    act(update);
+    expect(chart).toHaveAccessibleDescription(
+      /Selected range 2026-12-07 to 2026-12-14/,
+    );
   });
   it('toggles an accessible table with categories and formatted series values', async () => {
     render(

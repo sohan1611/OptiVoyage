@@ -1,4 +1,11 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import {
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import { init, type ChartOption, type EChartsType } from './echarts';
 import { registerChartTheme } from './theme';
 import { chartData, formatChartDatum, legendWithUnits } from './chart-data';
@@ -21,7 +28,36 @@ export type EChartProps = {
   onEvents?: ChartEvents;
   ariaLabel: string;
   summary: string;
+  tableContent?: ReactNode;
+  tableSupplement?: ReactNode;
+  describeTimeRange?: boolean;
 };
+function timeRange(dataZoom: unknown) {
+  const slider = Array.isArray(dataZoom)
+    ? (dataZoom as unknown[])[0]
+    : dataZoom;
+  if (
+    !slider ||
+    typeof slider !== 'object' ||
+    !('startValue' in slider) ||
+    !('endValue' in slider)
+  )
+    return undefined;
+  const { startValue, endValue } = slider;
+  if (
+    typeof startValue !== 'number' ||
+    typeof endValue !== 'number' ||
+    !Number.isFinite(startValue) ||
+    !Number.isFinite(endValue)
+  )
+    return undefined;
+  return (
+    new Date(startValue).toISOString().slice(0, 10) +
+    ' to ' +
+    new Date(endValue).toISOString().slice(0, 10)
+  );
+}
+
 function reducedMotion() {
   return (
     typeof window.matchMedia === 'function' &&
@@ -35,18 +71,31 @@ export function EChart({
   onEvents,
   ariaLabel,
   summary,
+  tableContent,
+  tableSupplement,
+  describeTimeRange = false,
 }: EChartProps) {
   const summaryId = useId();
   const tableId = useId();
+  const rangeId = useId();
   const [showTable, setShowTable] = useState(false);
   const data = useMemo(() => chartData(option), [option]);
   const displayOption = useMemo<ChartOption>(
     () => ({ ...option, legend: legendWithUnits(option) }),
     [option],
   );
+  const { resolvedTheme } = useTheme();
+  const [zoomed, setZoomed] = useState<{
+    option: ChartOption;
+    range: string;
+    theme: typeof resolvedTheme;
+  }>();
+  const range =
+    zoomed?.option === displayOption && zoomed.theme === resolvedTheme
+      ? zoomed.range
+      : timeRange(displayOption.dataZoom);
   const element = useRef<HTMLDivElement>(null);
   const chart = useRef<EChartsType | null>(null);
-  const { resolvedTheme } = useTheme();
   const [reduce, setReduce] = useState(reducedMotion);
   // Keep the latest inputs for theme-driven reconstruction without rebuilding on every update.
   const latest = useRef({
@@ -122,6 +171,24 @@ export function EChart({
         instance.off(event, handler);
     };
   }, [onEvents, resolvedTheme, showTable]);
+  useEffect(() => {
+    const instance = chart.current;
+    if (!instance || !describeTimeRange) return;
+    const update = () => {
+      const current = timeRange(instance.getOption().dataZoom);
+      if (current)
+        setZoomed({
+          option: displayOption,
+          range: current,
+          theme: resolvedTheme,
+        });
+    };
+    instance.on('datazoom', update);
+    return () => {
+      if (chart.current === instance) instance.off('datazoom', update);
+    };
+  }, [describeTimeRange, displayOption, resolvedTheme, showTable]);
+
   return (
     <div className="chart-container min-w-0 border-t pt-3">
       <Button
@@ -130,7 +197,10 @@ export function EChart({
         className="mb-2 ml-auto flex bg-linen"
         aria-controls={tableId}
         aria-expanded={showTable}
-        onClick={() => setShowTable((shown) => !shown)}
+        onClick={() => {
+          setZoomed(undefined);
+          setShowTable((shown) => !shown);
+        }}
       >
         {showTable ? 'View as chart' : 'View as table'}
       </Button>
@@ -140,6 +210,8 @@ export function EChart({
             <p role="status" className="text-sm text-subtle">
               Loading chart data…
             </p>
+          ) : tableContent ? (
+            tableContent
           ) : data.rows.length ? (
             <Table aria-label={ariaLabel + ' data'} className="text-left">
               <TableCaption>{ariaLabel} data</TableCaption>
@@ -173,6 +245,7 @@ export function EChart({
               results.
             </p>
           ))}
+        {showTable && !loading && tableSupplement}
       </div>
       {!showTable && !loading && data.rows.length === 0 && (
         <p className="text-sm text-subtle">
@@ -185,7 +258,9 @@ export function EChart({
           ref={element}
           role="img"
           aria-label={ariaLabel}
-          aria-describedby={summaryId}
+          aria-describedby={
+            describeTimeRange && range ? summaryId + ' ' + rangeId : summaryId
+          }
           aria-busy={loading}
           style={{
             height: !loading && !data.rows.length ? 0 : height,
@@ -193,6 +268,11 @@ export function EChart({
             minWidth: 0,
           }}
         />
+      )}
+      {describeTimeRange && range && !showTable && (
+        <p id={rangeId} aria-live="polite" className="mt-1 text-xs text-subtle">
+          Selected range {range}
+        </p>
       )}
       <p id={summaryId} className="sr-only">
         {summary}

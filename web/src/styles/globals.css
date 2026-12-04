@@ -109,11 +109,13 @@
   --green-tint: #e7eee3;
   --rose-tint: #f5e4e4;
   --amber-tint: #f4ebdb;
+  --chart-grid: #928477;
+  --chart-brush: #796044;
   --chart-2: #817a70;
-  --chart-3: #b8aca0;
+  --chart-3: #8e8074;
   --chart-4: #8e7151;
   --chart-5: #50493f;
-  --chart-6: #c6ae88;
+  --chart-6: #967c59;
   --chart-sequential-1: #f4f0e8;
   --chart-sequential-2: #e1d5c2;
   --chart-sequential-3: #c6ae88;
@@ -193,11 +195,13 @@
   --green-tint: #29352a;
   --rose-tint: #3c292b;
   --amber-tint: #3b3024;
+  --chart-grid: #817465;
+  --chart-brush: #cbb18a;
   --chart-2: #a49a8d;
-  --chart-3: #7c7164;
+  --chart-3: #8b7e70;
   --chart-4: #d2b894;
   --chart-5: #ded4c5;
-  --chart-6: #8e7151;
+  --chart-6: #a08462;
   --chart-sequential-1: #4a3f34;
   --chart-sequential-2: #6b5843;
   --chart-sequential-3: #937555;
@@ -217,10 +221,14 @@
   }
   html {
     min-width: 320px;
+    scroll-padding-top: var(--top-bar-height, 0px);
     background: var(--background);
   }
   body {
     @apply m-0 bg-background font-sans text-base text-foreground tabular-nums antialiased;
+  }
+  .app-content :is([id], :focus) {
+    scroll-margin-top: var(--top-bar-height, 0px);
   }
   h1,
   h2,

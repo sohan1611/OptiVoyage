@@ -1,10 +1,14 @@
+import {
+  displayQuantiles,
+  eventAnnotations,
+  stayWeekStart,
+  timestamp,
+} from './demand-display';
 import type { ItemForecast } from '@/api/types';
 import { formatNumber } from '@/lib/format';
 import type { ChartOption } from './echarts';
 import type { DemandColors } from './demand-options';
 
-const timestamp = (date: string) => Date.parse(date + 'T00:00:00Z');
-const days = 86_400_000;
 const correction = 'Adjusted for demand lost when inventory sold out.';
 
 function reconstructionNote(point: ItemForecast['series'][number]) {
@@ -19,10 +23,29 @@ function reconstructionNote(point: ItemForecast['series'][number]) {
 export function buildDemandProvenanceOption(
   item: ItemForecast,
   colors: DemandColors,
+  showEvents = true,
 ): ChartOption {
+  const events = showEvents
+    ? eventAnnotations(item.events, colors.muted)
+    : undefined;
   const cutoff = timestamp(item.as_of);
-  const monday = cutoff - ((new Date(cutoff).getUTCDay() + 6) % 7) * days;
-  const rows = item.series;
+  const monday = stayWeekStart(item.as_of);
+  const rows = item.series.map((row) => {
+    const { q10, q50, q90 } = row.remaining_demand;
+    return {
+      ...row,
+      reconstructed_demand:
+        row.reconstructed_demand == null
+          ? null
+          : Math.max(0, row.reconstructed_demand),
+      observed_net_bookings: Math.max(0, row.observed_net_bookings),
+      on_books: Math.max(0, row.on_books),
+      remaining_demand: {
+        ...row.remaining_demand,
+        ...displayQuantiles(q10, q50, q90),
+      },
+    };
+  });
   const horizon = rows.filter((row) => timestamp(row.stay_week) >= monday);
   const observed = 'Observed net bookings';
   const reconstructed = 'Reconstructed demand';
@@ -36,12 +59,13 @@ export function buildDemandProvenanceOption(
     legend: {
       data: [observed, reconstructed, onBooks, range, median, corrected],
       type: 'scroll',
-      top: 0,
+      top: 4,
     },
     xAxis: { type: 'time' },
     yAxis: {
       type: 'value',
       name: 'Demand (units)',
+      min: 0,
       axisLabel: { formatter: (value: number) => formatNumber(value) },
     },
     dataZoom: [
@@ -53,6 +77,7 @@ export function buildDemandProvenanceOption(
               rows[Math.max(0, rows.length - horizon.length - 26)]!.stay_week,
             )
           : undefined,
+        endValue: rows.length ? timestamp(rows.at(-1)!.stay_week) : undefined,
       },
       { type: 'inside' },
     ],
@@ -85,14 +110,7 @@ export function buildDemandProvenanceOption(
               ' · P50 ' +
               formatNumber(demand.q50)
             : '',
-          ...item.events
-            .filter(
-              (event) =>
-                timestamp(event.start_date) <
-                  timestamp(row.stay_week) + 7 * days &&
-                event.end_date >= row.stay_week,
-            )
-            .map((event) => event.name + ' · ' + event.source),
+          ...(events?.detailsAt(row.stay_week) ?? []),
         ]
           .filter(Boolean)
           .join('\n');
@@ -102,7 +120,7 @@ export function buildDemandProvenanceOption(
       {
         type: 'bar',
         name: observed,
-        itemStyle: { color: colors.muted, opacity: 0.55 },
+        itemStyle: { color: colors.muted },
         data: rows.map((row) => [
           timestamp(row.stay_week),
           row.observed_net_bookings,
@@ -112,6 +130,7 @@ export function buildDemandProvenanceOption(
         type: 'line',
         name: reconstructed,
         symbol: 'none',
+        lineStyle: { type: 'dotted' },
         itemStyle: { color: colors.blue },
         data: rows.map((row) => ({
           value: [timestamp(row.stay_week), row.reconstructed_demand],
@@ -156,7 +175,7 @@ export function buildDemandProvenanceOption(
       {
         type: 'line',
         name: median,
-        symbol: 'none',
+        symbol: 'circle',
         itemStyle: { color: colors.coral },
         data: horizon.map((row) => [
           timestamp(row.stay_week),
@@ -168,19 +187,7 @@ export function buildDemandProvenanceOption(
           lineStyle: { color: colors.muted, type: 'dashed' },
           data: [{ xAxis: cutoff }],
         },
-        markArea: {
-          silent: true,
-          itemStyle: { color: colors.blue, opacity: 0.08 },
-          // Event names are listed in the tooltip instead of crowding the plot.
-          label: { show: false },
-          data: item.events.map((event) => [
-            {
-              name: event.name + ' · ' + event.source,
-              xAxis: timestamp(event.start_date),
-            },
-            { xAxis: timestamp(event.end_date) + days },
-          ]),
-        },
+        markArea: events?.markers,
       },
       {
         type: 'scatter',

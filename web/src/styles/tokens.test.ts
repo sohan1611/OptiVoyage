@@ -1,3 +1,4 @@
+import { buildChartTheme } from '@/components/charts/theme';
 import { describe, expect, it } from 'vitest';
 import css from './globals.css?raw';
 function variables(mode: 'light' | 'dark'): Record<string, string> {
@@ -37,8 +38,8 @@ const textPairs = [
   ['--text-muted', '--card'],
   ['--text-muted', '--background'],
   ['--text-muted', '--secondary'],
-  ['--text-muted', '--background'],
-  ['--text-muted', '--secondary'],
+  ['--foreground', '--card'],
+  ['--card-foreground', '--background'],
   ['--primary-foreground', '--primary'],
   ['--primary', '--coral-tint'],
   ['--accent-foreground', '--accent'],
@@ -63,5 +64,52 @@ describe.each(['light', 'dark'] as const)(
         (Math.max(fg, bg) + 0.05) / (Math.min(fg, bg) + 0.05),
       ).toBeGreaterThanOrEqual(4.5);
     });
+  },
+);
+
+const plotTokens = [
+  '--chart-1',
+  '--chart-2',
+  '--chart-3',
+  '--chart-4',
+  '--chart-5',
+  '--chart-6',
+  '--destructive',
+  '--chart-grid',
+  '--ring',
+  '--chart-brush',
+];
+describe.each(['light', 'dark'] as const)(
+  '%s chart and focus contrast',
+  (mode) => {
+    const tokens = variables(mode);
+    it('uses the checked tokens in chart axes, series and slider handles', () => {
+      const theme = buildChartTheme(mode);
+      expect(theme.valueAxis.axisLabel.color).toBe(
+        resolve(tokens, '--text-muted'),
+      );
+      expect(theme.valueAxis.splitLine.lineStyle.color).toBe(
+        resolve(tokens, '--chart-grid'),
+      );
+      expect(theme.dataZoom.handleStyle.borderColor).toBe(
+        resolve(tokens, '--chart-brush'),
+      );
+      expect(theme.dataZoom.moveHandleStyle).toEqual({
+        color: resolve(tokens, '--chart-brush'),
+        opacity: 1,
+      });
+      expect(theme.color).toEqual(
+        plotTokens.slice(0, 6).map((token) => resolve(tokens, token)),
+      );
+    });
+    for (const surface of ['--background', '--card']) {
+      it.each(plotTokens)('%s has 3:1 contrast on ' + surface, (token) => {
+        const a = luminance(resolve(tokens, token));
+        const b = luminance(resolve(tokens, surface));
+        expect(
+          (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05),
+        ).toBeGreaterThanOrEqual(3);
+      });
+    }
   },
 );

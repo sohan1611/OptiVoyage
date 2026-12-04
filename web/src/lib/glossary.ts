@@ -1,3 +1,6 @@
+export const expectedUnsoldCostLabel = 'Expected unsold inventory cost';
+export const tailLossLabel = 'Tail loss (CVaR₉₅)';
+
 export const demandProvenanceTerms = [
   [
     'Observed net bookings',
@@ -39,9 +42,14 @@ export const demandProvenanceTerms = [
 export const glossary = [
   ...demandProvenanceTerms,
   [
+    expectedUnsoldCostLabel,
+    /expected unsold inventory cost/i,
+    'Acquisition cost of units the plan expects to leave unsold, after any modeled recovery. It is an average inventory cost across outcomes.',
+  ],
+  [
     'CVaR',
     /\bCVaR/i,
-    'Conditional value at risk is average loss in the tail. At 95% confidence it averages the worst 5% of outcomes. Negative loss means a profit in the tail.',
+    'Average loss across the worst 5% of modeled outcomes. Loss is negative profit, so positive values mean a loss and negative values mean a profit in the tail.',
   ],
   [
     'Worst-5% profit',

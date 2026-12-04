@@ -1,3 +1,4 @@
+import { formatExactINR } from './format';
 import { describe, it, expect } from 'vitest';
 import { formatINR, formatNumber, formatPct, formatUnits } from './format';
 describe('formatINR', () => {
@@ -65,4 +66,16 @@ describe('numeric and unit formatting', () => {
       expect(formatUnits(value, 'seats')).toBe('—');
     },
   );
+});
+
+describe('full INR amounts', () => {
+  it.each([
+    [0, '₹0'],
+    [135000, '₹1,35,000'],
+    [50000000, '₹5,00,00,000'],
+    [5200.75, '₹5,200.75'],
+    [-5200.5, '−₹5,200.50'],
+  ] as const)('formats %s rupees', (value, expected) => {
+    expect(formatExactINR(value)).toBe(expected);
+  });
 });

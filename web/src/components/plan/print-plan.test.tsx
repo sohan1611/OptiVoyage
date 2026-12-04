@@ -25,7 +25,7 @@ describe('print buy plan', () => {
     expect(print).toHaveTextContent(
       formatExactINR(plan.metrics.expected_profit),
     );
-    expect(print).toHaveTextContent('CVaR 95');
+    expect(print).toHaveTextContent('Tail loss (CVaR₉₅)');
     expect(print.querySelectorAll('tbody tr')).toHaveLength(150);
     expect(print).toHaveTextContent('Product 149');
     expect(print.querySelectorAll('thead th')).toHaveLength(11);

@@ -1,3 +1,4 @@
+import { Link } from '@tanstack/react-router';
 import { usePermission } from '@/api/identity-hooks';
 import { PermissionNotice } from '@/components/ui/permission-notice';
 import { Amount } from '@/components/ui/amount';
@@ -79,6 +80,11 @@ export default function Proof() {
   };
   const data = report.data ?? latest.data;
   const decisionLead = data?.request.decision_lead_weeks;
+  const dataset = metadata.data?.dataset.simulated
+    ? metadata.data.dataset
+    : undefined;
+  const demoScale =
+    dataset?.preset === 'tiny' || metadata.data?.build.profile === 'free';
   return (
     <div className="min-w-0 space-y-5">
       <PageHeader
@@ -104,7 +110,29 @@ export default function Proof() {
       />
       <PermissionNotice reason={planWrite.reason} />
       <CapabilityNotice capability={freshBacktest} feature="Fresh backtests" />
-      {data && <p className="text-sm text-subtle">{temporaryStorage}</p>}
+      {data && (
+        <div className="space-y-1 text-sm text-subtle">
+          <p>{temporaryStorage}</p>
+          <p>
+            {dataset
+              ? dataset.source + ' · ' + dataset.preset + ' preset'
+              : 'Simulated dataset · preset unavailable'}
+          </p>
+          {demoScale && (
+            <p>
+              Demo-scale backtest. See the{' '}
+              <Link
+                to="/"
+                hash="proof"
+                className="font-medium text-info underline underline-offset-4"
+              >
+                published benchmark methodology
+              </Link>{' '}
+              for the full evaluation.
+            </p>
+          )}
+        </div>
+      )}
       {data &&
         selectedBudget !== undefined &&
         data.request.budget !== selectedBudget && (

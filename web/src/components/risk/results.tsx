@@ -1,3 +1,4 @@
+import { expectedUnsoldCostLabel, tailLossLabel } from '@/lib/glossary';
 import { Amount } from '@/components/ui/amount';
 import type { ReactNode } from 'react';
 import { GlossaryLabel } from '@/components/ui/glossary';
@@ -42,7 +43,7 @@ export function RiskResults({
   const primary = [
     metric('Expected profit', <Amount value={report.expected_profit} />, 'INR'),
     metric(
-      'CVaR₉₅',
+      tailLossLabel,
       <Amount value={report.cvar_95} />,
       'Worst 5% average loss',
     ),
@@ -59,7 +60,10 @@ export function RiskResults({
     metric('σ · Profit volatility', <Amount value={report.std} />),
     metric('VaR₉₅', <Amount value={report.var_95} />),
     metric('Sell-through', formatPct(report.expected_sell_through)),
-    metric('Unsold cost', <Amount value={report.expected_unsold_cost} />),
+    metric(
+      expectedUnsoldCostLabel,
+      <Amount value={report.expected_unsold_cost} />,
+    ),
     metric(
       'Lost sales',
       formatNumber(report.expected_lost_sales_units) + ' units',
@@ -108,7 +112,9 @@ export function RiskResults({
                   formatINRWithExact(report.expected_profit) +
                   ', VaR ' +
                   formatINRWithExact(report.var_95) +
-                  ', CVaR ' +
+                  ', ' +
+                  tailLossLabel +
+                  ' ' +
                   formatINRWithExact(report.cvar_95) +
                   ', probability of loss ' +
                   formatPct(report.prob_loss) +

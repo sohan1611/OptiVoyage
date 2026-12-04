@@ -1,3 +1,5 @@
+import { EventsTable } from '@/components/demand/events-table';
+import { estimatedUnmetDemand } from '@/components/charts/demand-display';
 import { useAssistantInventory } from '@/components/assistant/inventory-context';
 import { EmptyState } from '@/components/ui/empty-state';
 import '@/components/charts/demand-runtime';
@@ -17,7 +19,6 @@ import {
   buildHeatmapOption,
   clickedIndex,
   clickedWeek,
-  hiddenDemand,
 } from '@/components/charts/demand-options';
 import { demandColors } from '@/components/charts/theme';
 import { DemandSelector } from '@/components/demand/selector';
@@ -56,6 +57,7 @@ export default function DemandExplorer() {
     new URLSearchParams(window.location.search).get('destination'),
   );
   const [drawer, setDrawer] = useState(false);
+  const [showEvents, setShowEvents] = useState(true);
   const appliedDestination = useRef(false);
   useEffect(() => {
     if (
@@ -86,11 +88,13 @@ export default function DemandExplorer() {
         ? buildFanChartOption(forecast.data, {
             colors,
             asOf: metadata.data.dataset.as_of,
+            showEvents,
           })
         : {},
-    [forecast.data, metadata.data, colors],
+    [forecast.data, metadata.data, colors, showEvents],
   );
   const item = forecast.data;
+  const unmet = item && estimatedUnmetDemand(item);
   useAssistantInventory(
     item?.product.product_id,
     item?.driver_week,
@@ -245,7 +249,11 @@ export default function DemandExplorer() {
               title="No forecast observations"
               description="Choose another product or forecast week to explore demand."
             />
-          ) : forecast.error || metadata.error || !item || !metadata.data ? (
+          ) : forecast.error ||
+            metadata.error ||
+            !item ||
+            !unmet ||
+            !metadata.data ? (
             <QueryState
               error={forecast.error ?? metadata.error}
               retry={() => {
@@ -260,7 +268,20 @@ export default function DemandExplorer() {
               <div className="grid min-w-0 items-start gap-6 lg:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
                 <Card appearance="section">
                   <CardHeader>
-                    <CardTitle>{item.product.name}</CardTitle>
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <CardTitle>{item.product.name}</CardTitle>
+                      <label className="flex cursor-pointer items-center gap-2 text-sm text-subtle">
+                        <input
+                          className="size-4 accent-primary"
+                          type="checkbox"
+                          checked={showEvents}
+                          onChange={(event) =>
+                            setShowEvents(event.target.checked)
+                          }
+                        />
+                        Show events
+                      </label>
+                    </div>
                     <p className="text-sm text-subtle">
                       Observed bookings, hidden demand and forecast uncertainty
                       ·{' '}
@@ -272,6 +293,8 @@ export default function DemandExplorer() {
                   <CardContent>
                     <EChart
                       option={fanOption}
+                      describeTimeRange
+                      tableSupplement={<EventsTable events={item.events} />}
                       height={400}
                       ariaLabel="Item bookings and demand forecast with uncertainty bands"
                       summary={
@@ -320,20 +343,47 @@ export default function DemandExplorer() {
               </div>
               <div
                 role="note"
-                aria-label="Hidden demand"
+                aria-label="Estimated unmet demand from sell-outs"
                 className="rounded-md border bg-parchment p-4"
               >
                 <p className="font-medium">
-                  ≈ {formatNumber(hiddenDemand(item))}{' '}
-                  {item.product.kind === 'hotel_room' ? 'room-nights' : 'seats'}{' '}
-                  of demand were lost to sell-outs in the past year
+                  Estimated unmet demand from sell-outs:{' '}
+                  {unmet.units === null ? (
+                    'Not available'
+                  ) : (
+                    <>
+                      ≈ {formatNumber(unmet.units)}{' '}
+                      {item.product.kind === 'hotel_room'
+                        ? 'room-nights'
+                        : 'seats'}
+                    </>
+                  )}
                 </p>
                 <p className="mt-2 text-sm text-subtle">
-                  Estimated unconstrained demand minus observed bookings over
-                  the last 52 history weeks.
+                  Model estimate using reconstructed unconstrained demand minus
+                  observed net bookings.
+                  {unmet.firstWeek && unmet.lastWeek ? (
+                    <>
+                      {' '}
+                      Stay weeks{' '}
+                      <time dateTime={unmet.firstWeek}>
+                        {unmet.firstWeek}
+                      </time>{' '}
+                      to <time dateTime={unmet.lastWeek}>{unmet.lastWeek}</time>
+                      .
+                    </>
+                  ) : (
+                    ' No completed stay weeks available.'
+                  )}{' '}
+                  Reconstruction available for {formatNumber(unmet.covered)} of{' '}
+                  {formatNumber(unmet.weeks)} weeks.
                 </p>
               </div>
-              <DemandProvenancePanels item={item} colors={colors} />
+              <DemandProvenancePanels
+                item={item}
+                colors={colors}
+                showEvents={showEvents}
+              />
             </>
           )}
         </div>

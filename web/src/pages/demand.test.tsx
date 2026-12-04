@@ -88,9 +88,34 @@ describe('Demand Explorer', () => {
       'No local explanation is available for this forecast week.',
     );
     expect(
-      screen.queryByRole('img', { name: 'Demand drivers for selected week' }),
+      screen.queryByRole('table', { name: 'Demand drivers' }),
     ).not.toBeInTheDocument();
   });
+  it('shows Not available for a window without reconstructions', async () => {
+    const fixture = mockItemForecast('goa-hotel_room')!;
+    server.use(
+      http.get('*/api/v1/forecasts/items/:product_id', () =>
+        HttpResponse.json({
+          ...fixture,
+          series: fixture.series.map((row) => ({
+            ...row,
+            reconstructed_demand: null,
+          })),
+        }),
+      ),
+    );
+    openExplorer();
+    const note = await screen.findByRole('note', {
+      name: 'Estimated unmet demand from sell-outs',
+    });
+    expect(note).toHaveTextContent(
+      'Estimated unmet demand from sell-outs: Not available',
+    );
+    expect(note).toHaveTextContent(
+      'Reconstruction available for 0 of 52 weeks',
+    );
+  });
+
   it('shows an empty state for a product without forecast observations', async () => {
     server.use(
       http.get('*/api/v1/forecasts/items/:product_id', ({ params }) =>
@@ -136,9 +161,11 @@ describe('Demand Explorer', () => {
       .slice(-52)
       .reduce((sum, point) => sum + point.unconstrained - point.bookings, 0);
     expect(
-      screen.getByRole('note', { name: 'Hidden demand' }),
+      screen.getByRole('note', {
+        name: 'Estimated unmet demand from sell-outs',
+      }),
     ).toHaveTextContent(
-      `≈ ${formatNumber(total)} seats of demand were lost to sell-outs in the past year`,
+      `Estimated unmet demand from sell-outs: ≈ ${formatNumber(total)} seats`,
     );
     await user.click(
       screen.getByRole('button', { name: 'Click forecast week' }),
@@ -153,7 +180,7 @@ describe('Demand Explorer', () => {
     );
     expect(screen.getByText('Trained 19 Nov 2026')).toBeInTheDocument();
     expect(
-      screen.getByRole('img', { name: 'Demand drivers for selected week' }),
+      screen.getByRole('table', { name: 'Demand drivers' }),
     ).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Inspect forecast week'), {
       target: { value: '2027-01-04' },

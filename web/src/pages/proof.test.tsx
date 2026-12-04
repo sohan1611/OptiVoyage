@@ -56,6 +56,32 @@ describe('Proof', () => {
     expect(screen.getByRole('button', { name: 'Run backtest' })).toBeDisabled();
     expect(create).not.toHaveBeenCalled();
   });
+  it('identifies the tiny simulated report and links to the published evaluation', async () => {
+    server.use(
+      http.get('*/api/v1/meta', () =>
+        HttpResponse.json({
+          ...freeMeta,
+          dataset: { ...freeMeta.dataset, preset: 'tiny' },
+        }),
+      ),
+      http.get('*/api/v1/backtests/latest', () =>
+        HttpResponse.json(mockBacktest(defaultBacktestRequest)),
+      ),
+    );
+    openProof();
+    expect(
+      await screen.findByText('Synthetic market twin · tiny preset'),
+    ).toBeVisible();
+    expect(screen.getByText(/Demo-scale backtest/)).toBeVisible();
+    expect(
+      screen.getByRole('link', { name: 'published benchmark methodology' }),
+    ).toHaveAttribute('href', '/#proof');
+    expect(screen.getByText(/Seed 42 · Decision lead/)).toBeVisible();
+    expect(
+      screen.getByRole('table', { name: 'Seasonal newsvendor comparison' }),
+    ).toBeVisible();
+  });
+
   it('resumes a submitted job after remount and shows expiry when the job is gone', async () => {
     const create = vi.spyOn(api, 'createBacktest');
     const jobStatus = vi.spyOn(api, 'job');
@@ -248,7 +274,9 @@ describe('Proof', () => {
       screen.getByRole('img', { name: 'Strategy profit comparison' }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole('img', { name: 'Unsold cost versus lost sales' }),
+      screen.getByRole('img', {
+        name: 'Realized unsold inventory cost versus lost sales',
+      }),
     ).toBeInTheDocument();
     expect(
       screen.getByRole('heading', { name: 'How we test' }),

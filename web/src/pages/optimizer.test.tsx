@@ -199,9 +199,9 @@ describe('Optimizer Studio', () => {
       screen.getByRole('region', { name: 'Exact plan changes' }),
     ).toHaveTextContent('CVaR Δ');
     const exact = mockPlan({ budget: 50_000_000, mode: 'exact' });
-    expect(screen.getByRole('region', { name: 'CVaR₉₅' })).toHaveTextContent(
-      formatINR(exact.metrics.cvar_95),
-    );
+    expect(
+      screen.getByRole('region', { name: 'Tail loss (CVaR₉₅)' }),
+    ).toHaveTextContent(formatINR(exact.metrics.cvar_95));
     expect(screen.getByRole('region', { name: 'P(loss)' })).toHaveTextContent(
       formatPct(exact.metrics.prob_loss),
     );

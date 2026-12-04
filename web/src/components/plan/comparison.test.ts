@@ -109,7 +109,7 @@ describe('plan comparison', () => {
       'These plans use different as-of dates.',
     ]);
     expect(
-      exact.metrics.find((row) => row.label === 'CVaR 95% (loss)'),
+      exact.metrics.find((row) => row.label === 'Tail loss (CVaR₉₅)'),
     ).toMatchObject({ a: 100, b: 200, delta: 100 });
     expect(
       exact.metrics.find((row) => row.label === 'Probability of loss'),

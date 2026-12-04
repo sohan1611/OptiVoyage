@@ -16,11 +16,11 @@ test('fast plan on real data with CSV export', async ({ page }) => {
   await waitForPlan(page);
   await page.getByRole('textbox', { name: 'Maximum buy budget' }).fill('2 Cr');
   await page
-    .getByRole('button', { name: 'Optimize plan', exact: true })
+    .getByRole('button', { name: 'Run optimization', exact: true })
     .click();
   await waitForPlan(page);
   await expect(
-    page.getByRole('region', { name: 'Budget used', exact: true }),
+    page.getByRole('region', { name: 'Planned spend', exact: true }),
   ).toContainText('₹2.00 Cr');
   const table = page.getByRole('table', { name: 'Buy plan', exact: true });
   await expect(table.getByRole('row').nth(1)).toBeVisible();

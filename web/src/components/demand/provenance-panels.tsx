@@ -1,3 +1,4 @@
+import { EventsTable } from './events-table';
 import { useMemo } from 'react';
 import { format, parseISO } from 'date-fns';
 import type { ItemForecast } from '@/api/types';
@@ -15,13 +16,15 @@ import { demandProvenanceTerms } from '@/lib/glossary';
 export function DemandProvenancePanels({
   item,
   colors,
+  showEvents,
 }: {
   item: ItemForecast;
   colors: DemandColors;
+  showEvents: boolean;
 }) {
   const provenance = useMemo(
-    () => buildDemandProvenanceOption(item, colors),
-    [item, colors],
+    () => buildDemandProvenanceOption(item, colors, showEvents),
+    [item, colors, showEvents],
   );
   const pickup = useMemo(
     () => buildDemandPickupOption(item.pickup_curve, colors),
@@ -43,6 +46,8 @@ export function DemandProvenancePanels({
           {item.series.length ? (
             <EChart
               option={provenance}
+              describeTimeRange
+              tableSupplement={<EventsTable events={item.events} />}
               height={375}
               ariaLabel="Demand provenance by stay week"
               summary={

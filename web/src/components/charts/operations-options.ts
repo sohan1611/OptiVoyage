@@ -55,7 +55,7 @@ export function buildNewsvendorScatterOption(
     legend: { type: 'scroll', top: 0 },
     xAxis: {
       type: 'value',
-      name: 'Unsold inventory cost (INR)',
+      name: 'Realized unsold inventory cost (INR)',
       nameLocation: 'middle',
       nameGap: 32,
       axisLabel: { formatter: (value: number) => formatINR(value) },
@@ -71,7 +71,7 @@ export function buildNewsvendorScatterOption(
         const point = Array.isArray(params) ? params[0] : params;
         const value = point?.value;
         return Array.isArray(value)
-          ? `${point?.seriesName} · ${point?.name}\nUnsold cost: ${formatINRWithExact(Number(value[0]))}\nLost sales: ${formatNumber(Number(value[1]))} units`
+          ? `${point?.seriesName} · ${point?.name}\nRealized unsold inventory cost: ${formatINRWithExact(Number(value[0]))}\nLost sales: ${formatNumber(Number(value[1]))} units`
           : '';
       },
     },

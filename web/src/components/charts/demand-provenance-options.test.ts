@@ -50,7 +50,9 @@ describe('demand provenance charts', () => {
             data: expect.arrayContaining([
               [
                 expect.objectContaining({
-                  name: 'Christmas · Simulated calendar',
+                  name: expect.stringContaining(
+                    'Christmas · 2026-12-25',
+                  ) as string,
                 }),
                 expect.anything(),
               ],

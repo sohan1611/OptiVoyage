@@ -147,10 +147,20 @@ describe('Data sources', () => {
     expect(
       screen.getByRole('button', { name: 'Publish dataset' }),
     ).toBeDisabled();
-    await userEvent.selectOptions(
-      screen.getByRole('combobox', { name: 'Source for Bookings avg_price' }),
-      'Same value for every row…',
-    );
+    const priceSource = screen.getByRole('combobox', {
+      name: 'Source for Bookings avg_price',
+    });
+    await userEvent.selectOptions(priceSource, 'Units');
+    expect(
+      screen.getByText(
+        'Bookings: “Units” is mapped to both units and avg_price.',
+      ),
+    ).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Check files' })).toBeDisabled();
+    expect(
+      screen.getByRole('button', { name: 'Publish dataset' }),
+    ).toBeDisabled();
+    await userEvent.selectOptions(priceSource, 'Same value for every row…');
     expect(screen.getByText(/mapping changed after this check/)).toBeVisible();
     expect(
       screen.getByText('Bookings: enter a constant for avg_price.'),

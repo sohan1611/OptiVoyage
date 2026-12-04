@@ -71,7 +71,7 @@ describe('console shell', () => {
     );
     await userEvent.click(
       await summary.findByRole('link', {
-        name: `${line.product_name} · ${line.travel_week}`,
+        name: line.product_name,
       }),
     );
     const details = await screen.findByRole('dialog', {
@@ -386,7 +386,7 @@ describe('console shell', () => {
     await screen.findByRole('table', { name: 'Buy plan' });
     expect(
       screen.getByRole('textbox', { name: 'Maximum buy budget' }),
-    ).toHaveValue('₹2,50,00,000.00');
+    ).toHaveValue('₹2,50,00,000');
 
     await act(async () =>
       router.navigate({
@@ -397,7 +397,7 @@ describe('console shell', () => {
     await waitFor(() =>
       expect(
         screen.getByRole('textbox', { name: 'Maximum buy budget' }),
-      ).toHaveValue('₹5,00,00,000.00'),
+      ).toHaveValue('₹5,00,00,000'),
     );
     await visit(userEvent.setup(), 'Pricing & Timing');
     expect(await screen.findByRole('combobox', { name: 'Plan' })).toHaveValue(
@@ -411,13 +411,13 @@ describe('console shell', () => {
     await waitFor(() =>
       expect(
         screen.getByRole('textbox', { name: 'Maximum buy budget' }),
-      ).toHaveValue('₹2,50,00,000.00'),
+      ).toHaveValue('₹2,50,00,000'),
     );
     act(() => router.history.forward());
     await waitFor(() =>
       expect(
         screen.getByRole('textbox', { name: 'Maximum buy budget' }),
-      ).toHaveValue('₹5,00,00,000.00'),
+      ).toHaveValue('₹5,00,00,000'),
     );
   });
 

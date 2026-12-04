@@ -1,5 +1,5 @@
 import { Amount } from '@/components/ui/amount';
-import { useId, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -10,11 +10,9 @@ import { validateBudget } from './budget';
 
 const limitFormat = { compact: true, decimals: 0 } as const;
 const presets = [10_000_000, 25_000_000, 50_000_000, 100_000_000];
-const asInput = (value: number) =>
-  formatINR(value, { compact: false, decimals: 2 });
+const asInput = formatExactINR;
 
 export function BudgetControl({
-  heading,
   planPicker,
   budget,
   pending,
@@ -23,7 +21,6 @@ export function BudgetControl({
   serverError,
   serverIssue,
 }: {
-  heading: (action?: ReactNode) => ReactNode;
   planPicker: ReactNode;
   budget: number;
   pending: boolean;
@@ -32,7 +29,6 @@ export function BudgetControl({
   serverError?: string;
   serverIssue: Error | null;
 }) {
-  const formId = useId();
   const [draft, setDraft] = useState<string | null>(null);
   const [rejected, setRejected] = useState<Error | null>();
   const text = draft ?? asInput(budget);
@@ -45,24 +41,14 @@ export function BudgetControl({
   };
   return (
     <div>
-      {heading(
-        <Button
-          type="submit"
-          form={formId}
-          disabled={disabled || pending || Boolean(error)}
-        >
-          {pending ? 'Optimizing…' : 'Optimize plan'}
-        </Button>,
-      )}
       <form
-        id={formId}
         onSubmit={(event) => {
           event.preventDefault();
           if (disabled || pending || error || result.value === null) return;
           setDraft(asInput(result.value));
           onOptimize(result.value);
         }}
-        className="flex flex-wrap items-end gap-x-4 gap-y-3"
+        className="flex flex-wrap items-end gap-x-4 gap-y-7 pb-5"
       >
         <div className="w-full sm:w-48">
           <Label htmlFor="plan-budget" className="mb-2 block">
@@ -70,7 +56,7 @@ export function BudgetControl({
           </Label>
           <Input
             id="plan-budget"
-            className="bg-linen"
+            className="bg-linen tabular-nums"
             value={text}
             disabled={disabled}
             onChange={(event) => edit(event.target.value)}
@@ -78,9 +64,19 @@ export function BudgetControl({
               if (result.value !== null) setDraft(asInput(result.value));
             }}
             aria-invalid={Boolean(error)}
-            aria-describedby={error ? 'budget-error' : 'budget-help'}
+            aria-describedby={
+              error ? 'budget-error' : 'budget-help budget-echo'
+            }
             autoComplete="off"
           />
+          {result.value !== null && (
+            <span
+              id="budget-echo"
+              className="absolute mt-1 block text-xs text-subtle tabular-nums"
+            >
+              = {formatINR(result.value, { compact: true })}
+            </span>
+          )}
         </div>
         <div>
           <p id="budget-presets" className="mb-2 text-sm font-medium">
@@ -112,10 +108,15 @@ export function BudgetControl({
             ))}
           </div>
         </div>
-        {planPicker}
-        <Button type="submit" disabled={disabled || pending || Boolean(error)}>
-          Apply budget
-        </Button>
+        <div className="flex max-w-full flex-wrap items-end gap-3">
+          {planPicker}
+          <Button
+            type="submit"
+            disabled={disabled || pending || Boolean(error)}
+          >
+            {pending ? 'Optimizing…' : 'Run optimization'}
+          </Button>
+        </div>
       </form>
       <p id="budget-help" className="sr-only">
         <Amount value={MIN_BUDGET} options={limitFormat} /> –{' '}

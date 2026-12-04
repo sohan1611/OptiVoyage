@@ -55,7 +55,8 @@ optivoyage/
 │   └── src/                 app/, pages/, components/, api/, mocks/, lib/, styles/
 ├── docs/
 │   ├── adr/                 architecture decision records
-│   └── api/                 OpenAPI contract shared by the API and the web app
+│   ├── api/                 OpenAPI contract shared by the API and the web app
+│   └── audit-followup.md    review findings mapped to changes and tests (see also audit-brief.md)
 ├── docker/                  container images and nginx configuration
 ├── scripts/                 setup and verification scripts (PowerShell)
 ├── compose.yaml             local stack: web, API, PostgreSQL

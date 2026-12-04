@@ -15,6 +15,7 @@ from numpy.typing import NDArray
 
 from optivoyage.data.store import DatasetStore
 from optivoyage.demand.baseline import QUANTILE_COLUMNS, Forecaster, SeasonalNaiveForecaster
+from optivoyage.demand.booking_remaining import has_visible_search_history
 from optivoyage.demand.explain import explain_predictions, tree_explainer
 from optivoyage.demand.provenance import (
     demand_series,
@@ -256,6 +257,7 @@ class PlanningContext:
     history_frame: pd.DataFrame
     calendar: pd.DataFrame
     pickup_profiles: dict[str, PickupProfile]
+    searches_available: bool
     price_extrapolation: PriceExtrapolation = DEFAULT_PRICE_EXTRAPOLATION
     _read_cache: dict[str, dict[str, object]] = field(default_factory=dict, compare=False)
     _explainers: dict[str, Any] = field(default_factory=dict, compare=False)
@@ -337,7 +339,10 @@ class PlanningContext:
         items["sales_retention"] = estimate_sales_retention(
             items, profiles, as_of=pd.Timestamp(store.config.as_of)
         )
-        items = remaining_for_planning(store, items, profiles)
+        searches_available = has_visible_search_history(store)
+        items = remaining_for_planning(
+            store, items, profiles, searches_available=searches_available
+        )
         reasons = tuple(
             reason_codes(
                 p50=row.q50,
@@ -366,6 +371,7 @@ class PlanningContext:
             frame.loc[frame["is_train"]].drop_duplicates(["product_id", "stay_week"]),
             store.table("calendar_events"),
             profiles,
+            searches_available,
             price_extrapolation=price_extrapolation,
         )
 
@@ -509,6 +515,7 @@ class PlanningContext:
                     cancellations,
                     self.pickup_profiles,
                     self.items.loc[self.items["product_id"] == product_id],
+                    searches_available=self.searches_available,
                 )
             }
         return {

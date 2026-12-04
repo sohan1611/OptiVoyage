@@ -200,6 +200,12 @@ def booking_remaining_forecast(
     ]
 
 
+def has_visible_search_history(store: DatasetStore) -> bool:
+    """Check whether search observations exist at or before this dataset's cutoff."""
+    searches = store.table("searches")
+    return bool((searches["search_week"] <= pd.Timestamp(store.config.as_of)).any())
+
+
 def apply_booking_remaining(
     store: DatasetStore,
     items: pd.DataFrame,
@@ -207,12 +213,18 @@ def apply_booking_remaining(
     decision: pd.Timestamp,
     seed: int,
     inclusive: bool = True,
+    searches_available: bool | None = None,
 ) -> pd.DataFrame:
-    """Use direct net arrivals only for transaction-only inputs; keep search reconstruction intact."""
+    """Use direct net arrivals only when the current dataset view has no visible searches.
+
+    Callers that already checked the same dataset revision and cutoff may supply
+    that result to avoid re-reading the search table.
+    """
     if items.empty:
         return items
-    searches = store.table("searches")
-    if (searches["search_week"] <= pd.Timestamp(store.config.as_of)).any():
+    if searches_available is None:
+        searches_available = has_visible_search_history(store)
+    if searches_available:
         return items
     leads = tuple(
         sorted(set(((items["travel_week"] - decision).dt.days // 7).tolist()) | {4, 8, 12})

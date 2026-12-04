@@ -12,9 +12,11 @@ from fastapi.testclient import TestClient
 
 from optivoyage.data.store import DatasetStore, ensure_dataset
 from optivoyage.demand.backtest import run_backtest
+from optivoyage.demand.baseline import QUANTILE_COLUMNS
 from optivoyage.demand.evaluation import evaluate_forecast
 from optivoyage.demand.lgbm import ForecasterOptions, LightGBMQuantileForecaster
 from optivoyage.demand.registry import save_model
+from optivoyage.demand.remaining import estimate_remaining
 from optivoyage.domain.time import deadline_status, week_start
 from optivoyage.pipeline.planning import PlanningContext
 from optivoyage_api.main import create_app
@@ -232,6 +234,48 @@ def test_item_provenance_uses_visible_transactions_and_planning_estimate(
         item.pickup_curve.points[-1].weeks_before_travel
         == (selected - week_start(cutoff)).days // 7
     )
+
+
+def test_uncached_item_forecasts_do_not_reread_searches(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    context = cast(PlanningContext, client.app.state.planning_context)
+    horizon = context.forecast_frame.set_index(["product_id", "stay_week"])
+    planned = context.items.set_index(["product_id", "travel_week"])
+    unplanned = horizon.index.difference(planned.index)
+    products = unplanned.get_level_values("product_id").unique()[:2]
+    assert len(products) == 2
+
+    read_table = DatasetStore.table
+
+    def read_without_searches(store: DatasetStore, name: str) -> pd.DataFrame:
+        assert name != "searches", "Item forecast reread the search facts after startup"
+        return read_table(store, name)
+
+    monkeypatch.setattr(DatasetStore, "table", read_without_searches)
+    for product in products:
+        selected = unplanned[unplanned.get_level_values("product_id") == product][0][1]
+        response = client.get(
+            f"/api/v1/forecasts/items/{product}",
+            params={"driver_week": selected.date().isoformat()},
+        )
+        assert response.status_code == 200, response.text
+        item = ItemForecast.model_validate(response.json())
+        point = next(point for point in item.series if point.stay_week == item.driver_week)
+        inputs = pd.DataFrame(
+            {
+                "product_id": [product],
+                "travel_week": [selected],
+                "q50": [horizon.loc[(product, selected), "q50"]],
+                "on_books": [point.on_books],
+            }
+        )
+        expected = estimate_remaining(
+            inputs, context.pickup_profiles, as_of=pd.Timestamp(context.store.config.as_of)
+        )[0]
+        assert point.remaining_demand.model_dump() == pytest.approx(
+            dict(zip(QUANTILE_COLUMNS, expected, strict=True))
+        )
 
 
 def test_supplier_scorecards_filter_and_report_plan_spend(client: TestClient) -> None:

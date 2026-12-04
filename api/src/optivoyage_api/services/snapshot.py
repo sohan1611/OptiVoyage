@@ -10,6 +10,7 @@ from pydantic import BaseModel
 from optivoyage import __version__
 from optivoyage.data import DatasetStore
 from optivoyage.demand.baseline import SeasonalNaiveForecaster
+from optivoyage.demand.booking_remaining import has_visible_search_history
 from optivoyage.demand.remaining import PickupProfile
 from optivoyage.features.modeling import FeatureTable
 from optivoyage.optimize.purchase import purchase_distributions
@@ -113,6 +114,7 @@ def load_snapshot(store: DatasetStore, root: Path) -> SnapshotContext:
         history_frame=frames["history_frame"],
         calendar=frames["calendar"],
         pickup_profiles=manifest.pickup_profiles,
+        searches_available=has_visible_search_history(store),
         metadata=manifest.model_info,
     )
 

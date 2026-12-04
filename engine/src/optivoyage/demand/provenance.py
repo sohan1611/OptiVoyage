@@ -11,7 +11,11 @@ from optivoyage.domain.time import week_start
 
 
 def remaining_for_planning(
-    store: DatasetStore, items: pd.DataFrame, profiles: Mapping[str, PickupProfile]
+    store: DatasetStore,
+    items: pd.DataFrame,
+    profiles: Mapping[str, PickupProfile],
+    *,
+    searches_available: bool,
 ) -> pd.DataFrame:
     """Use the planning forecast for net arrivals, including reservation-only datasets."""
     from optivoyage.demand.booking_remaining import apply_booking_remaining
@@ -25,6 +29,7 @@ def remaining_for_planning(
         decision=week_start(store.config.as_of),
         seed=store.config.seed,
         inclusive=False,
+        searches_available=searches_available,
     )
 
 
@@ -45,6 +50,8 @@ def demand_series(
     cancellations: pd.DataFrame,
     profiles: Mapping[str, PickupProfile],
     candidates: pd.DataFrame,
+    *,
+    searches_available: bool,
 ) -> list[dict[str, object]]:
     """Return completed training labels and live remaining quantiles for one product."""
     cutoff = pd.Timestamp(store.config.as_of)
@@ -57,7 +64,9 @@ def demand_series(
     planned = candidates[remaining_columns]
     unplanned = future.loc[~future["travel_week"].isin(planned["travel_week"])].copy()
     if not unplanned.empty:
-        unplanned = remaining_for_planning(store, unplanned, profiles)
+        unplanned = remaining_for_planning(
+            store, unplanned, profiles, searches_available=searches_available
+        )
         planned = pd.concat([planned, unplanned[remaining_columns]], ignore_index=True)
     remaining = planned.set_index("travel_week").to_dict("index")
     targets = history.set_index("stay_week")[["final_bookings", "target_unconstrained"]].to_dict(

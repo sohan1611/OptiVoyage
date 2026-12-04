@@ -1,3 +1,4 @@
+import { BudgetDraftDialog } from '@/components/command-center/budget-draft-dialog';
 import {
   useCallback,
   useEffect,
@@ -114,6 +115,7 @@ export default function AppShell() {
               tabIndex={-1}
               className="mx-auto w-full max-w-[1600px] min-w-0 flex-1 px-4 py-8 outline-none sm:px-8"
             >
+              <BudgetDraftDialog />
               <GuidedDemoOffer />
               <Outlet />
             </main>

@@ -111,7 +111,7 @@ test('pricing and timing for a catalog product', async ({ page }) => {
   await expect(page.getByLabel('Purchase recommendation')).toContainText(
     /buy now|wait/i,
   );
-  await expect(page.getByText('Buy by', { exact: true })).toBeVisible();
+  await expect(page.getByText('Order by', { exact: true })).toBeVisible();
 });
 
 test('demand heatmap renders real data', async ({ page }) => {

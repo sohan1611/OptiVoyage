@@ -1,6 +1,7 @@
+import { OrderDeadline } from '@/components/ui/order-deadline';
+import { deadlineDate, deadlineLabels } from '@/lib/order-deadline';
 import { Amount } from '@/components/ui/amount';
 import { EmptyState } from '@/components/ui/empty-state';
-import { format, parseISO } from 'date-fns';
 import type { TimingAnalysis } from '@/api/types';
 import { useTheme } from '@/app/theme-context';
 import { EChart } from '@/components/charts/EChart';
@@ -15,18 +16,7 @@ import { formatINRWithExact, formatNumber, formatPct } from '@/lib/format';
 
 export function TimingCard({ timing }: { timing: TimingAnalysis }) {
   const { resolvedTheme } = useTheme();
-  const untilExpiry = timing.weeks_until_expiry;
-  const expired = untilExpiry != null && untilExpiry < 0;
-  const expiryCountdown =
-    untilExpiry == null
-      ? null
-      : expired
-        ? 'Expired'
-        : untilExpiry === 0
-          ? 'Expires this week'
-          : 'Expires in ' +
-            formatNumber(untilExpiry) +
-            (untilExpiry === 1 ? ' week' : ' weeks');
+  const expired = timing.deadline_status === 'expired';
   const buyNow = timing.recommendation === 'buy_now';
   return (
     <Card appearance="section" className="overflow-hidden">
@@ -63,17 +53,13 @@ export function TimingCard({ timing }: { timing: TimingAnalysis }) {
         )}
         <dl className="grid gap-4 text-sm sm:grid-cols-3 lg:grid-cols-2">
           <div>
-            <dt className="text-xs text-subtle">Offer expiry</dt>
+            <dt className="text-xs text-subtle">Order by</dt>
             <dd className="mt-1 font-medium">
-              {timing.offer_expires
-                ? format(parseISO(timing.offer_expires), 'dd MMM yyyy')
-                : '—'}
+              <OrderDeadline
+                date={timing.order_deadline}
+                status={timing.deadline_status}
+              />
             </dd>
-            {expiryCountdown && (
-              <dd className={expired ? 'text-warning' : 'text-subtle'}>
-                {expiryCountdown}
-              </dd>
-            )}
             {timing.offer_expiry_reason && (
               <dd className="text-subtle">{timing.offer_expiry_reason}</dd>
             )}
@@ -100,14 +86,6 @@ export function TimingCard({ timing }: { timing: TimingAnalysis }) {
             {timing.quote_age_reason && (
               <dd className="text-subtle">{timing.quote_age_reason}</dd>
             )}
-          </div>
-          <div>
-            <dt className="text-xs text-subtle">
-              {expired ? 'Model’s decision date' : 'Buy by'}
-            </dt>
-            <dd className="mt-1 font-medium">
-              {format(parseISO(timing.buy_by), 'dd MMM yyyy')}
-            </dd>
           </div>
           <div>
             <dt className="text-xs text-subtle">Expected rate change</dt>
@@ -139,8 +117,10 @@ export function TimingCard({ timing }: { timing: TimingAnalysis }) {
               }
               summary={
                 timing.rationale +
-                (expired ? ' Modeled decision date ' : ' Buy by ') +
-                format(parseISO(timing.buy_by), 'dd MMM yyyy') +
+                ' Order by ' +
+                deadlineDate(timing.order_deadline) +
+                '. ' +
+                deadlineLabels[timing.deadline_status] +
                 '. Expected rate change ' +
                 formatINRWithExact(timing.expected_rate_change) +
                 '. Availability ' +

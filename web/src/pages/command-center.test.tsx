@@ -325,7 +325,13 @@ describe('Command Center', () => {
       supplier_id: index < 2 ? supplier.supplier_id : line.supplier_id + index,
       supplier_name:
         index < 2 ? supplier.supplier_name : line.supplier_name + index,
-      buy_by: index < 2 ? '2026-12-07' : '2026-12-14',
+      order_deadline:
+        ['2026-11-16', '2026-11-20', '2026-11-24', '2026-11-30'][index] ??
+        '2026-12-07',
+      deadline_status:
+        (['expired', 'due_today', 'due_this_week', 'upcoming'] as const)[
+          index
+        ] ?? 'upcoming',
       spend: 10_000,
       expected_profit: index * 100,
     }));
@@ -353,9 +359,17 @@ describe('Command Center', () => {
       await screen.findByRole('region', { name: 'What to do next' }),
     );
     const deadline = await summary.findByRole('heading', {
-      name: '2 lines must be bought by 07 Dec 2026',
+      name: /2 lines due this week — order by Friday 20 Nov 2026/,
     });
-    expect(deadline.parentElement).toHaveTextContent(formatINR(20_000));
+    expect(deadline).toHaveTextContent(formatINR(20_000));
+    expect(
+      summary.getByRole('heading', {
+        name: /1 line expired on the current clock/,
+      }),
+    ).toHaveTextContent(formatINR(10_000));
+    expect(summary.getByText('Due today', { exact: true })).toBeVisible();
+    expect(summary.getByText('Expired', { exact: true })).toBeVisible();
+    expect(summary.getByText('Upcoming', { exact: true })).toBeVisible();
     expect(summary.getByText('used')).toHaveTextContent(formatINR(70_000));
     expect(summary.getByText('unused')).toHaveTextContent(
       formatINR(24_930_000),
@@ -367,10 +381,10 @@ describe('Command Center', () => {
       summary.getByText('Expected unsold inventory cost').closest('div'),
     ).toHaveTextContent(formatINR(plan.metrics.expected_unsold_cost));
     expect(
-      summary.getByRole('link', { name: 'Review buy plan' }),
+      summary.getByRole('link', { name: 'Review due lines' }),
     ).toHaveAttribute(
       'href',
-      '/app/command-center?plan=' + plan.plan_id + '#buy-plan',
+      '/app/command-center?plan=' + plan.plan_id + '&deadline=due#buy-plan',
     );
     expect(
       summary.getByRole('link', { name: /Largest city · 57.1%/ }),
@@ -395,6 +409,63 @@ describe('Command Center', () => {
     expect(
       summary.getByRole('link', { name: 'Open Risk Lab' }),
     ).toHaveAttribute('href', '/app/risk?plan=' + plan.plan_id);
+    const table = await ready();
+    for (const status of [
+      'Expired',
+      'Due today',
+      'Due this week',
+      'Upcoming',
+    ]) {
+      expect(
+        within(table).getAllByText(status, { exact: true })[0],
+      ).toBeVisible();
+    }
+    await userEvent.click(
+      summary.getByRole('link', { name: 'Review due lines' }),
+    );
+    await waitFor(() => expect(dataRows(table)).toHaveLength(2));
+    expect(
+      dataRows(table)
+        .map((row) => row.dataset.lineId)
+        .sort(),
+    ).toEqual(
+      plan.lines
+        .slice(1, 3)
+        .map((line) => line.line_id)
+        .sort(),
+    );
+  });
+
+  it('explains a changed decision clock and replans with the selected request', async () => {
+    const plan = {
+      ...mockPlan({ budget: 25_000_000, risk_aversion: 1 }),
+      as_of: '2026-11-13',
+    };
+    plans.set(plan.plan_id, plan);
+    const submit = vi.spyOn(api, 'fastPlan');
+    openDesk('?plan=' + plan.plan_id);
+    expect(
+      await screen.findByText(
+        'This plan was made as of 13 Nov 2026. The workspace is as of 20 Nov 2026.',
+      ),
+    ).toBeVisible();
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Replan for the workspace date' }),
+    );
+    await waitFor(() =>
+      expect(submit).toHaveBeenCalledWith(
+        expect.objectContaining({
+          budget: 25_000_000,
+          risk_aversion: 1,
+          mode: 'fast',
+        }),
+      ),
+    );
+    await waitFor(() =>
+      expect(
+        screen.queryByText(/This plan was made as of/),
+      ).not.toBeInTheDocument(),
+    );
   });
 
   it('shows skeletons while a plan is being created', async () => {

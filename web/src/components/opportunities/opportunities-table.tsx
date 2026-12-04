@@ -138,7 +138,6 @@ export function OpportunitiesTable({
   offset = 0,
   shortlist,
   onToggleOffer,
-  asOf,
 }: {
   items: Opportunity[];
   sorting: SortingState;
@@ -146,7 +145,6 @@ export function OpportunitiesTable({
   offset?: number;
   shortlist: string[];
   onToggleOffer: (offerId: string) => void;
-  asOf?: string;
 }) {
   const [selected, setSelected] = useState<Opportunity | null>(null);
   const scroll = useRef<HTMLDivElement>(null);
@@ -288,7 +286,6 @@ export function OpportunitiesTable({
       {/* eslint-enable jsx-a11y/no-noninteractive-tabindex */}
       <OpportunityDetails
         item={selected}
-        asOf={asOf}
         shortlisted={
           selected?.offer_id != null && shortlist.includes(selected.offer_id)
         }

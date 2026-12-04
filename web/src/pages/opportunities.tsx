@@ -5,7 +5,7 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { useMemo, useState } from 'react';
 import type { SortingState } from '@tanstack/react-table';
 import { Link } from '@tanstack/react-router';
-import { useDestinations, useMeta, useOpportunities } from '@/api/hooks';
+import { useDestinations, useOpportunities } from '@/api/hooks';
 import { QueryState } from '@/components/demand/query-state';
 import { PageHeader } from '@/components/layout/page-header';
 import {
@@ -34,7 +34,6 @@ export default function Opportunities() {
         : [...previous, offerId],
     );
   const destinations = useDestinations();
-  const metadata = useMeta();
   const query = useOpportunities({
     limit: pageSize,
     offset,
@@ -122,7 +121,6 @@ export default function Opportunities() {
               offset={offset}
               shortlist={shortlist}
               onToggleOffer={toggleOffer}
-              asOf={metadata.data?.dataset.as_of}
             />
           ) : (
             <EmptyState

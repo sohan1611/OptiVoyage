@@ -1,3 +1,4 @@
+import { PlanMetadata } from '@/components/plan/plan-metadata';
 import { SkeletonGrid } from '@/components/ui/skeleton-grid';
 import { useCapability } from '@/api/capabilities';
 import { CapabilityNotice } from '@/components/ui/capability-notice';
@@ -132,15 +133,15 @@ function OptimizerWorkspace({
     jobId: string;
     dataset: MetaResponse['dataset'] | undefined;
   }>();
-  const exactId = exactResult.error ? undefined : exactResult.data?.plan_id;
+  const exactSaved = exactResult.error ? undefined : exactResult.data;
   const exactJobId = exactSubmission.accepted?.job_id;
   useEffect(() => {
-    if (exactId)
+    if (exactSaved)
       rememberPlan(
-        exactId,
+        exactSaved,
         exactOrigin?.jobId === exactJobId ? exactOrigin?.dataset : undefined,
       );
-  }, [exactId, exactJobId, exactOrigin]);
+  }, [exactSaved, exactJobId, exactOrigin]);
   const exactMatches = Boolean(exactSubmission.requestKey === fast.requestKey);
   const exactPlan =
     exactMatches && !exactMissing ? exactResult.data : undefined;
@@ -248,6 +249,14 @@ function OptimizerWorkspace({
       <PageHeader
         eyebrow="Plan / Put capital to work"
         title="Optimizer Studio"
+        metadata={
+          <PlanMetadata
+            id={selectedId}
+            plan={plan}
+            active={!plan || plan.plan_id === selectedId}
+            context="Optimization result plan"
+          />
+        }
         description="Explore the trade-off between expected returns and portfolio downside, then run an exact risk-aware allocation."
       />
       <PermissionNotice reason={planWrite.reason} />
@@ -536,9 +545,8 @@ function OptimizerWorkspace({
                 )}
               </div>
               {!exportAllowed && (
-                <p role="status" className="text-sm break-all text-subtle">
-                  Results are for plan {plan.plan_id}. Use this plan to select
-                  it for exports and downstream analysis.
+                <p role="status" className="text-sm text-subtle">
+                  Use this plan for exports and downstream analysis.
                 </p>
               )}
               {plan.lines.length > 0 && (

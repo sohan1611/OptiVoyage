@@ -1,3 +1,4 @@
+import { PlanMetadata } from '@/components/plan/plan-metadata';
 import { format, parseISO } from 'date-fns';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useSelectedPlan, useSelectedPlanRecovery } from '@/api/planning-store';
@@ -27,6 +28,9 @@ export default function Financials() {
       <PageHeader
         eyebrow="Execute / Review capital"
         title="Plan financials"
+        metadata={
+          <PlanMetadata id={id} plan={id ? selected.query.data : undefined} />
+        }
         description="Review committed capital, expected profit and when cash enters or leaves the plan."
         actions={
           data && (

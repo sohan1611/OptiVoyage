@@ -1,3 +1,4 @@
+import { quoteDeadline } from '@/lib/order-deadline';
 import type {
   PlanResponse,
   PricingCurve,
@@ -326,6 +327,7 @@ export function mockTiming(productId: string, week: string): TimingAnalysis {
     expected_rate_change: chosen.expected_unit_cost - pricing.unit_cost,
     availability_probability: chosen.availability_probability,
     offer_expires: expiry.toISOString().slice(0, 10),
+    ...quoteDeadline(expiry.toISOString().slice(0, 10), meta.dataset.as_of),
     weeks_until_expiry: untilExpiry,
     expected_cost_of_waiting:
       (chosen.expected_unit_cost - pricing.unit_cost) *

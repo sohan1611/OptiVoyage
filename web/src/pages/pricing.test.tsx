@@ -98,7 +98,7 @@ describe('Pricing & Timing', () => {
       expect(
         await screen.findByLabelText('Purchase recommendation'),
       ).toHaveTextContent(recommendation === 'buy_now' ? 'Buy now' : 'Wait');
-      expect(screen.getByText('Buy by')).toBeInTheDocument();
+      expect(screen.getByText('Order by')).toBeInTheDocument();
       expect(screen.getByText('Expected rate change')).toBeInTheDocument();
       expect(screen.getByText('Availability at purchase')).toBeInTheDocument();
     },
@@ -114,6 +114,8 @@ describe('Pricing & Timing', () => {
           recommendation: 'wait',
           offer_expires: '2026-11-09',
           weeks_until_expiry: -1,
+          deadline_status: 'expired',
+          order_deadline: '2026-11-15',
           expected_cost_of_waiting: 135214,
           quote_age_weeks: 3,
           stale_quote: true,
@@ -128,7 +130,7 @@ describe('Pricing & Timing', () => {
     expect(
       screen.getByText('Purchase recommendation for this offer: Wait.'),
     ).toBeInTheDocument();
-    expect(screen.getByText('09 Nov 2026')).toBeInTheDocument();
+    expect(screen.getByText('15 Nov 2026')).toBeInTheDocument();
     expect(
       screen.getByText('This offer expired before the decision week.'),
     ).toBeInTheDocument();

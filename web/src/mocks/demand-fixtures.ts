@@ -1,3 +1,4 @@
+import { quoteDeadline } from '@/lib/order-deadline';
 import type {
   DemandHeatmap,
   ItemForecast,
@@ -17,6 +18,9 @@ const model: ItemForecast['model'] = {
   name: 'lightgbm_quantile_cqr',
   version: '1.2.0',
   trained_at: '2026-11-19T06:00:00Z',
+  training_data_end: '2026-11-09',
+  forecast_origin: '2026-11-16',
+  dataset_revision: meta.dataset.config_hash,
 };
 function eventsFor(id: string): ItemForecast['events'] {
   return [
@@ -343,6 +347,9 @@ export const opportunities: OpportunityPage['items'] = Array.from(
       supplier_name: offer ? product.supplier_name : null,
       available_units: offer?.available_units ?? 0,
       buy_by: offer?.buy_by ?? null,
+      ...(offer
+        ? quoteDeadline(offer.buy_by, meta.dataset.as_of)
+        : { order_deadline: null, deadline_status: null }),
       lead_weeks: offer
         ? Math.round(
             (Date.parse(offer.travel_week) - Date.parse('2026-11-23')) /

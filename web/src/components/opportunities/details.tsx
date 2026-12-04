@@ -1,8 +1,9 @@
+import { OrderDeadline } from '@/components/ui/order-deadline';
 import { SupplierLink } from '@/components/suppliers/supplier-link';
 import { useAssistantInventory } from '@/components/assistant/inventory-context';
 import { Amount } from '@/components/ui/amount';
 import { useRef, type ReactNode } from 'react';
-import { differenceInCalendarDays, format, parseISO } from 'date-fns';
+import { format, parseISO } from 'date-fns';
 import { GlossaryLabel } from '@/components/ui/glossary';
 import type { OpportunityPage } from '@/api/types';
 import { Badge } from '@/components/ui/badge';
@@ -18,29 +19,16 @@ import { formatNumber, formatPct } from '@/lib/format';
 
 const unknown = 'Unknown';
 
-function deadline(buyBy: string | null, asOf?: string) {
-  if (!buyBy) return unknown;
-  const date = parseISO(buyBy);
-  const label = format(date, 'dd MMM yyyy');
-  if (!asOf) return label;
-  const daysLeft = differenceInCalendarDays(date, parseISO(asOf));
-  if (daysLeft < 0) return `${label} (expired)`;
-  const weeks = Math.floor(daysLeft / 7);
-  return `${label} (${formatNumber(weeks)} ${weeks === 1 ? 'week' : 'weeks'} left)`;
-}
-
 export function OpportunityDetails({
   item,
   onClose,
   restoreFocus,
-  asOf,
   shortlisted,
   onToggleOffer,
 }: {
   item: OpportunityPage['items'][number] | null;
   onClose: () => void;
   restoreFocus: () => void;
-  asOf?: string;
   shortlisted: boolean;
   onToggleOffer: (offerId: string) => void;
 }) {
@@ -73,7 +61,13 @@ export function OpportunityDetails({
             ? unknown
             : formatNumber(item.available_units),
         ],
-        ['Buy by', deadline(item.buy_by, asOf)],
+        [
+          'Order by',
+          <OrderDeadline
+            date={item.order_deadline}
+            status={item.deadline_status}
+          />,
+        ],
         [
           'Lead weeks',
           item.lead_weeks == null ? unknown : formatNumber(item.lead_weeks),

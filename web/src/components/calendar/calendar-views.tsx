@@ -1,3 +1,4 @@
+import { OrderDeadline } from '@/components/ui/order-deadline';
 import { useId } from 'react';
 import { format, parseISO } from 'date-fns';
 import { Link } from '@tanstack/react-router';
@@ -43,8 +44,8 @@ function CalendarStatus({ status }: { status: keyof typeof statuses }) {
 }
 
 const shortDate = (date: string) => format(parseISO(date), 'dd MMM yyyy');
-const needsAttention = ({ status }: CalendarItem) =>
-  status === 'expired' || status === 'stale';
+const needsAttention = ({ status, deadline_status }: CalendarItem) =>
+  (deadline_status ?? status) === 'expired' || status === 'stale';
 
 function WeekGrid({
   weeks,
@@ -130,17 +131,25 @@ function WeekGrid({
 
 function AgendaItem({ item }: { item: CalendarItem }) {
   const [path, query] = item.link.split('?');
+  const quote = item.kind === 'quote_expiry' || item.kind === 'purchase_window';
   return (
     <li className="flex min-w-0 flex-wrap items-start justify-between gap-3 border-b py-3">
       <div className="min-w-0 flex-1 basis-48 space-y-1">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-subtle">
-          {item.date ? (
+          {quote || item.order_deadline ? (
+            <OrderDeadline
+              date={item.order_deadline}
+              status={item.deadline_status}
+            />
+          ) : item.date ? (
             <time dateTime={item.date}>{shortDate(item.date)}</time>
           ) : (
             <span>Date not scheduled</span>
           )}
           <span>{calendarKinds[item.kind]}</span>
-          <CalendarStatus status={item.status} />
+          {(!item.deadline_status || item.status === 'stale') && (
+            <CalendarStatus status={item.status} />
+          )}
           {item.basis === 'projected' &&
             String(item.status) !== 'projected' && (
               <CalendarStatus status="projected" />
@@ -177,8 +186,11 @@ function Agenda({ calendar }: { calendar: ProcurementCalendar }) {
     .filter(needsAttention)
     .sort(
       (a, b) =>
-        Number(b.status === 'expired') - Number(a.status === 'expired') ||
-        (a.date ?? a.week).localeCompare(b.date ?? b.week),
+        Number((b.deadline_status ?? b.status) === 'expired') -
+          Number((a.deadline_status ?? a.status) === 'expired') ||
+        (a.order_deadline ?? a.date ?? a.week).localeCompare(
+          b.order_deadline ?? b.date ?? b.week,
+        ),
     );
   const groups = new Map<string, CalendarItem[]>();
   for (const item of calendar.items) {

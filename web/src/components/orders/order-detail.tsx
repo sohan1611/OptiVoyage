@@ -1,3 +1,5 @@
+import { planLabel, usePlanLibrary } from '@/lib/plan-library';
+import { OrderDeadline } from '@/components/ui/order-deadline';
 import { useState } from 'react';
 import { format, parseISO } from 'date-fns';
 import { ApiError } from '@/api/client';
@@ -35,6 +37,11 @@ function OrderActions({ order }: { order: PurchaseOrder }) {
   const mutation = useOrderTransition(order.order_id);
   const [note, setNote] = useState('');
   const [reasonError, setReasonError] = useState(false);
+  const expired = order.lines.some(
+    (line) => line.deadline_status === 'expired',
+  );
+  const expiryReason =
+    'This draft includes expired quotes. Replan before placing the order.';
   const pending = order.state === 'pending_approval';
   if (order.state !== 'draft' && !pending) return null;
   const act = (action: OrderAction) => {
@@ -42,7 +49,8 @@ function OrderActions({ order }: { order: PurchaseOrder }) {
       !(action === 'approve' || action === 'reject'
         ? approval.allowed
         : draft.allowed) ||
-      mutation.isPending
+      mutation.isPending ||
+      (expired && (action === 'submit' || action === 'approve'))
     )
       return;
     const reason = note.trim();
@@ -108,14 +116,23 @@ function OrderActions({ order }: { order: PurchaseOrder }) {
       <div className="flex flex-wrap gap-2">
         {pending ? (
           <>
-            {button('approve', approval.allowed, approval.reason)}
+            {button(
+              'approve',
+              approval.allowed && !expired,
+              approval.reason ?? (expired ? expiryReason : undefined),
+            )}
             {button('reject', approval.allowed, approval.reason)}
           </>
         ) : (
-          button('submit', draft.allowed, draft.reason)
+          button(
+            'submit',
+            draft.allowed && !expired,
+            draft.reason ?? (expired ? expiryReason : undefined),
+          )
         )}
         {button('cancel', draft.allowed, draft.reason)}
       </div>
+      {expired && <p className="text-sm text-destructive">{expiryReason}</p>}
       {error && (
         <div
           role="alert"
@@ -132,6 +149,9 @@ function OrderActions({ order }: { order: PurchaseOrder }) {
 }
 
 export function OrderDetail({ order }: { order: PurchaseOrder }) {
+  const entry = usePlanLibrary((state) =>
+    state.entries.find((item) => item.id === order.plan_id),
+  );
   const revision = useIdentity((state) => state.revision);
   return (
     <div className="min-w-0 space-y-5">
@@ -151,7 +171,7 @@ export function OrderDetail({ order }: { order: PurchaseOrder }) {
       </div>
       <dl className="grid grid-cols-2 gap-3 text-sm">
         {[
-          ['Selected plan', order.plan_id],
+          ['Source plan', planLabel(order.plan_id, entry)],
           ['Created by', order.created_by],
           ['Created', orderTimestamp(order.created_at)],
           ['Updated', orderTimestamp(order.updated_at)],
@@ -175,8 +195,7 @@ export function OrderDetail({ order }: { order: PurchaseOrder }) {
                 'Quantity',
                 'Unit cost',
                 'Line total',
-                'Buy by',
-                'Quote',
+                'Order by',
               ].map((label) => (
                 <TableHead
                   key={label}
@@ -205,14 +224,10 @@ export function OrderDetail({ order }: { order: PurchaseOrder }) {
                   <Amount value={line.line_total} />
                 </TableCell>
                 <TableCell className="whitespace-nowrap">
-                  {shortDate(line.buy_by)}
-                </TableCell>
-                <TableCell className="whitespace-nowrap">
-                  {line.quote_valid ? (
-                    'Valid'
-                  ) : (
-                    <Badge variant="destructive">Quote expired</Badge>
-                  )}
+                  <OrderDeadline
+                    date={line.order_deadline}
+                    status={line.deadline_status}
+                  />
                 </TableCell>
               </TableRow>
             ))}

@@ -338,7 +338,10 @@ export default function DemandExplorer() {
                     capability={explanations}
                     feature="Explanations for items outside the precomputed set"
                   />
-                  <DriversPanel item={item} />
+                  <DriversPanel
+                    item={item}
+                    asOf={metadata.data.dataset.as_of}
+                  />
                 </div>
               </div>
               <div

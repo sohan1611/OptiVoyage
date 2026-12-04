@@ -116,3 +116,6 @@ export type SimActionInput = Pick<
   Partial<Omit<SimActionRequest, 'alert_id' | 'action' | 'parameters'>>;
 /** A job acknowledgement plus whether it attached to an equivalent running job. */
 export type SubmittedJob = JobAccepted & { attached: boolean };
+
+export type DeadlineStatus = components['schemas']['DeadlineStatus'];
+export type ModelInfo = components['schemas']['ModelInfo'];

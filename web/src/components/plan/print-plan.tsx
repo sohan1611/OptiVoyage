@@ -1,3 +1,4 @@
+import { OrderDeadline } from '@/components/ui/order-deadline';
 import { expectedUnsoldCostLabel, tailLossLabel } from '@/lib/glossary';
 import { createPortal } from 'react-dom';
 import { format, parseISO } from 'date-fns';
@@ -70,7 +71,7 @@ export function PrintPlan({
               'Spend',
               'Expected profit',
               'Sell-through',
-              'Buy by',
+              'Order by',
             ].map((label) => (
               <th key={label} scope="col">
                 {label}
@@ -95,7 +96,12 @@ export function PrintPlan({
                 <td>{formatExactINR(line.spend)}</td>
                 <td>{formatExactINR(line.expected_profit)}</td>
                 <td>{formatPct(line.sell_through_probability)}</td>
-                <td>{format(parseISO(line.buy_by), 'dd MMM yyyy')}</td>
+                <td>
+                  <OrderDeadline
+                    date={line.order_deadline}
+                    status={line.deadline_status}
+                  />
+                </td>
               </tr>
             ))}
         </tbody>

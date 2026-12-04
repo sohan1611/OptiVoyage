@@ -1,3 +1,4 @@
+import { PlanMetadata } from '@/components/plan/plan-metadata';
 import { format, parseISO } from 'date-fns';
 import { useNavigate, useSearch } from '@tanstack/react-router';
 import { useDestinations } from '@/api/hooks';
@@ -63,6 +64,12 @@ export default function Calendar() {
       <PageHeader
         eyebrow="Execute / Track deadlines"
         title="Procurement calendar"
+        metadata={
+          <PlanMetadata
+            id={planId}
+            plan={planId ? selected.query.data : undefined}
+          />
+        }
         description="Review purchase windows, quote expiries and weekly demand for the selected inventory."
         actions={
           data && (

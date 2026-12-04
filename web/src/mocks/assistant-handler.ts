@@ -184,13 +184,13 @@ function groundedReply({ messages, context }: ChatInput): Reply {
       'Checked for a selected plan',
       reference,
     );
-  const first = [...plan.lines].sort((a, b) =>
-    a.buy_by.localeCompare(b.buy_by),
-  )[0];
+  const first = plan.lines
+    .filter((line) => line.deadline_status !== 'expired')
+    .sort((a, b) => a.order_deadline.localeCompare(b.order_deadline))[0];
   const largest = plan.allocation.by_destination[0];
   const answer = /first|deadline|purchase/.test(question)
     ? first
-      ? `**Earliest purchase deadline**\n\n- ${first.product_name} is due by ${first.buy_by}.\n- Check Buy plan for other lines with that deadline.`
+      ? `**Earliest purchase deadline**\n\n- ${first.product_name} is due by ${first.order_deadline}.\n- Check Buy plan for other lines with that deadline.`
       : 'This plan has no recommended purchases.'
     : `**Destination allocation**\n\nThe plan spreads ${formatINR(plan.metrics.spend)} across ${formatNumber(plan.allocation.by_destination.length)} destinations.${
         largest

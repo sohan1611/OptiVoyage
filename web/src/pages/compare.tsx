@@ -1,3 +1,4 @@
+import { PlanMetadata } from '@/components/plan/plan-metadata';
 import { useEffect } from 'react';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import { useMissingPlan } from '@/api/planning-store';
@@ -10,10 +11,15 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { QueryState } from '@/components/ui/query-state';
 import { downloadCsv } from '@/lib/csv';
-import { forgetPlan, rememberPlan, usePlanLibrary } from '@/lib/plan-library';
+import {
+  forgetPlan,
+  planLabel,
+  rememberPlan,
+  usePlanLibrary,
+} from '@/lib/plan-library';
 
 export default function Compare() {
-  const { a, b } = useSearch({ from: '/app/compare' });
+  const { a, b, plan: activePlan } = useSearch({ from: '/app/compare' });
   const navigate = useNavigate({ from: '/app/compare' });
   const entries = usePlanLibrary((state) => state.entries);
   const first = usePlan(a, true);
@@ -31,8 +37,8 @@ export default function Compare() {
       replace: true,
     });
   }, [a, b, aMissing, bMissing, navigate]);
-  const aOpened = first.error ? undefined : first.data?.plan_id;
-  const bOpened = second.error ? undefined : second.data?.plan_id;
+  const aOpened = first.error ? undefined : first.data;
+  const bOpened = second.error ? undefined : second.data;
   useEffect(() => {
     if (aOpened) rememberPlan(aOpened);
   }, [aOpened]);
@@ -77,6 +83,18 @@ export default function Compare() {
       <PageHeader
         eyebrow="Plan / Compare scenarios"
         title="Compare plans"
+        metadata={selections.map(
+          ({ key, id, query, label }) =>
+            id && (
+              <PlanMetadata
+                key={key}
+                id={id}
+                plan={query.error ? undefined : query.data}
+                active={id === activePlan}
+                context={label + ' context'}
+              />
+            ),
+        )}
         description="Compare request settings, expected results and buy lines side by side."
         actions={
           comparison && (
@@ -111,11 +129,18 @@ export default function Compare() {
               >
                 <option value="">Choose a plan</option>
                 {id && !entries.some((entry) => entry.id === id) && (
-                  <option value={id}>{id}</option>
+                  <option value={id}>
+                    {planLabel(id, undefined, query.data)}
+                  </option>
                 )}
                 {entries.map((entry) => (
                   <option key={entry.id} value={entry.id}>
-                    {entry.label ? `${entry.label} · ${entry.id}` : entry.id}
+                    {planLabel(
+                      entry.id,
+                      entry,
+                      id === entry.id ? query.data : undefined,
+                    )}
+                    {entry.id === activePlan ? ' · Active' : ''}
                   </option>
                 ))}
               </select>

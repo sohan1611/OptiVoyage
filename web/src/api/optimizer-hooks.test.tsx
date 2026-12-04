@@ -81,6 +81,7 @@ describe('optimizer jobs', () => {
         progress: 0.6,
         message: 'Solving portfolio',
         at: new Date().toISOString(),
+        error: null,
       }),
     );
     expect(result.current.progress).toMatchObject({
@@ -95,6 +96,7 @@ describe('optimizer jobs', () => {
         progress: 0.2,
         message: 'Earlier update',
         at: new Date().toISOString(),
+        error: null,
       }),
     );
     expect(result.current.progress?.progress).toBe(0.6);
@@ -112,6 +114,7 @@ describe('optimizer jobs', () => {
           progress: 1,
           message: 'Completed',
           at: new Date().toISOString(),
+          error: null,
         },
         'succeeded',
       ),

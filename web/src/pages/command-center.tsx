@@ -1,3 +1,6 @@
+import { PlanMetadata } from '@/components/plan/plan-metadata';
+import { Button } from '@/components/ui/button';
+import { deadlineDate } from '@/lib/order-deadline';
 import { usePermission } from '@/api/identity-hooks';
 import { PermissionNotice } from '@/components/ui/permission-notice';
 import { GuidedDemoButton } from '@/components/guided-demo/guided-demo';
@@ -30,7 +33,7 @@ import { PageHeader } from '@/components/layout/page-header';
 import { emptyPlanText } from '@/lib/solver';
 import { Skeleton } from '@/components/ui/skeleton';
 import { formatNumber } from '@/lib/format';
-import { usePlanLibrary } from '@/lib/plan-library';
+import { planLabel, usePlanLibrary } from '@/lib/plan-library';
 
 export default function CommandCenter() {
   const metadata = useMeta();
@@ -39,7 +42,7 @@ export default function CommandCenter() {
   const setBudget = usePlanningStore((state) => state.setBudget);
   const { id, query, missing } = useSelectedPlan();
   const recentPlans = usePlanLibrary((state) => state.entries);
-  const { line } = useSearch({ from: '/app/command-center' });
+  const { line, deadline } = useSearch({ from: '/app/command-center' });
   const navigate = useNavigate({ from: '/app/command-center' });
   const router = useRouter();
   const { mutate, isPending, error: planError, variables } = useCreatePlan();
@@ -56,6 +59,7 @@ export default function CommandCenter() {
       {
         onSuccess: (result) => {
           if (router.state.location.search.plan !== id) return;
+          usePlanningStore.getState().setDraft(null);
           setBudget(result.request.budget);
           void navigate({ search: { plan: result.plan_id }, replace });
         },
@@ -64,6 +68,15 @@ export default function CommandCenter() {
   };
   const optimize = (value: number, replace = false) =>
     submit({ ...(plan?.request ?? defaults), budget: value }, replace);
+  const replan =
+    plan && planWrite.allowed ? () => submit(plan.request) : undefined;
+  const workspaceDate = metadata.data?.dataset.as_of;
+  const changedClock =
+    plan?.as_of && plan.as_of !== workspaceDate && workspaceDate
+      ? workspaceDate
+      : plan?.as_of !== plan?.status_as_of
+        ? plan?.status_as_of
+        : undefined;
   useEffect(() => {
     if (id) {
       started.current = false;
@@ -107,6 +120,7 @@ export default function CommandCenter() {
       title="Command Center"
       description="Review planned inventory, expected returns and the buying rationale before you commit."
       actions={<GuidedDemoButton />}
+      metadata={<PlanMetadata id={id} plan={plan} editable />}
       className="mb-4 border-b pb-4 sm:flex-row sm:items-center sm:[&_h1]:text-5xl [&>div>p:last-child]:mt-2"
     />
   );
@@ -134,16 +148,24 @@ export default function CommandCenter() {
                   </option>
                 )}
                 {id && !recentPlans.some((entry) => entry.id === id) && (
-                  <option value={id}>{id}</option>
+                  <option value={id}>
+                    {planLabel(id, undefined, plan)} · Active
+                  </option>
                 )}
-                {recentPlans.map(({ id, label }) => (
-                  <option key={id} value={id}>
-                    {label || id}
+                {recentPlans.map((entry) => (
+                  <option key={entry.id} value={entry.id}>
+                    {planLabel(
+                      entry.id,
+                      entry,
+                      entry.id === id ? plan : undefined,
+                    )}
+                    {entry.id === id ? ' · Active' : ''}
                   </option>
                 ))}
               </select>
             </label>
           }
+          planId={plan?.plan_id}
           budget={plan?.request.budget ?? defaults.budget}
           pending={isPending}
           disabled={!planWrite.allowed}
@@ -155,6 +177,22 @@ export default function CommandCenter() {
         !metadata.error && <Skeleton className="h-16 max-w-2xl" />
       )}
       <PermissionNotice reason={planWrite.reason} />
+      {plan?.as_of && changedClock && (
+        <div className="mt-4 flex flex-wrap items-center gap-3 rounded-md border border-warning/30 bg-amber-tint p-3 text-sm text-warning">
+          <p role="status">
+            This plan was made as of {deadlineDate(plan.as_of)}. The workspace
+            is as of {deadlineDate(changedClock)}.
+          </p>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={!replan || isPending}
+            onClick={replan}
+          >
+            Replan for the workspace date
+          </Button>
+        </div>
+      )}
       {!plan && !loading && planWrite.reason && (
         <p className="mb-4 text-sm text-subtle">
           Open a saved plan using the page switcher to review its
@@ -189,7 +227,12 @@ export default function CommandCenter() {
               ) : null}
             </div>
             <div className="min-w-0 border-t pt-6 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-8">
-              <DecisionSummary plan={plan} loading={loading} />
+              <DecisionSummary
+                plan={plan}
+                loading={loading}
+                onReplan={replan}
+                replanBusy={isPending}
+              />
             </div>
           </div>
           {loading ? (
@@ -206,6 +249,7 @@ export default function CommandCenter() {
                     meta={metadata.data}
                     offerEdits={offerEdits}
                     linkedLineId={line}
+                    deadlineFilter={deadline}
                     editorial
                     onPrint={() => window.print()}
                     actions={
@@ -219,7 +263,7 @@ export default function CommandCenter() {
                     }
                     onCloseLinkedLine={() =>
                       void navigate({
-                        search: { plan: plan.plan_id },
+                        search: { plan: plan.plan_id, deadline },
                         replace: true,
                       })
                     }
@@ -267,8 +311,8 @@ export default function CommandCenter() {
                       </div>
                     </dl>
                     <p className="mt-2 text-xs text-subtle">
-                      Plan {plan.plan_id} · Expected outcomes are estimates.
-                      Review the demand range and salvage terms for each line.
+                      Expected outcomes are estimates. Review the demand range
+                      and salvage terms for each line.
                     </p>
                   </div>
                 )

@@ -51,7 +51,7 @@ beforeEach(() => {
   window.localStorage.removeItem(planLibraryKey);
   usePlanLibrary.setState({ entries: [] });
   savePlanningPreferences(builtInPreferences);
-  usePlanningStore.setState({ budget: null });
+  usePlanningStore.setState({ budget: null, draft: null });
 });
 afterEach(() => {
   server.resetHandlers();

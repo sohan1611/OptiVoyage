@@ -1,3 +1,4 @@
+import { quoteDeadline } from '@/lib/order-deadline';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryHistory, RouterProvider } from '@tanstack/react-router';
@@ -269,23 +270,33 @@ describe('procurement workspace', () => {
     });
   });
 
-  it('marks expired quotes and shows the conflict detail inline', async () => {
+  it('blocks new drafts and submitting existing drafts that contain expired quotes', async () => {
     const visitor = user();
     const plan = mockPlan({ budget: testBudget });
-    plan.lines = plan.lines.map((line) => ({ ...line, buy_by: '2026-11-09' }));
+    plan.lines = plan.lines.map((line) => ({
+      ...line,
+      buy_by: '2026-11-09',
+      ...quoteDeadline('2026-11-09', '2026-11-20'),
+    }));
     plans.set(plan.plan_id, plan);
+    const existing = await api.draftOrders(plan.plan_id, 'expired-drafts');
+    const draft = existing.items.find((item) => item.requires_approval)!;
+    await expect(
+      api.transitionOrder(draft.order_id, 'submit', {
+        expected_version: draft.version,
+      }),
+    ).rejects.toMatchObject({
+      status: 409,
+      detail: expect.stringContaining(
+        'One or more offers expired before the as-of week',
+      ) as string,
+    });
     await open('/app/orders?plan=' + plan.plan_id);
-    await waitFor(() =>
-      expect(screen.getByRole('button', { name: draftButton })).toBeEnabled(),
-    );
-    await visitor.click(screen.getByRole('button', { name: draftButton }));
+    await screen.findByText(/selected plan contains expired quotes/i);
+    expect(screen.getByRole('button', { name: draftButton })).toBeDisabled();
     const { sheet } = await orderForApproval(visitor);
-    expect(sheet.getAllByText('Quote expired').length).toBeGreaterThan(0);
-    await visitor.click(sheet.getByRole('button', { name: 'Submit' }));
-    const alert = await sheet.findByRole('alert');
-    expect(alert).toHaveTextContent(
-      'One or more offers expired before the as-of week',
-    );
+    expect(sheet.getAllByText('Expired').length).toBeGreaterThan(0);
+    expect(sheet.getByRole('button', { name: 'Submit' })).toBeDisabled();
     expect(sheet.getByText('Draft', { exact: true })).toBeVisible();
   });
 

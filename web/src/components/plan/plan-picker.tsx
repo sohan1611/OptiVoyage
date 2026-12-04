@@ -1,8 +1,7 @@
+import { formatNumber } from '@/lib/format';
 import { Link } from '@tanstack/react-router';
-import { usePlanLibrary } from '@/lib/plan-library';
-import { solverLabel } from '@/lib/solver';
+import { planLabel, usePlanLibrary } from '@/lib/plan-library';
 import { temporaryStorage } from '@/lib/provenance';
-import { formatINRWithExact, formatNumber } from '@/lib/format';
 import type { PlanResponse } from '@/api/types';
 
 export function PlanPicker({
@@ -15,7 +14,20 @@ export function PlanPicker({
   onChange: (id: string) => void;
 }) {
   const saved = usePlanLibrary((state) => state.entries);
-  const labels = new Map(saved.map((entry) => [entry.id, entry.label]));
+  const entries = new Map(saved.map((entry) => [entry.id, entry]));
+  const request = plans.find((plan) => plan.plan_id === value)?.request;
+  const locks = Object.values(request?.locked_quantities ?? {}).filter(
+    (units) => units > 0,
+  ).length;
+  const fit = [
+    request?.include_offer_ids != null &&
+      'Shortlist ' + formatNumber(request.include_offer_ids.length),
+    Boolean(request?.exclude_offer_ids?.length) &&
+      'Exclusions ' + formatNumber(request?.exclude_offer_ids?.length ?? 0),
+    locks > 0 && 'Locks ' + formatNumber(locks),
+  ]
+    .filter(Boolean)
+    .join(' · ');
   return (
     <div className="space-y-2">
       <label className="grid min-w-0 gap-2 text-sm font-medium">
@@ -32,34 +44,19 @@ export function PlanPicker({
           {plans.length > 0 &&
             value &&
             !plans.some((plan) => plan.plan_id === value) && (
-              <option value={value}>Selected plan · {value}</option>
+              <option value={value}>
+                {planLabel(value, entries.get(value))} · Active
+              </option>
             )}
-          {plans.map((plan, index) => (
+          {plans.map((plan) => (
             <option key={plan.plan_id} value={plan.plan_id}>
-              {labels.get(plan.plan_id)
-                ? `${labels.get(plan.plan_id)} · `
-                : index === 0
-                  ? 'Latest · '
-                  : ''}
-              {plan.request.mode === 'exact' ? 'Exact' : 'Fast'} ·{' '}
-              {formatINRWithExact(plan.metrics.budget)} ·{' '}
-              {solverLabel(plan.solver)} ·{' '}
-              {plan.request.include_offer_ids != null
-                ? `Shortlist ${formatNumber(plan.request.include_offer_ids.length)} · `
-                : ''}
-              {plan.request.exclude_offer_ids?.length
-                ? `Exclusions ${formatNumber(plan.request.exclude_offer_ids.length)} · `
-                : ''}
-              {Object.values(plan.request.locked_quantities ?? {}).some(
-                (units) => units > 0,
-              )
-                ? `Locks ${formatNumber(Object.values(plan.request.locked_quantities ?? {}).filter((units) => units > 0).length)} · `
-                : ''}
-              {plan.plan_id}
+              {planLabel(plan.plan_id, entries.get(plan.plan_id), plan)}
+              {plan.plan_id === value ? ' · Active' : ''}
             </option>
           ))}
         </select>
       </label>
+      {fit && <p className="text-xs text-subtle">{fit}</p>}
       <Link
         to="/app/compare"
         search={{ a: value || undefined }}

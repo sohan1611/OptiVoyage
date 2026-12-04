@@ -42,6 +42,16 @@ export const demandProvenanceTerms = [
 export const glossary = [
   ...demandProvenanceTerms,
   [
+    'Weekly decision clock',
+    /weekly decision clock/i,
+    'An expiry Monday marks a quote’s last decision week. You can place an order through Sunday of that week. Due this week covers the next six days.',
+  ],
+  [
+    'Artifact built',
+    /artifact built/i,
+    'The build time can follow the data cutoff. The model uses data through the training data date.',
+  ],
+  [
     expectedUnsoldCostLabel,
     /expected unsold inventory cost/i,
     'Acquisition cost of units the plan expects to leave unsold, after any modeled recovery. It is an average inventory cost across outcomes.',

@@ -40,11 +40,17 @@ describe('purchase manifest', () => {
         },
       ],
     };
-    const [draft, provenance, , , ...rows] = buildManifest(plan, meta)
+    const [draft, provenance, , headers, ...rows] = buildManifest(plan, meta)
       .slice(1)
       .split('\r\n');
     expect(draft).toBe('"DRAFT — simulated plan, not a purchase order"');
     expect(provenance).toContain('Simulated data · small · as of 20 Nov 2026');
+    expect(headers).toContain(
+      '"Quote expiry Monday","Order by","Deadline status"',
+    );
+    expect(rows[0]).toContain(
+      '"' + source.buy_by + '","' + source.order_deadline + '","Upcoming"',
+    );
     const fields = rows.map((row) => row.split(','));
     expect(fields.map((row) => row[0])).toEqual([
       '"Buy line"',

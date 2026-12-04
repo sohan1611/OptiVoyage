@@ -627,7 +627,9 @@ describe('Live Operations', () => {
       ),
     );
     cache.setQueryData(['plan', plan.plan_id], plan);
-    await screen.findByRole('option', { name: new RegExp(plan.plan_id) });
+    await screen.findByRole('option', {
+      name: new RegExp('#' + plan.plan_id.slice(0, 6)),
+    });
     await userEvent.selectOptions(
       screen.getByRole('combobox', { name: 'Plan' }),
       plan.plan_id,

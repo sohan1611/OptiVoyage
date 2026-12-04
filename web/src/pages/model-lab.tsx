@@ -1,7 +1,7 @@
+import { ModelProvenance } from '@/components/demand/model-provenance';
 import { SkeletonGrid } from '@/components/ui/skeleton-grid';
 import { useMemo } from 'react';
-import { format, parseISO } from 'date-fns';
-import { useModelMetrics } from '@/api/hooks';
+import { useMeta, useModelMetrics } from '@/api/hooks';
 import { useTheme } from '@/app/theme-context';
 import { EChart } from '@/components/charts/EChart';
 import { buildBaselinesOption } from '@/components/charts/model-options';
@@ -18,6 +18,7 @@ import { formatPct } from '@/lib/format';
 
 export default function ModelLab() {
   const query = useModelMetrics();
+  const meta = useMeta();
   const { resolvedTheme } = useTheme();
   const colors = useMemo(() => demandColors(resolvedTheme), [resolvedTheme]);
   const metrics = query.data;
@@ -182,27 +183,10 @@ export default function ModelLab() {
                   <CardTitle>Model card</CardTitle>
                 </CardHeader>
                 <CardContent className="space-y-4 text-sm">
-                  <dl className="space-y-2">
-                    <div>
-                      <dt className="text-subtle">Name</dt>
-                      <dd className="font-medium break-words">
-                        {metrics.model.name}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt className="inline text-subtle">Version </dt>
-                      <dd className="inline">{metrics.model.version}</dd>
-                    </div>
-                    <div>
-                      <dt className="inline text-subtle">Trained </dt>
-                      <dd className="inline">
-                        {format(
-                          parseISO(metrics.model.trained_at),
-                          'dd MMM yyyy',
-                        )}
-                      </dd>
-                    </div>
-                  </dl>
+                  <ModelProvenance
+                    model={metrics.model}
+                    asOf={meta.data?.dataset.as_of}
+                  />
                   <div>
                     <h3 className="font-medium">How it works</h3>
                     <ul className="mt-2 list-disc space-y-1 pl-5 text-subtle">

@@ -157,10 +157,11 @@ describe('Risk Lab', () => {
     await simulate();
     await screen.findByRole('heading', { name: 'Spend concentration' });
     expect(
-      screen.getByRole('option', {
-        name: /Shortlist 2 · Exclusions 1 · Locks 1/,
-      }),
-    ).toHaveProperty('selected', true);
+      screen.getByText('Shortlist 2 · Exclusions 1 · Locks 1'),
+    ).toBeVisible();
+    expect(screen.getByRole('combobox', { name: 'Plan' })).toHaveValue(
+      plan.plan_id,
+    );
     const destination = screen.getByText(
       'Largest destination share',
     ).parentElement;

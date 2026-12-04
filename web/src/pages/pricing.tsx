@@ -1,3 +1,4 @@
+import { PlanMetadata } from '@/components/plan/plan-metadata';
 import { useAssistantInventory } from '@/components/assistant/inventory-context';
 import { SkeletonGrid } from '@/components/ui/skeleton-grid';
 import { EmptyState } from '@/components/ui/empty-state';
@@ -114,6 +115,7 @@ export default function Pricing() {
       <PageHeader
         eyebrow="Control / Price with purpose"
         title="Pricing & Timing"
+        metadata={<PlanMetadata id={source.id} plan={plan} />}
         description="Choose selling prices and purchase windows that turn pre-bought inventory into margin."
       />
       {sourceError ||

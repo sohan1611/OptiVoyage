@@ -1,9 +1,11 @@
+import { Button } from '@/components/ui/button';
+import { DeadlineBadge, OrderDeadline } from '@/components/ui/order-deadline';
+import { deadlineDate, dueThisWeek } from '@/lib/order-deadline';
 import { TrendingUp } from 'lucide-react';
-import { GlossaryLabel } from '@/components/ui/glossary';
+import { GlossaryDefinition, GlossaryLabel } from '@/components/ui/glossary';
 import { expectedUnsoldCostLabel, tailLossLabel } from '@/lib/glossary';
 import { Amount } from '@/components/ui/amount';
 import { Link } from '@tanstack/react-router';
-import { format, isValid, parseISO } from 'date-fns';
 import type { PlanLine, PlanResponse } from '@/api/types';
 import { buttonVariants } from '@/components/ui/button-variants';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -30,11 +32,19 @@ function largestSupplier(lines: PlanLine[]) {
 }
 
 function decision(plan: PlanResponse) {
-  const dated = plan.lines.filter(
-    (line) => line.buy_by && isValid(parseISO(line.buy_by)),
+  const due = plan.lines
+    .filter((line) => dueThisWeek(line.deadline_status))
+    .sort((a, b) => a.order_deadline.localeCompare(b.order_deadline));
+  const expired = plan.lines.filter(
+    (line) => line.deadline_status === 'expired',
   );
-  const deadline = dated.map((line) => line.buy_by).sort()[0];
-  const due = deadline ? dated.filter((line) => line.buy_by === deadline) : [];
+  const deadline = due[0]?.order_deadline;
+  const upcoming = plan.lines
+    .filter((line) => line.deadline_status === 'upcoming')
+    .map((line) => line.order_deadline)
+    .sort()[0];
+  const total = (lines: PlanLine[]) =>
+    lines.reduce((sum, line) => sum + line.spend, 0);
   const top = plan.lines
     .filter((line) => Number.isFinite(line.expected_profit))
     .sort((a, b) => b.expected_profit - a.expected_profit)
@@ -57,6 +67,9 @@ function decision(plan: PlanResponse) {
   return {
     deadline,
     due,
+    expired,
+    upcoming,
+    expiredSpend: total(expired),
     top,
     spend,
     unused,
@@ -64,65 +77,97 @@ function decision(plan: PlanResponse) {
     unsold,
     destination,
     supplier,
-    dueSpend: due.every((line) => Number.isFinite(line.spend))
-      ? due.reduce((sum, line) => sum + line.spend, 0)
-      : undefined,
+    dueSpend: total(due),
   };
 }
 
 export function DecisionSummary({
   plan,
   loading,
+  onReplan,
+  replanBusy,
 }: {
   plan: PlanResponse | undefined;
   loading: boolean;
+  onReplan?: () => void;
+  replanBusy?: boolean;
 }) {
   const data = plan ? decision(plan) : undefined;
   const search = { plan: plan?.plan_id };
   const binding =
     plan?.constraints?.filter((constraint) => constraint.binding) ?? [];
-  const singleDueLine = data?.due.length === 1 ? data.due[0] : undefined;
   return (
     <section aria-labelledby="decision-summary-title" className="min-w-0">
       <h2 id="decision-summary-title" className="mb-3 text-lg font-semibold">
-        What to do next
+        What to do next <GlossaryDefinition label="Weekly decision clock" />
       </h2>
       <div className="space-y-3 rounded-md border bg-parchment p-4 text-sm">
         {data ? (
           <>
-            {data.deadline ? (
+            {data.due.length > 0 && (
               <div className="flex flex-wrap items-center justify-between gap-3 border-b pb-3">
                 <div>
                   <h3 className="font-editorial text-2xl leading-tight">
                     {formatNumber(data.due.length)}{' '}
-                    {data.due.length === 1 ? 'line' : 'lines'} must be bought by{' '}
+                    {data.due.length === 1 ? 'line' : 'lines'} due this week —
+                    order by{' '}
                     <time dateTime={data.deadline}>
-                      {format(parseISO(data.deadline), 'dd MMM yyyy')}
+                      {deadlineDate(data.deadline!, true)}
                     </time>
+                    {' · '}
+                    <Amount value={data.dueSpend} />
                   </h3>
-                  <p className="mt-1 text-xs text-subtle">
-                    Planned spend{' '}
-                    {data.dueSpend === undefined ? (
-                      'unavailable'
-                    ) : (
-                      <Amount value={data.dueSpend} />
-                    )}
-                  </p>
+                  <DeadlineBadge status={data.due[0]!.deadline_status} />
                 </div>
                 <Link
                   to="/app/command-center"
-                  search={{ ...search, line: singleDueLine?.line_id }}
-                  hash={singleDueLine ? undefined : 'buy-plan'}
+                  search={{ ...search, deadline: 'due' }}
+                  hash="buy-plan"
                   className={actionStyle}
                 >
-                  {singleDueLine ? 'Review line' : 'Review buy plan'}
+                  Review due lines
                 </Link>
               </div>
-            ) : (
+            )}
+            {data.expired.length > 0 && (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-destructive/30 bg-rose-tint p-3">
+                <div>
+                  <h3 className="font-medium text-destructive">
+                    {formatNumber(data.expired.length)}{' '}
+                    {data.expired.length === 1 ? 'line' : 'lines'} expired on
+                    the current clock · <Amount value={data.expiredSpend} />
+                  </h3>
+                  <DeadlineBadge status="expired" />
+                </div>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={!onReplan || replanBusy}
+                  onClick={onReplan}
+                >
+                  Run optimization to replan
+                </Button>
+              </div>
+            )}
+            {data.upcoming && (
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-3 text-xs">
+                <span>
+                  Next deadline ·{' '}
+                  <OrderDeadline date={data.upcoming} status="upcoming" />
+                </span>
+                <Link
+                  to="/app/command-center"
+                  search={{ ...search, deadline: 'upcoming' }}
+                  hash="buy-plan"
+                  className={actionStyle}
+                >
+                  Review upcoming lines
+                </Link>
+              </div>
+            )}
+            {!plan?.lines.length && (
               <p className="text-subtle">
-                {plan?.lines.length
-                  ? 'Purchase deadlines unavailable.'
-                  : 'No purchases recommended for this plan.'}
+                No purchases recommended for this plan.
               </p>
             )}
             <dl className="grid grid-cols-2 gap-3 text-xs">

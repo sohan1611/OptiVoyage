@@ -148,8 +148,9 @@ describe('Opportunities', () => {
     expect(sheet).toHaveTextContent('Demand P10–P90');
     expect(sheet).toHaveTextContent(items[0]!.supplier_name!);
     expect(
-      await within(sheet).findByText(/25 Nov 2026 \(0 weeks left\)/),
+      await within(sheet).findByText('29 Nov 2026', { selector: 'time' }),
     ).toBeVisible();
+    expect(within(sheet).getByText('Upcoming', { exact: true })).toBeVisible();
     expect(sheet).toHaveTextContent(formatNumber(items[0]!.available_units));
     const add = within(sheet).getByRole('button', { name: 'Add to shortlist' });
     await user.click(add);
@@ -165,7 +166,8 @@ describe('Opportunities', () => {
     expect(within(rows()[0]!).getByRole('checkbox')).toBeDisabled();
     await userEvent.click(within(rows()[0]!).getByRole('button'));
     const sheet = within(screen.getByRole('dialog'));
-    expect(sheet.getAllByText('Unknown')).toHaveLength(3);
+    expect(sheet.getAllByText('Unknown')).toHaveLength(2);
+    expect(sheet.getByText('Unavailable')).toBeVisible();
     expect(
       sheet.getByRole('button', { name: 'Add to shortlist' }),
     ).toBeDisabled();

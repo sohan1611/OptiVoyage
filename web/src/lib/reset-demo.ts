@@ -10,7 +10,7 @@ import {
 export function resetDemoData(): boolean {
   const preferences = resetPlanningPreferences();
   const library = resetPlanLibrary();
-  usePlanningStore.setState({ budget: null });
+  usePlanningStore.setState({ budget: null, draft: null });
   let session = true;
   try {
     const keys = Array.from({ length: sessionStorage.length }, (_, index) =>

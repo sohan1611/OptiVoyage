@@ -50,15 +50,27 @@ describe('Compare plans', () => {
     expect(get.mock.calls.map(([id]) => id)).toEqual(
       expect.arrayContaining([a.plan_id, b.plan_id]),
     );
-    const input = await screen.findByRole('textbox', {
-      name: 'Label for ' + a.plan_id,
+    const library = within(
+      screen.getByRole('region', { name: 'Plan library' }),
+    );
+    const label = await library.findByRole('heading', {
+      name: /Plan · ₹2.50 Cr/,
     });
-    const row = within(input.closest('li')!);
+    const row = within(label.closest('li')!);
+    const input = row.getByRole('textbox', { name: 'Plan name' });
     await userEvent.type(input, 'Smaller budget');
-    await userEvent.click(row.getByRole('button', { name: 'Save label' }));
-    expect(row.getByRole('heading', { name: 'Smaller budget' })).toBeVisible();
+    await userEvent.click(row.getByRole('button', { name: 'Save name' }));
+    expect(
+      row.getByRole('heading', { name: /^Smaller budget ·/ }),
+    ).toBeVisible();
     expect(readPlanLibrary()).toEqual(
-      expect.arrayContaining([{ id: a.plan_id, label: 'Smaller budget' }]),
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: a.plan_id,
+          label: 'Smaller budget',
+          summary: expect.objectContaining({ budget: 25_000_000 }) as unknown,
+        }),
+      ]),
     );
     await userEvent.click(
       screen.getByRole('button', { name: 'Download comparison (CSV)' }),

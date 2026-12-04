@@ -1,3 +1,4 @@
+import { OrderDeadline } from '@/components/ui/order-deadline';
 import { SupplierLink } from '@/components/suppliers/supplier-link';
 import { useAssistantInventory } from '@/components/assistant/inventory-context';
 import { Amount } from '@/components/ui/amount';
@@ -45,7 +46,13 @@ export function LineDetails({
           <SupplierLink id={line.supplier_id} name={line.supplier_name} />,
         ],
         ['Travel week', format(parseISO(line.travel_week), 'dd MMM yyyy')],
-        ['Buy by', format(parseISO(line.buy_by), 'dd MMM yyyy')],
+        [
+          'Order by',
+          <OrderDeadline
+            date={line.order_deadline}
+            status={line.deadline_status}
+          />,
+        ],
         ['Quantity', formatNumber(line.quantity)],
         ['Lot size', formatNumber(line.lot_size)],
         [

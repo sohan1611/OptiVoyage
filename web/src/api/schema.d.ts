@@ -974,6 +974,12 @@ export interface components {
         /** @enum {string} */
         CalendarKind: "purchase_window" | "quote_expiry" | "release_deadline" | "markdown" | "event" | "demand_peak";
         CalendarItem: {
+            /**
+             * Format: date
+             * @description Last day this quote can be ordered. The decision clock is weekly: a quote whose expiry Monday falls in the current week can be ordered until the end of that week.
+             */
+            order_deadline?: string | null;
+            deadline_status?: components["schemas"]["DeadlineStatus"] | null;
             id: string;
             kind: components["schemas"]["CalendarKind"];
             /** Format: date */
@@ -1385,7 +1391,15 @@ export interface components {
             /** @example Sold out 3 of the last 4 years */
             label: string;
         };
+        /** @enum {string} */
+        DeadlineStatus: "expired" | "due_today" | "due_this_week" | "upcoming";
         PlanLine: {
+            /**
+             * Format: date
+             * @description Last day this quote can be ordered. The decision clock is weekly: a quote whose expiry Monday falls in the current week can be ordered until the end of that week.
+             */
+            readonly order_deadline: string;
+            deadline_status: components["schemas"]["DeadlineStatus"];
             line_id: string;
             product_id: string;
             product_name: string;
@@ -1507,6 +1521,16 @@ export interface components {
             detail: string;
         };
         PlanResponse: {
+            /**
+             * Format: date
+             * @description Decision date recorded when the plan was computed.
+             */
+            as_of: string | null;
+            /**
+             * Format: date
+             * @description Active dataset decision date used for deadline status.
+             */
+            status_as_of: string;
             plan_id: string;
             /** Format: date-time */
             created_at: string;
@@ -1577,10 +1601,25 @@ export interface components {
             contribution: number;
         };
         ModelInfo: {
+            /**
+             * Format: date
+             * @description Last observed stay week used for training.
+             */
+            training_data_end: string | null;
+            /**
+             * Format: date
+             * @description Decision Monday from which the forecast is made.
+             */
+            forecast_origin: string;
+            /** @description Dataset hash used in the model version. */
+            dataset_revision: string;
             /** @example lightgbm_quantile_cqr */
             name: string;
             version: string;
-            /** Format: date-time */
+            /**
+             * Format: date-time
+             * @description Artifact build time.
+             */
             trained_at: string;
         };
         ItemForecast: {
@@ -1611,6 +1650,12 @@ export interface components {
             sell_through_probability: number;
         };
         Opportunity: {
+            /**
+             * Format: date
+             * @description Last day this quote can be ordered. The decision clock is weekly: a quote whose expiry Monday falls in the current week can be ordered until the end of that week.
+             */
+            order_deadline: string | null;
+            deadline_status: components["schemas"]["DeadlineStatus"] | null;
             /** @description product_id + travel week */
             item_id: string;
             product_id: string;
@@ -1749,6 +1794,8 @@ export interface components {
             events_url: string;
         };
         JobEvent: {
+            /** @default null */
+            error: components["schemas"]["Problem"] | null;
             job_id: string;
             status: components["schemas"]["JobStatus"];
             progress: number;
@@ -1972,6 +2019,12 @@ export interface components {
             expected_value: number;
         };
         TimingAnalysis: {
+            /**
+             * Format: date
+             * @description Last day this quote can be ordered. The decision clock is weekly: a quote whose expiry Monday falls in the current week can be ordered until the end of that week.
+             */
+            order_deadline: string;
+            deadline_status: components["schemas"]["DeadlineStatus"];
             product_id: string;
             /**
              * Format: date
@@ -1987,7 +2040,7 @@ export interface components {
             availability_probability: number;
             rationale: string;
             points: components["schemas"]["TimingPoint"][];
-            /** @description Final ISO Monday on which the quoted offer can be purchased. */
+            /** @description Expiry Monday of the supplier quote. */
             offer_expires: string | null;
             /** @description Signed week difference from the decision Monday. Negative means expired. */
             weeks_until_expiry: number | null;
@@ -2609,6 +2662,12 @@ export interface components {
         OrderState: "draft" | "pending_approval" | "approved" | "rejected" | "canceled";
         /** @description One supplier offer quantity copied from a plan line, priced in INR. */
         OrderLine: {
+            /**
+             * Format: date
+             * @description Last day this quote can be ordered. The decision clock is weekly: a quote whose expiry Monday falls in the current week can be ordered until the end of that week.
+             */
+            readonly order_deadline: string;
+            deadline_status: components["schemas"]["DeadlineStatus"];
             line_id: string;
             offer_id: string;
             product_id: string;
@@ -3284,7 +3343,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Current job status and result reference */
+            /** @description Current job status and durable result reference. A queued or running job interrupted by a server restart is returned as failed with a job-interrupted problem. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -3371,7 +3430,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Server-sent events named progress, succeeded, failed, canceled or expired. Each data: payload is a JSON-encoded JobEvent. The stream closes after a succeeded, failed, canceled or expired event. */
+            /** @description Server-sent events named progress, succeeded, failed, canceled or expired. Each data: payload is a JSON-encoded JobEvent. The stream closes after a succeeded, failed, canceled or expired event. A stored terminal state is replayed. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -5025,7 +5084,10 @@ export interface operations {
     submitOrder: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Replay the original result for the same request during its retention period. A different payload with the same key returns 409. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 order_id: string;
             };
@@ -5087,7 +5149,10 @@ export interface operations {
     approveOrder: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Replay the original result for the same request during its retention period. A different payload with the same key returns 409. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 order_id: string;
             };

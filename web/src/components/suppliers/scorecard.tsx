@@ -1,3 +1,7 @@
+import type { ReactNode } from 'react';
+import { OrderDeadline } from '@/components/ui/order-deadline';
+import { quoteDeadline } from '@/lib/order-deadline';
+import { planLabel, usePlanLibrary } from '@/lib/plan-library';
 import { format, parseISO } from 'date-fns';
 import type { Destination, SupplierScorecard } from '@/api/types';
 import { formatNumber, formatPct } from '@/lib/format';
@@ -24,10 +28,23 @@ export function SupplierScorecardDetails({
 }) {
   const noOffers = supplier.offer_statistics_reason;
   const exposure = supplier.plan_exposure;
-  const fields = [
+  const entry = usePlanLibrary((state) =>
+    state.entries.find((item) => item.id === exposure?.plan_id),
+  );
+  const expiries = supplier.offer_expiry_range;
+  const dates = expiries
+    ? [...new Set([expiries.min, expiries.max])].map((monday) =>
+        quoteDeadline(monday, supplier.as_of),
+      )
+    : [];
+  const fields: [string, ReactNode, (string | null)?][] = [
     ['Open offers', formatNumber(supplier.open_offer_count)],
     ['Available inventory', availableUnits(supplier.available_units), noOffers],
-    ['Selected plan', exposure?.plan_id, supplier.plan_exposure_reason],
+    [
+      'Selected plan',
+      exposure ? planLabel(exposure.plan_id, entry) : null,
+      supplier.plan_exposure_reason,
+    ],
     [
       'Share of plan spend',
       exposure?.spend_share == null ? null : formatPct(exposure.spend_share),
@@ -88,7 +105,21 @@ export function SupplierScorecardDetails({
         : formatNumber(supplier.typical_offer_lead_weeks, 1),
       noOffers,
     ],
-    ['Offer expiry range', range(supplier.offer_expiry_range, date), noOffers],
+    [
+      'Order by range',
+      dates.length ? (
+        <div className="grid justify-items-end gap-1">
+          {dates.map(({ order_deadline, deadline_status }) => (
+            <OrderDeadline
+              key={order_deadline}
+              date={order_deadline}
+              status={deadline_status}
+            />
+          ))}
+        </div>
+      ) : null,
+      noOffers,
+    ],
     [
       'Observed fill rate',
       supplier.observed_fill_rate == null

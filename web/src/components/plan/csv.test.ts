@@ -13,6 +13,10 @@ describe('plan CSV download', () => {
         supplier_name: '=DANGEROUS()',
       },
     ]);
+    expect(csv).toContain('"Quote expiry Monday","Order by","Deadline status"');
+    expect(csv).toContain(
+      '"' + line.buy_by + '","' + line.order_deadline + '","Upcoming"',
+    );
     expect(csv).toContain('"Goa, India"');
     expect(csv).toContain('"Deluxe ""suite""\nSea view"');
     expect(csv).toContain('"\'=DANGEROUS()"');

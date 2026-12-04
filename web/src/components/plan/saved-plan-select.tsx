@@ -1,4 +1,4 @@
-import { usePlanLibrary } from '@/lib/plan-library';
+import { planLabel, usePlanLibrary } from '@/lib/plan-library';
 
 export function SavedPlanSelect({
   value,
@@ -20,11 +20,12 @@ export function SavedPlanSelect({
       >
         <option value="">{emptyLabel}</option>
         {value && !plans.some((plan) => plan.id === value) && (
-          <option value={value}>{value}</option>
+          <option value={value}>{planLabel(value)}</option>
         )}
-        {plans.map(({ id, label }) => (
-          <option key={id} value={id}>
-            {label || id}
+        {plans.map((entry) => (
+          <option key={entry.id} value={entry.id}>
+            {planLabel(entry.id, entry)}
+            {entry.id === value ? ' · Active' : ''}
           </option>
         ))}
       </select>

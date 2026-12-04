@@ -44,7 +44,7 @@ export function useCreatePlan() {
     mutationFn: (input: PlanInput) => api.fastPlan(input),
     onMutate: () => cache.getQueryData<MetaResponse>(queryKeys.meta)?.dataset,
     onSuccess: (plan, _input, dataset) => {
-      rememberPlan(plan.plan_id, dataset);
+      rememberPlan(plan, dataset);
       cache.setQueryData(queryKeys.plan(plan.plan_id), plan);
     },
   });

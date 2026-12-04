@@ -1,12 +1,12 @@
-import { Amount } from '@/components/ui/amount';
+import { PlanRename } from './plan-metadata';
+import { useSearch } from '@tanstack/react-router';
+import { Badge } from '@/components/ui/badge';
 import { Link } from '@tanstack/react-router';
 import { useMissingPlan } from '@/api/planning-store';
 import { usePlan } from '@/api/hooks';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
-import { Input } from '@/components/ui/input';
-import { labelPlan, type PlanLibraryEntry } from '@/lib/plan-library';
-import { solverLabel } from '@/lib/solver';
+import { planLabel, type PlanLibraryEntry } from '@/lib/plan-library';
 
 const linkStyle = 'text-info underline underline-offset-4';
 
@@ -23,20 +23,18 @@ function LibraryRow({
   const plan = usePlan(id, true);
   const missing = useMissingPlan(id, plan.error);
   const saved = !plan.error && plan.data;
-  const name = label || id;
+  const selected = useSearch({
+    strict: false,
+    select: (search) => search.plan,
+  });
+  const name = planLabel(id, entry, saved || undefined);
 
   if (missing) return null;
   return (
     <li className="grid min-w-0 gap-2 border-b py-3 last:border-b-0">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <h3 className="min-w-0 font-medium break-all">{name}</h3>
-        {label && <span className="min-w-0 break-all text-subtle">{id}</span>}
-        {saved && (
-          <span className="text-subtle">
-            {<Amount value={saved.request.budget} />} · {saved.request.mode} ·{' '}
-            {solverLabel(saved.solver)}
-          </span>
-        )}
+        {selected === id && <Badge variant="outline">Active</Badge>}
         {plan.error ? (
           <>
             <span role="status" className="text-warning">
@@ -56,29 +54,7 @@ function LibraryRow({
           </span>
         ) : null}
       </div>
-      {saved && (
-        <form
-          className="flex flex-wrap items-end gap-2"
-          onSubmit={(event) => {
-            event.preventDefault();
-            const value = new FormData(event.currentTarget).get('label');
-            if (typeof value === 'string') labelPlan(id, value);
-          }}
-        >
-          <label className="grid min-w-0 gap-1">
-            <span className="sr-only">Label for {id}</span>
-            <Input
-              name="label"
-              defaultValue={label}
-              placeholder="Optional label"
-              maxLength={80}
-            />
-          </label>
-          <Button variant="outline" size="sm" type="submit">
-            Save label
-          </Button>
-        </form>
-      )}
+      {saved && <PlanRename id={id} name={label} />}
       <div className="flex flex-wrap items-center gap-3">
         {saved && (
           <>

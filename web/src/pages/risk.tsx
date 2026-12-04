@@ -1,3 +1,4 @@
+import { PlanMetadata } from '@/components/plan/plan-metadata';
 import { EmptyState } from '@/components/ui/empty-state';
 import { useAnalysisPlans } from '@/api/analysis-hooks';
 import { PageHeader } from '@/components/layout/page-header';
@@ -13,6 +14,7 @@ export default function Risk() {
       <PageHeader
         eyebrow="Control / Protect the downside"
         title="Risk Lab"
+        metadata={<PlanMetadata id={source.id} plan={plan} />}
         description="Stress-test pre-buy commitments against weak demand, price shocks and unsold inventory."
       />
       <div className="max-w-md">

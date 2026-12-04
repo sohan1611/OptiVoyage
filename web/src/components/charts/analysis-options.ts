@@ -361,8 +361,7 @@ export function buildTimingOption(
   colors: Colors,
 ): ChartOption {
   const recommended = recommendedTimingWeek(timing);
-  const expired =
-    timing.weeks_until_expiry != null && timing.weeks_until_expiry < 0;
+  const expired = timing.deadline_status === 'expired';
   return {
     grid: { left: 8, right: 12, top: 60, bottom: 45, containLabel: true },
     legend: { top: 0, type: 'scroll' },

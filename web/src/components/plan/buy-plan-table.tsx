@@ -1,3 +1,6 @@
+import { Link } from '@tanstack/react-router';
+import { OrderDeadline } from '@/components/ui/order-deadline';
+import { dueThisWeek } from '@/lib/order-deadline';
 import { SupplierLink } from '@/components/suppliers/supplier-link';
 import { emptyPlanText } from '@/lib/solver';
 import { SolverBadge } from './solver-badge';
@@ -99,9 +102,14 @@ const columns: ColumnDef<typeof features, PlanLine>[] = [
     cell: ({ row }) => formatPct(row.original.sell_through_probability),
   },
   {
-    accessorKey: 'buy_by',
-    header: 'Buy by',
-    cell: ({ row }) => format(parseISO(row.original.buy_by), 'dd MMM yyyy'),
+    accessorKey: 'order_deadline',
+    header: 'Order by',
+    cell: ({ row }) => (
+      <OrderDeadline
+        date={row.original.order_deadline}
+        status={row.original.deadline_status}
+      />
+    ),
   },
 ];
 export function BuyPlanTable({
@@ -110,6 +118,7 @@ export function BuyPlanTable({
   exportAllowed = true,
   offerEdits,
   linkedLineId,
+  deadlineFilter,
   onCloseLinkedLine,
   actions,
   editorial = false,
@@ -120,6 +129,7 @@ export function BuyPlanTable({
   exportAllowed?: boolean;
   offerEdits?: OfferEdits;
   linkedLineId?: string;
+  deadlineFilter?: 'due' | 'upcoming';
   onCloseLinkedLine?: () => void;
   actions?: ReactNode;
   editorial?: boolean;
@@ -130,9 +140,26 @@ export function BuyPlanTable({
     ? plan.lines.find((line) => line.line_id === linkedLineId)
     : undefined;
   const scroll = useRef<HTMLDivElement>(null);
+  const upcoming =
+    deadlineFilter === 'upcoming'
+      ? plan.lines
+          .filter((line) => line.deadline_status === 'upcoming')
+          .map((line) => line.order_deadline)
+          .sort()[0]
+      : undefined;
+  const lines =
+    deadlineFilter === 'due'
+      ? plan.lines.filter((line) => dueThisWeek(line.deadline_status))
+      : deadlineFilter === 'upcoming'
+        ? plan.lines.filter(
+            (line) =>
+              line.order_deadline === upcoming &&
+              line.deadline_status === 'upcoming',
+          )
+        : plan.lines;
   const table = useTable({
     features,
-    data: plan.lines,
+    data: lines,
     columns,
     getRowId: (line) => line.line_id,
     initialState: { sorting: [{ id: 'expected_profit', desc: true }] },
@@ -178,11 +205,27 @@ export function BuyPlanTable({
         >
           <div>
             <CardTitle className="text-xl">
-              Buy Plan ({formatNumber(plan.lines.length)} recommendations)
+              Buy Plan ({formatNumber(lines.length)} recommendations)
             </CardTitle>
             <p className="mt-1 text-sm text-subtle">
               Select a product for the full buying rationale
             </p>
+            {deadlineFilter && (
+              <p className="mt-2 text-sm">
+                {deadlineFilter === 'due'
+                  ? 'Due this week'
+                  : 'Next upcoming deadline'}{' '}
+                ·{' '}
+                <Link
+                  to="/app/command-center"
+                  search={{ plan: plan.plan_id }}
+                  hash="buy-plan"
+                  className="text-info underline"
+                >
+                  Show all lines
+                </Link>
+              </p>
+            )}
             <div className="mt-2">
               <SolverBadge solver={plan.solver} />
             </div>

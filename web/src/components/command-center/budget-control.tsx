@@ -1,3 +1,4 @@
+import { usePlanningStore } from '@/api/planning-store';
 import { Amount } from '@/components/ui/amount';
 import { useState, type ReactNode } from 'react';
 import { cn } from '@/lib/utils';
@@ -15,6 +16,7 @@ const asInput = formatExactINR;
 export function BudgetControl({
   planPicker,
   budget,
+  planId,
   pending,
   disabled = false,
   onOptimize,
@@ -23,13 +25,30 @@ export function BudgetControl({
 }: {
   planPicker: ReactNode;
   budget: number;
+  planId?: string;
   pending: boolean;
   disabled?: boolean;
   onOptimize: (budget: number) => void;
   serverError?: string;
   serverIssue: Error | null;
 }) {
-  const [draft, setDraft] = useState<string | null>(null);
+  const [initialDraft, setInitialDraft] = useState<string | null>(null);
+  const savedDraft = usePlanningStore((state) => state.draft);
+  const setPlanDraft = usePlanningStore((state) => state.setDraft);
+  const draft = planId
+    ? savedDraft?.planId === planId
+      ? savedDraft.text
+      : null
+    : initialDraft;
+  const setDraft = (value: string | null) => {
+    if (planId)
+      setPlanDraft(
+        value !== null && validateBudget(value).value !== budget
+          ? { planId, text: value }
+          : null,
+      );
+    else setInitialDraft(value);
+  };
   const [rejected, setRejected] = useState<Error | null>();
   const text = draft ?? asInput(budget);
   const result = validateBudget(text);
@@ -58,7 +77,7 @@ export function BudgetControl({
             id="plan-budget"
             className="bg-linen tabular-nums"
             value={text}
-            disabled={disabled}
+            disabled={disabled || pending}
             onChange={(event) => edit(event.target.value)}
             onBlur={() => {
               if (result.value !== null) setDraft(asInput(result.value));
@@ -118,6 +137,26 @@ export function BudgetControl({
           </Button>
         </div>
       </form>
+      {planId && draft !== null && (
+        <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-subtle">
+          <p>
+            {result.value === null ? (
+              'Unsaved budget.'
+            ) : (
+              <>Unsaved budget: {formatINR(result.value, { compact: true })}.</>
+            )}{' '}
+            The selected plan uses {formatINR(budget, { compact: true })}.
+          </p>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => edit(asInput(budget))}
+          >
+            Discard
+          </Button>
+        </div>
+      )}
       <p id="budget-help" className="sr-only">
         <Amount value={MIN_BUDGET} options={limitFormat} /> –{' '}
         <Amount value={MAX_BUDGET} options={limitFormat} />. Enter rupees, L or

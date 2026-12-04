@@ -15,6 +15,16 @@ const eventSchema = z.object({
   progress: z.number().min(0).max(1),
   message: z.string(),
   at: z.iso.datetime({ offset: true }),
+  error: z
+    .object({
+      type: z.string(),
+      title: z.string(),
+      status: z.number(),
+      detail: z.string().optional(),
+      instance: z.string().optional(),
+    })
+    .nullable()
+    .default(null),
 });
 
 export function isJobFinished(

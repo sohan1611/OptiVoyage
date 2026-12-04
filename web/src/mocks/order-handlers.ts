@@ -1,3 +1,4 @@
+import { quoteDeadline } from '@/lib/order-deadline';
 import { http, HttpResponse } from 'msw';
 import { z } from 'zod';
 import { format, parseISO, startOfWeek } from 'date-fns';
@@ -181,6 +182,7 @@ function draftForSupplier(
       unit_cost: line.unit_cost,
       line_total: line.spend,
       buy_by: line.buy_by,
+      ...quoteDeadline(line.buy_by, meta.dataset.as_of),
       quote_valid: line.buy_by >= asOfWeek,
     })),
     payment_terms: first.kind === 'hotel_room' ? 'deferred' : 'prepaid',

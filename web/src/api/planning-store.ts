@@ -13,16 +13,20 @@ const missingPlanNotice = 'missing-plan';
 
 type PlanningState = {
   budget: number | null;
+  draft: { planId: string; text: string } | null;
+  setDraft: (draft: PlanningState['draft']) => void;
   setBudget: (budget: number) => void;
 };
 export const usePlanningStore = create<PlanningState>((set) => ({
   budget: null,
+  draft: null,
+  setDraft: (draft) => set({ draft }),
   setBudget: (budget) => set({ budget }),
 }));
 
 useIdentity.subscribe((next, previous) => {
   if (next.session !== previous.session)
-    usePlanningStore.setState({ budget: null });
+    usePlanningStore.setState({ budget: null, draft: null });
 });
 
 export const isMissingPlan = (error: unknown) =>
@@ -52,6 +56,8 @@ export function useMissingPlan(id: string | undefined, error: unknown) {
   useEffect(() => {
     if (!missing || !id) return;
     forgetPlan(id);
+    if (usePlanningStore.getState().draft?.planId === id)
+      usePlanningStore.getState().setDraft(null);
     toast.info('That plan is no longer on the server', {
       id: missingPlanNotice,
       description: 'Demo storage can reset when the server restarts.',
@@ -91,7 +97,7 @@ export function useSelectedPlanRecovery(
   return missing;
 }
 
-/** Reads the active plan from navigation. The store keeps the editable working budget. */
+/** Reads the active plan from navigation. The store keeps the applied budget for planning defaults. */
 export function useSelectedPlan() {
   const id = useSearch({ strict: false, select: (search) => search.plan });
   const navigate = useNavigate();
@@ -99,7 +105,7 @@ export function useSelectedPlan() {
   const setBudget = usePlanningStore((state) => state.setBudget);
   const missing = useSelectedPlanRecovery(id, query.error);
   const budget = missing ? undefined : query.data?.request.budget;
-  const opened = query.error ? undefined : query.data?.plan_id;
+  const opened = query.error ? undefined : query.data;
   useEffect(() => {
     if (opened) rememberPlan(opened);
   }, [opened]);

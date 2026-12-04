@@ -11,7 +11,7 @@ import {
   DialogTrigger,
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
-import { usePlanLibrary } from '@/lib/plan-library';
+import { planLabel, usePlanLibrary } from '@/lib/plan-library';
 import { allNavItems } from './navigation';
 
 export const openSwitcherEvent = 'optivoyage:open-switcher';
@@ -42,12 +42,12 @@ export function PageSwitcher({
         plan: undefined as string | undefined,
         keywords: slug,
       })),
-    ...plans.map(({ id, label }) => ({
-      title: label || id,
+    ...plans.map((entry) => ({
+      title: planLabel(entry.id, entry),
       group: 'Recent plans',
       path: '/app/command-center',
-      plan: id,
-      keywords: id,
+      plan: entry.id,
+      keywords: entry.id,
     })),
   ].filter(({ title, group, keywords }) =>
     `${title} ${group} ${keywords}`.toLowerCase().includes(matches),

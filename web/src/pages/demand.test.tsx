@@ -178,7 +178,9 @@ describe('Demand Explorer', () => {
         '2026-12-21',
       ),
     );
-    expect(screen.getByText('Trained 19 Nov 2026')).toBeInTheDocument();
+    expect(screen.getByText('Artifact built')).toBeInTheDocument();
+    expect(screen.getByText('09 Nov 2026', { selector: 'time' })).toBeVisible();
+    expect(screen.getByText('16 Nov 2026', { selector: 'time' })).toBeVisible();
     expect(
       screen.getByRole('table', { name: 'Demand drivers' }),
     ).toBeInTheDocument();

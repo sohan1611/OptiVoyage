@@ -1,3 +1,4 @@
+import { ModelProvenance } from './model-provenance';
 import {
   Table,
   TableBody,
@@ -15,7 +16,6 @@ import type { ChartOption } from '@/components/charts/echarts';
 import { demandColors } from '@/components/charts/theme';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { EmptyState } from '@/components/ui/empty-state';
-import { Badge } from '@/components/ui/badge';
 import { formatNumber } from '@/lib/format';
 
 function contributionText(value: number, unit: string) {
@@ -48,7 +48,13 @@ function DriversTable({ item, unit }: { item: ItemForecast; unit: string }) {
   );
 }
 
-export function DriversPanel({ item }: { item: ItemForecast }) {
+export function DriversPanel({
+  item,
+  asOf = item.as_of,
+}: {
+  item: ItemForecast;
+  asOf?: string;
+}) {
   const unit = item.product.kind === 'hotel_room' ? 'room-nights' : 'seats';
   const { resolvedTheme } = useTheme();
   const content = useRef<HTMLDivElement>(null);
@@ -154,12 +160,7 @@ export function DriversPanel({ item }: { item: ItemForecast }) {
             />
           )}
         </div>
-        <Badge variant="outline" className="max-w-full flex-wrap break-all">
-          {item.model.name} · v{item.model.version}
-        </Badge>
-        <p className="mt-2 text-xs text-subtle">
-          Trained {format(parseISO(item.model.trained_at), 'dd MMM yyyy')}
-        </p>
+        <ModelProvenance model={item.model} asOf={asOf} />
       </CardContent>
     </Card>
   );

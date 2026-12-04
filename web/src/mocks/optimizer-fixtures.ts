@@ -189,6 +189,7 @@ export function mockJobStream(id: string, signal: AbortSignal) {
             progress: job.progress,
             message: job.message,
             at: new Date().toISOString(),
+            error: job.error ?? null,
           };
           const name =
             job.status === 'queued' || job.status === 'running'

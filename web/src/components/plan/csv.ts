@@ -1,3 +1,4 @@
+import { deadlineLabels } from '@/lib/order-deadline';
 import type { MetaResponse, PlanLine } from '@/api/types';
 import { downloadCsv, encodeCsv } from '@/lib/csv';
 import { simulationLabel } from '@/lib/provenance';
@@ -14,7 +15,9 @@ const columns = [
   ['spend', 'Spend'],
   ['expected_profit', 'Expected profit'],
   ['sell_through_probability', 'Sell-through probability'],
-  ['buy_by', 'Buy by'],
+  ['buy_by', 'Quote expiry Monday'],
+  ['order_deadline', 'Order by'],
+  ['deadline_status', 'Deadline status'],
   ['supplier_name', 'Supplier'],
   ['salvage_value', 'Salvage value'],
   ['demand_p10', 'Demand P10'],
@@ -35,7 +38,11 @@ export function buildPlanCsv(lines: PlanLine[], meta?: MetaResponse): string {
     [simulationLabel(meta)],
     [...columns.map(([, label]) => label), 'Reasons'],
     ...lines.map((line) => [
-      ...columns.map(([key]) => line[key]),
+      ...columns.map(([key]) =>
+        key === 'deadline_status'
+          ? deadlineLabels[line.deadline_status]
+          : line[key],
+      ),
       line.reasons
         .map((reason) => `${reason.code}: ${reason.label}`)
         .join('; '),

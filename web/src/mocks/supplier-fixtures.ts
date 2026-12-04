@@ -1,3 +1,4 @@
+import { quoteDeadline } from '@/lib/order-deadline';
 import type {
   PlanResponse,
   SupplierParams,
@@ -18,7 +19,9 @@ export function mockSupplier(
   if (!product) return;
   const offers = mockOffers.filter(
     (offer) =>
-      offer.product.supplier_id === id && offer.buy_by >= meta.dataset.as_of,
+      offer.product.supplier_id === id &&
+      quoteDeadline(offer.buy_by, meta.dataset.as_of).deadline_status !==
+        'expired',
   );
   const range = (values: number[]) =>
     values.length

@@ -1,3 +1,4 @@
+import { deadlineLabels } from '@/lib/order-deadline';
 import type { MetaResponse, PlanLine, PlanResponse } from '@/api/types';
 import { downloadCsv, encodeCsv, type CsvCell } from '@/lib/csv';
 import { simulationLabel } from '@/lib/provenance';
@@ -25,11 +26,12 @@ export function buildManifest(plan: PlanResponse, meta?: MetaResponse) {
       'Quantity',
       'Unit cost (INR)',
       'Line total (INR)',
-      'Buy by',
+      'Quote expiry Monday',
+      'Order by',
+      'Deadline status',
       'Lot size',
       'Payment terms',
       'Release terms',
-      'Quote validity',
       'Reconciliation',
     ],
   ];
@@ -55,8 +57,9 @@ export function buildManifest(plan: PlanResponse, meta?: MetaResponse) {
         line.unit_cost,
         paise / 100,
         line.buy_by,
+        line.order_deadline,
+        deadlineLabels[line.deadline_status],
         line.lot_size,
-        'not modeled',
         'not modeled',
         'not modeled',
       ]);
@@ -87,6 +90,7 @@ export function buildManifest(plan: PlanResponse, meta?: MetaResponse) {
     '',
     '',
     plan.metrics.spend,
+    '',
     '',
     '',
     '',

@@ -6,12 +6,14 @@ export function PageHeader({
   title,
   description,
   actions,
+  metadata,
   className,
 }: {
   eyebrow: string;
   title: string;
   description: string;
   actions?: ReactNode;
+  metadata?: ReactNode;
   className?: string;
 }) {
   return (
@@ -30,6 +32,7 @@ export function PageHeader({
         <p className="mt-2 max-w-2xl text-base leading-relaxed text-subtle">
           {description}
         </p>
+        {metadata}
       </div>
       {actions && (
         <div className="flex shrink-0 flex-wrap items-center gap-2">

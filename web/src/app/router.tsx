@@ -44,8 +44,14 @@ function searchText(value: unknown) {
 const commandCenterRoute = createRoute({
   getParentRoute: () => appRoute,
   path: 'command-center',
-  validateSearch: (search: Record<string, unknown>): { line?: string } => ({
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): { line?: string; deadline?: 'due' | 'upcoming' } => ({
     line: searchText(search.line),
+    deadline:
+      search.deadline === 'due' || search.deadline === 'upcoming'
+        ? search.deadline
+        : undefined,
   }),
   component: lazyRouteComponent(() => import('@/pages/command-center')),
 });

@@ -52,7 +52,7 @@ export function useFastPlan(input: PlanInput, enabled = true) {
       );
       if (cachedPlanMissing(cache, plan.plan_id))
         cache.setQueryData(queryKeys.plan(plan.plan_id), plan);
-      rememberPlan(plan.plan_id, dataset);
+      rememberPlan(plan, dataset);
       return plan;
     },
     placeholderData: keepPreviousData,
@@ -156,6 +156,7 @@ export function useJob(accepted: JobAccepted | undefined) {
         progress: query.data?.progress ?? 0,
         message: 'Job cancelled',
         at: new Date().toISOString(),
+        error: null,
       });
       await cache.invalidateQueries({ queryKey: optimizerKeys.job(id) });
     },

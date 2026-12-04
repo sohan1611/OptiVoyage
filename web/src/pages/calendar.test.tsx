@@ -103,11 +103,12 @@ describe('Procurement calendar', () => {
     );
     const rows = attention.getAllByRole('listitem');
     expect(rows[0]).toHaveTextContent('Expired');
-    expect(rows[1]).toHaveTextContent('Stale');
+    expect(rows[1]).toHaveTextContent('Expired');
+    expect(rows[2]).toHaveTextContent('Stale');
     for (const status of [
       'Expired',
       'Stale',
-      'Due soon',
+      'Due this week',
       'Upcoming',
       'Projected',
     ]) {

@@ -1,3 +1,4 @@
+import { quoteDeadline } from '@/lib/order-deadline';
 import type { components } from '@/api/schema';
 import type {
   CapabilityKey,
@@ -259,7 +260,7 @@ export const mockOffers = products.flatMap((product, index) =>
       product,
       travel_week: date.toISOString().slice(0, 10),
       offer_id: `offer-${product.product_id}-${date.toISOString().slice(0, 10)}`,
-      buy_by: '2026-11-25',
+      buy_by: '2026-11-23',
       available_units: product.capacity,
       margin: 0.15 + random() * 0.2,
       probability: 0.55 + random() * 0.4,
@@ -611,6 +612,7 @@ export function mockPlan(input: PlanInput): PlanResponse {
         travel_week: offer.travel_week,
         offer_id: offer.offer_id,
         buy_by: offer.buy_by,
+        ...quoteDeadline(offer.buy_by, meta.dataset.as_of),
         quantity,
         lot_size: product.lot_size,
         unit_cost: product.base_rate,
@@ -681,6 +683,8 @@ export function mockPlan(input: PlanInput): PlanResponse {
   };
   return {
     plan_id: `mock-${id}`,
+    as_of: meta.dataset.as_of,
+    status_as_of: meta.dataset.as_of,
     created_at: '2026-11-20T06:00:00Z',
     request,
     metrics: {

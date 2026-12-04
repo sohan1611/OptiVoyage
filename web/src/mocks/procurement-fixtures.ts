@@ -1,3 +1,4 @@
+import { quoteDeadline } from '@/lib/order-deadline';
 import { addDays, eachWeekOfInterval, format, parseISO } from 'date-fns';
 import type {
   CalendarItem,
@@ -76,30 +77,47 @@ export function mockCalendar(
         product: product_id,
         week: travel_week,
       }).toString();
-    const expiry = i === 0 ? dayOffset(asOf, -3) : buy_by;
+    const expiry = plan
+      ? buy_by
+      : i === 0
+        ? dayOffset(asOf, -7)
+        : i === 2
+          ? asOf
+          : buy_by;
+    const deadline = quoteDeadline(expiry, meta.dataset.as_of);
+    const status =
+      deadline.deadline_status === 'expired'
+        ? 'expired'
+        : i === 1
+          ? 'stale'
+          : deadline.deadline_status === 'upcoming'
+            ? 'upcoming'
+            : 'due_soon';
     items.push(
       {
         ...provenance,
         id: 'quote-' + offer_id,
         week: monday(expiry)!,
         date: expiry,
+        ...deadline,
         kind: 'quote_expiry',
         title: product_name + ' quote',
         detail: 'Supplier quote expires at the end of the date shown.',
         basis: 'catalog',
-        status: expiry < asOf ? 'expired' : i === 1 ? 'stale' : 'due_soon',
+        status,
         link: pricing,
       },
       {
         ...provenance,
         id: 'buy-' + offer_id,
-        week: monday(buy_by)!,
-        date: buy_by,
+        week: monday(expiry)!,
+        date: expiry,
+        ...deadline,
         kind: 'purchase_window',
         title: product_name + ' purchase',
         detail: 'Review the buy window before committing inventory.',
         basis: 'projected',
-        status: 'upcoming',
+        status,
         link: plan
           ? '/app/orders?plan=' + encodeURIComponent(plan.plan_id)
           : pricing,
@@ -112,6 +130,8 @@ export function mockCalendar(
         date: dayOffset(travel_week, -7),
         week: dayOffset(travel_week, -7),
         kind: 'release_deadline',
+        order_deadline: null,
+        deadline_status: null,
         title: product_name + ' release deadline',
         detail: 'Review remaining inventory under the supplier release terms.',
         basis: 'catalog',
@@ -141,6 +161,8 @@ export function mockCalendar(
       date: null,
       week: peak.week,
       kind: 'demand_peak',
+      order_deadline: null,
+      deadline_status: null,
       title: 'Peak travel week',
       detail: 'Highest median demand in the selected weeks.',
       status: 'upcoming',

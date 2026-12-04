@@ -1,3 +1,4 @@
+import { PlanMetadata } from '@/components/plan/plan-metadata';
 import { useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
@@ -11,7 +12,7 @@ import {
 } from '@/api/planning-store';
 import { useDraftOrders, useOrder, useOrders } from '@/api/order-hooks';
 import type { OrderState } from '@/api/types';
-import { usePlanLibrary } from '@/lib/plan-library';
+import { planLabel, usePlanLibrary } from '@/lib/plan-library';
 import { formatNumber } from '@/lib/format';
 import { PageHeader } from '@/components/layout/page-header';
 import { OrderDetail } from '@/components/orders/order-detail';
@@ -45,6 +46,11 @@ export default function Orders() {
   const canDraftPlan = Boolean(
     plan && selected.query.data && !selected.query.error,
   );
+  const expiredLines = selected.query.data?.lines.some(
+    (line) => line.deadline_status === 'expired',
+  );
+  const expiredReason =
+    'The selected plan contains expired quotes. Run optimization to replan before creating drafts.';
   const cache = useQueryClient();
   const navigate = useNavigate({ from: '/app/orders' });
   const [selectedFilter, setSelectedFilter] = useState<string>();
@@ -75,21 +81,32 @@ export default function Orders() {
     else filter.current?.focus();
   };
   const knownPlans = new Map<string, string>();
-  if (plan) knownPlans.set(plan, 'Selected plan · ' + plan);
+  const nameFor = (id: string, loaded?: typeof selected.query.data) =>
+    planLabel(
+      id,
+      library.find((entry) => entry.id === id),
+      loaded,
+    );
+  if (plan)
+    knownPlans.set(plan, nameFor(plan, selected.query.data) + ' · Active');
   for (const entry of library)
     if (!knownPlans.has(entry.id) && !cachedPlanMissing(cache, entry.id))
-      knownPlans.set(entry.id, entry.label ?? entry.id);
+      knownPlans.set(entry.id, planLabel(entry.id, entry));
   for (const item of list.data?.items ?? [])
     if (
       !knownPlans.has(item.plan_id) &&
       !cachedPlanMissing(cache, item.plan_id)
     )
-      knownPlans.set(item.plan_id, item.plan_id);
+      knownPlans.set(item.plan_id, nameFor(item.plan_id));
   if (planFilter && !knownPlans.has(planFilter))
-    knownPlans.set(planFilter, planFilter);
+    knownPlans.set(planFilter, nameFor(planFilter, filterPlan.data));
+  const draftDisabled =
+    !canDraftPlan ||
+    Boolean(expiredLines) ||
+    !draftPermission.allowed ||
+    create.isPending;
   const createDrafts = () => {
-    if (!plan || !canDraftPlan || !draftPermission.allowed || create.isPending)
-      return;
+    if (!plan || draftDisabled) return;
     create.mutate(plan, {
       onSuccess: () => {
         setSelectedFilter(undefined);
@@ -103,15 +120,28 @@ export default function Orders() {
       <PageHeader
         eyebrow="Execute / Procurement"
         title="Procurement orders"
+        metadata={
+          <PlanMetadata
+            id={planFilter || undefined}
+            plan={
+              planFilter === plan
+                ? selected.query.data
+                : planFilter
+                  ? filterPlan.data
+                  : undefined
+            }
+            active={Boolean(planFilter) && planFilter === plan}
+          />
+        }
         description="Turn a saved plan into supplier drafts, then track submission and approval."
         actions={
           <Button
             onClick={createDrafts}
-            disabled={
-              !canDraftPlan || !draftPermission.allowed || create.isPending
-            }
+            disabled={draftDisabled}
+            aria-describedby={expiredLines ? 'expired-draft-reason' : undefined}
             title={
               draftPermission.reason ??
+              (expiredLines ? expiredReason : undefined) ??
               (!plan ? 'Select a saved plan first.' : undefined)
             }
           >
@@ -121,6 +151,11 @@ export default function Orders() {
           </Button>
         }
       />
+      {expiredLines && (
+        <p id="expired-draft-reason" className="text-sm text-destructive">
+          {expiredReason}
+        </p>
+      )}
       {draftPermission.reason && (
         <PermissionNotice reason={draftPermission.reason} />
       )}
@@ -137,7 +172,7 @@ export default function Orders() {
           retryLabel="Retry creating drafts"
         />
       )}
-      {create.data && (
+      {create.data && create.variables === plan && (
         <p role="status" className="text-sm text-success">
           Created {formatNumber(create.data.items.length)} supplier{' '}
           {create.data.items.length === 1 ? 'draft' : 'drafts'}.

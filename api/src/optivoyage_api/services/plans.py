@@ -49,7 +49,7 @@ class PlanCache:
                 "as_of": self._provenance.as_of if self._provenance is not None else None,
                 "status_as_of": self._status_as_of,
             }
-        ).classify_deadlines()
+        ).classified()
         self._retain(response, current().tenant, self._provenance)
 
     def persist(self, session: Session, plan: PlanResponse) -> None:

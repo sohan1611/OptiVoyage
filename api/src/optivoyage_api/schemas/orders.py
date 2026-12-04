@@ -45,7 +45,7 @@ class OrderLine(BaseModel):
     quote_valid: bool = Field(description="False when the offer expired before the as-of week.")
     deadline_status: DeadlineStatus = "upcoming"
 
-    @computed_field(description=ORDER_DEADLINE_DESCRIPTION)
+    @computed_field(description=ORDER_DEADLINE_DESCRIPTION)  # type: ignore[prop-decorator]
     @property
     def order_deadline(self) -> date:
         """Return the last calendar day on which this weekly quote is orderable."""

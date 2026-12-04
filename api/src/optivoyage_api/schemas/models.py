@@ -308,7 +308,7 @@ class PlanLine(BaseModel):
     reasons: list[ReasonCode]
     deadline_status: DeadlineStatus = "upcoming"
 
-    @computed_field(description=ORDER_DEADLINE_DESCRIPTION)
+    @computed_field(description=ORDER_DEADLINE_DESCRIPTION)  # type: ignore[prop-decorator]
     @property
     def order_deadline(self) -> date:
         """Return the last calendar day on which this weekly quote is orderable."""
@@ -434,15 +434,22 @@ class PlanResponse(BaseModel):
     constraints: list[ConstraintDiagnostic]
     excluded: list[ExcludedOffer] = Field(max_length=50)
 
-    @model_validator(mode="after")
-    def classify_deadlines(self) -> Self:
-        """Evaluate each quote on the current dataset clock."""
-        self.lines = [
+    def _classified_lines(self) -> list[PlanLine]:
+        return [
             line.model_copy(
                 update={"deadline_status": deadline_status(line.order_deadline, self.status_as_of)}
             )
             for line in self.lines
         ]
+
+    def classified(self) -> Self:
+        """Return a copy whose lines carry deadline statuses evaluated on ``status_as_of``."""
+        return self.model_copy(update={"lines": self._classified_lines()})
+
+    @model_validator(mode="after")
+    def classify_deadlines(self) -> Self:
+        """Evaluate each quote on the current dataset clock."""
+        self.lines = self._classified_lines()
         return self
 
     @model_validator(mode="before")

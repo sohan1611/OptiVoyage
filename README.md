@@ -113,6 +113,3 @@ Python 3.14 · pandas · NumPy · DuckDB · pandera · LightGBM · Prophet · Sc
 ## Team CodeSageX
 
 - Sohan Mandal
-- Arkadyuti Kumar
-- Samanway Chowdhury
-- Soumyaraj Nandy

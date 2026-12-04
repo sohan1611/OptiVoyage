@@ -69,28 +69,21 @@ describe('landing page', () => {
         'Signals in. Decisions out.',
         'Measured against the alternatives.',
         'Built for TBO scale.',
-        'The people behind the plan.',
+        'The person behind the plan.',
         'Ready to see the plan?',
       ])
         expect(
           screen.getByRole('heading', { level: 2, name: heading }),
         ).toBeInTheDocument();
-      for (const name of [
-        'Sohan Mandal',
-        'Arkadyuti Kumar',
-        'Samanway Chowdhury',
-        'Soumyaraj Nandy',
-      ]) {
-        expect(
-          screen.getByRole('heading', { level: 3, name }),
-        ).toBeInTheDocument();
-      }
+      expect(
+        screen.getByRole('heading', { level: 3, name: 'Sohan Mandal' }),
+      ).toBeInTheDocument();
       const teamSection = screen.getByRole('region', {
-        name: 'The people behind the plan.',
+        name: 'The person behind the plan.',
       });
       expect(
         within(teamSection).getAllByRole('heading', { level: 3 }),
-      ).toHaveLength(4);
+      ).toHaveLength(1);
       for (const card of teamSection.querySelectorAll('li'))
         expect(card.querySelector('p')).toBeNull();
       expect(screen.getByRole('banner')).toBeInTheDocument();

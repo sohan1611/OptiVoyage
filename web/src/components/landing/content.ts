@@ -58,9 +58,4 @@ export const stack = [
   'Docker',
 ] as const;
 
-export const team = [
-  { name: 'Sohan Mandal', initials: 'SM' },
-  { name: 'Arkadyuti Kumar', initials: 'AK' },
-  { name: 'Samanway Chowdhury', initials: 'SC' },
-  { name: 'Soumyaraj Nandy', initials: 'SN' },
-] as const;
+export const team = [{ name: 'Sohan Mandal', initials: 'SM' }] as const;

@@ -234,7 +234,7 @@ export default function Landing() {
         >
           <p className="eyebrow mb-4">Team CodeSageX</p>
           <h2 id="team-heading" className={headingClass}>
-            The people behind the plan.
+            The person behind the plan.
           </h2>
           <ul className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {team.map(({ name, initials }) => (

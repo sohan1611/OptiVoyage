@@ -10,7 +10,7 @@ from uuid import uuid4
 from pydantic import BaseModel
 
 from optivoyage import __version__
-from optivoyage.pipeline.planning import PlanningContext
+from optivoyage.pipeline.planning import ModelMetadata, PlanningContext
 from optivoyage_api.errors import ProblemError
 from optivoyage_api.schemas.analytics import FrontierRequest
 from optivoyage_api.schemas.intelligence import Driver, ItemForecast
@@ -43,7 +43,7 @@ class BakedManifest(BaseModel):
 
     engine_version: str
     dataset_hash: str
-    model_info: dict[str, str]
+    model_info: ModelMetadata
     seed: int
     frontier_request: FrontierRequest
     products: int
@@ -96,6 +96,7 @@ class BakedStore:
         return ItemForecast.model_validate(
             {
                 **item.forecast,
+                "model": self.manifest.model_info,
                 **self.context.item_forecast_provenance(product_id, week),
                 "driver_week": week,
                 "drivers": drivers,
@@ -121,7 +122,10 @@ class BakedStore:
 
     def frontier(self) -> FrontierBundle:
         """Read the baked frontier and linked plans for the existing job/persistence flow."""
-        bundle = FrontierBundle.model_validate_json((self.path / "frontier.json").read_bytes())
+        bundle = FrontierBundle.model_validate_json(
+            (self.path / "frontier.json").read_bytes(),
+            context={"status_as_of": self.context.store.config.as_of},
+        )
         identifiers = {plan.plan_id: str(uuid4()) for plan in bundle.plans}
         now = datetime.now(UTC)
         bundle.plans = [

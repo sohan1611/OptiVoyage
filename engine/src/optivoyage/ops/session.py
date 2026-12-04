@@ -318,7 +318,16 @@ class OpsSession:
             sort_keys=True,
         )
         self._id = "sim-" + hashlib.sha256(identity.encode()).hexdigest()[:24]
-        self._market = MarketReveal(store)
+        self._store = store
+        self._market: MarketReveal | None = MarketReveal(store)
+
+    def _execution_market(self) -> MarketReveal:
+        """Restore private market access on the first execution step."""
+        if self._market is None:
+            market = MarketReveal(self._store)
+            market.reveal(self._revealed)
+            self._market = market
+        return self._market
 
     @property
     def line_states(self) -> tuple[LineState, ...]:
@@ -592,7 +601,7 @@ class OpsSession:
             return state
         digest = hashlib.sha256(f"{state.plan.line_id}:{self._current}".encode()).digest()
         rng = np.random.default_rng([self._request.seed, int.from_bytes(digest[:8], "little")])
-        demand = self._market.booking_units(
+        demand = self._execution_market().booking_units(
             self._current,
             state.plan.product_id,
             state.plan.travel_week,
@@ -641,7 +650,7 @@ class OpsSession:
 
     def _reveal(self, week: date, *, trade: bool) -> None:
         self._current = week
-        frames = self._market.reveal(week)
+        frames = self._execution_market().reveal(week)
         self._offers.update(
             {
                 offer.offer_id: offer
@@ -1314,7 +1323,7 @@ class OpsSession:
                     fills = None
                     if request.action == SimActionKind.RESELL:
                         requested_resale = self._units(params, max(0, floor(self._surplus(state))))
-                        fills = self._market.resale_fill(
+                        fills = self._execution_market().resale_fill(
                             self._current,
                             state.plan.product_id,
                             state.plan.travel_week,
@@ -1488,6 +1497,6 @@ class OpsSession:
         }
         self._alerts = tuple(SimAlert.from_dict(a) for a in value["alerts"])
         self._events = tuple(SimEvent.from_dict(e) for e in value["events"])
-        self._market = MarketReveal(store)
-        self._market.reveal(self._revealed)
+        self._store = store
+        self._market = None
         return self

@@ -339,7 +339,8 @@ Render exposes service environment variables as [Docker build arguments](https:/
 To switch presets, change both preset variables and **rebuild** the image; a runtime-only
 preset change fails with an actionable error. Empty `OPTIVOYAGE_BAKE_PRESET` keeps first-run
 bootstrap behavior for local use. The API uses a single server process; avoid adding
-multiple server workers because job progress is held in process memory.
+multiple server processes sharing one database because startup interrupts queued and running jobs.
+The server process can run multiple job workers where the selected profile allows it.
 
 ### Google sign-in
 
@@ -377,7 +378,8 @@ in [Security and operations](security.md).
 Neon suspends idle compute and wakes on connection. The API checks pooled connections
 before use, keeps two connections with one overflow slot, recycles connections after
 four minutes, allows 15 seconds to connect and disables psycopg prepared statements.
-Startup applies Alembic migrations. If a migration fails through transaction pooling,
+Startup applies Alembic migrations. Migration `0007` creates durable job records and replay keys.
+If a migration fails through transaction pooling,
 run it once from an operator environment with the same database's **direct** Neon URL
 set in `OPTIVOYAGE_DATABASE_URL`, using the same driver prefix and SSL option.
 
@@ -437,8 +439,11 @@ Render's [free-plan documentation](https://render.com/docs/free) describes spin-
 15 idle minutes and roughly a minute to spin back up. Baked artifacts remain in the image
 across cold starts. Neon preserves accounts and database records across Render
 restarts, redeploys and spin-downs. The image's SQLite fallback loses accounts and demo
-state when Render replaces its ephemeral filesystem. Queued or running jobs live in the
-API process. A browser with a stale job ID must submit a new job.
+state when Render replaces its ephemeral filesystem. When the database survives, job
+status and result references survive with it. Startup marks queued or running jobs
+as failed with a `job-interrupted` problem. Polling and the event stream replay that
+state. Submitting the same request with the same idempotency key starts a new attempt
+after an interruption and returns the saved attempt after a successful commit.
 
 Both services deploy from `main`; Render's `checksPass` trigger waits for CI to pass.
 Vercel deploys commits to its configured production branch. In the dashboards, use Render's

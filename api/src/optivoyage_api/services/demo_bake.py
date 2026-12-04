@@ -61,7 +61,14 @@ def save_demo(context: PlanningContext, root: Path, *, seed: int = 7) -> BakedMa
         item = BakedItem(
             forecast=forecasts[0].model_dump(
                 mode="json",
-                exclude={"as_of", "series", "pickup_curve", "drivers", "driver_availability"},
+                exclude={
+                    "as_of",
+                    "series",
+                    "pickup_curve",
+                    "drivers",
+                    "driver_availability",
+                    "model",
+                },
             ),
             drivers={forecast.driver_week: forecast.drivers for forecast in forecasts},
         )
@@ -76,7 +83,19 @@ def save_demo(context: PlanningContext, root: Path, *, seed: int = 7) -> BakedMa
     started = perf_counter()
     bundle = compute_frontier(context, DEFAULT_FRONTIER, seed, lambda value, message: None)
     logger.info("Default frontier baked in %.2f seconds", perf_counter() - started)
-    (target / "frontier.json").write_text(bundle.model_dump_json(), encoding="utf-8")
+    (target / "frontier.json").write_text(
+        bundle.model_dump_json(
+            exclude={
+                "plans": {
+                    "__all__": {
+                        "status_as_of": True,
+                        "lines": {"__all__": {"deadline_status", "order_deadline"}},
+                    }
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
     manifest = BakedManifest(
         engine_version=__version__,
         dataset_hash=context.store.path.name,

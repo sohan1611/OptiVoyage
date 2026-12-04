@@ -86,7 +86,13 @@ def get_calendar(
     return build_calendar(
         context,
         CalendarQuery(
-            as_of, start, end, frozenset(kinds or CalendarKind), destination_id, supplier_id
+            as_of,
+            start,
+            end,
+            frozenset(kinds or CalendarKind),
+            destination_id,
+            supplier_id,
+            context.store.config.as_of,
         ),
         settings.timezone,
         plan,

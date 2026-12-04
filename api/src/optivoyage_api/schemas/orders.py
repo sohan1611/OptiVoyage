@@ -4,9 +4,10 @@ from datetime import date, datetime
 from enum import StrEnum
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, computed_field
 
-from optivoyage_api.schemas.models import ProductKind
+from optivoyage.domain.time import DeadlineStatus, order_deadline
+from optivoyage_api.schemas.models import ORDER_DEADLINE_DESCRIPTION, ProductKind
 from optivoyage_api.security.identity import SignInMethod
 
 SUBMISSION_DISABLED = (
@@ -28,6 +29,8 @@ class OrderState(StrEnum):
 class OrderLine(BaseModel):
     """One supplier offer quantity copied from a plan line, priced in INR."""
 
+    model_config = ConfigDict(json_schema_serialization_defaults_required=True)
+
     line_id: str
     offer_id: str
     product_id: str
@@ -40,6 +43,13 @@ class OrderLine(BaseModel):
     line_total: float
     buy_by: date
     quote_valid: bool = Field(description="False when the offer expired before the as-of week.")
+    deadline_status: DeadlineStatus = "upcoming"
+
+    @computed_field(description=ORDER_DEADLINE_DESCRIPTION)
+    @property
+    def order_deadline(self) -> date:
+        """Return the last calendar day on which this weekly quote is orderable."""
+        return order_deadline(self.buy_by)
 
 
 class PurchaseOrder(BaseModel):

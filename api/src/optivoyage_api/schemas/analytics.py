@@ -6,10 +6,12 @@ from typing import Annotated, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from optivoyage.domain.time import DeadlineStatus
 from optivoyage.pipeline.planning import EmptyReason
 from optivoyage_api.schemas.models import (
     MAX_BUDGET,
     MAX_RISK_AVERSION,
+    ORDER_DEADLINE_DESCRIPTION,
     Monday,
     OfferControls,
     Problem,
@@ -66,6 +68,7 @@ class JobEvent(BaseModel):
     progress: float = Field(ge=0, le=1)
     message: str
     at: datetime
+    error: Problem | None = None
 
 
 class FrontierRequest(OfferControls):
@@ -303,7 +306,9 @@ class TimingAnalysis(BaseModel):
     product_id: str
     travel_week: date
     recommendation: Literal["buy_now", "wait"]
-    buy_by: date
+    buy_by: date = Field(description="Recommended purchase week.")
+    order_deadline: date = Field(description=ORDER_DEADLINE_DESCRIPTION)
+    deadline_status: DeadlineStatus
     expected_rate_change: float
     availability_probability: float = Field(ge=0, le=1)
     rationale: str

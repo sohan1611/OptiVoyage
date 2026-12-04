@@ -17,10 +17,11 @@ from optivoyage_api.main import create_app
 from optivoyage_api.schemas.intelligence import ItemForecast
 from optivoyage_api.schemas.m4 import BacktestReport, BacktestRequest
 from optivoyage_api.security import identity
-from optivoyage_api.services import memory
+from optivoyage_api.services import baked, memory
 from optivoyage_api.services.backtests import BacktestStore
 from optivoyage_api.services.baked import BakedManifest
 from optivoyage_api.services.demo_bake import evaluate_bundle, save_demo
+from optivoyage_api.services.free_profile import RESTRICTIONS
 from optivoyage_api.services.memory import ComputeGate
 from optivoyage_api.services.snapshot import load_snapshot, save_snapshot
 from optivoyage_api.settings import Settings
@@ -351,6 +352,49 @@ def test_unbaked_explanations_have_clear_limits(
         assert (
             meta["capabilities"]["unbaked_explanation_weeks"]["reason"] == response.json()["detail"]
         )
+
+
+def test_free_restrictions_match_every_advertised_capability(
+    prepared: tuple[Path, PlanningContext], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root, context = prepared
+    product = context.forecast_frame.iloc[0]["product_id"]
+    forecast = f"/api/v1/forecasts/items/{product}?driver_week=2000-01-03"
+    with TestClient(create_app(settings(root, "free", tmp_path / "capabilities.db"))) as client:
+        meta = client.get("/api/v1/meta").json()["capabilities"]
+        cases = {
+            "custom_frontier": ("POST", "/api/v1/plans/frontier", {"budget": 1_000_000}),
+            "unbaked_explanations": ("GET", forecast, None),
+            "unbaked_explanation_weeks": ("GET", forecast, None),
+            "fresh_backtest": ("POST", "/api/v1/backtests", {"budget": 1_000_000, "seed": 7}),
+            "oversized_risk": ("POST", "/api/v1/risk/simulate", {"n_scenarios": 10_001}),
+            "stress_tests": (
+                "POST",
+                "/api/v1/risk/simulate",
+                {
+                    "stress_ids": [client.get("/api/v1/risk/stress-tests").json()[0]["stress_id"]],
+                },
+            ),
+            "concurrent_compute": ("POST", "/api/v1/plans", {"budget": 1_000_000}),
+        }
+        assert cases.keys() == RESTRICTIONS.keys() | {"concurrent_compute"}
+        assert cases.keys() <= meta.keys()
+        plan = client.post("/api/v1/plans", json={"budget": 1_000_000}).json()
+        for capability, (method, url, body) in cases.items():
+            if capability == "unbaked_explanations":
+                with monkeypatch.context() as patch:
+                    patch.setattr(baked, "item_filename", lambda _: "absent.json")
+                    response = client.get(url)
+            elif capability == "concurrent_compute":
+                with client.app.state.compute_gate:
+                    response = client.request(method, url, json=body)
+            else:
+                if url.endswith("/risk/simulate"):
+                    body = {**(body or {}), "plan_id": plan["plan_id"], "seed": 7}
+                response = client.request(method, url, json=body)
+            assert meta[capability]["available"] is False
+            assert response.status_code == 503, (capability, response.text)
+            assert response.json()["detail"] == meta[capability]["reason"]
 
 
 def test_baked_coverage_and_explicit_default_multiplier(

@@ -382,10 +382,17 @@ def test_topups_enforce_cumulative_gross_budget_and_preview(
     alert = next(a for a in session.alerts if a.kind == "pickup_surge")
     request = SimActionRequest(alert.alert_id, SimActionKind.TOP_UP, {"units": 10})
     before = session.to_dict()
+    ledger = session.ledger()
+    over_cap = session.apply(SimActionRequest(alert.alert_id, SimActionKind.TOP_UP, {"units": 40}))
+    assert not over_cap.applied
+    assert "remaining offer availability" in over_cap.message
+    assert session.to_dict() == before
+    assert session.ledger() == ledger
     rejected = session.apply(request)
     assert not rejected.applied
     assert "allow_budget_overrun" in rejected.message
     assert session.to_dict() == before
+    assert session.ledger() == ledger
     override = SimActionRequest(alert.alert_id, SimActionKind.TOP_UP, {"units": 10}, True)
     projected = session.apply(replace(override, dry_run=True))
     assert projected.dry_run

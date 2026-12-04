@@ -7,6 +7,7 @@ from typing import Annotated, Literal
 
 import pandas as pd
 from fastapi import APIRouter, Depends, Query, Request
+from sqlalchemy.orm import Session
 from starlette.responses import JSONResponse, Response
 
 from optivoyage import __version__ as engine_version
@@ -43,7 +44,7 @@ from optivoyage_api.services.analytics import (
 from optivoyage_api.services.assistant.chat import assistant_capability
 from optivoyage_api.services.free_profile import capabilities, compute, planning_progress
 from optivoyage_api.services.imports import publish_capability
-from optivoyage_api.services.jobs import Commit, JobManager, Progress
+from optivoyage_api.services.jobs import DurableCommit, JobManager, Progress
 from optivoyage_api.services.plans import PlanCache, SavedPlan
 from optivoyage_api.services.reporting.data import ReportProvenance
 from optivoyage_api.services.reporting.pdf import build_pdf
@@ -204,16 +205,16 @@ def create_plan(
     if body.mode == "exact":
         seed = request.app.state.settings.seed
 
-        def work(progress: Progress) -> Commit:
+        def work(progress: Progress) -> DurableCommit:
             with compute(request):
                 result = context.make_exact_plan(
                     params, seed=seed, progress=planning_progress(request, progress)
                 )
-            response = plan_response(body, result)
+            response = plan_response(body, result, context.store.config.as_of)
             progress(0.95, "Persisting")
 
-            def commit() -> tuple[str, str]:
-                cache.put(response)
+            def commit(session: Session) -> tuple[str, str]:
+                cache.persist(session, response)
                 return "plan", response.plan_id
 
             return commit
@@ -228,7 +229,7 @@ def create_plan(
             status_code=200 if reused else 202, content=accepted.model_dump(mode="json")
         )
     with compute(request):
-        response = plan_response(body, context.make_plan(params))
+        response = plan_response(body, context.make_plan(params), context.store.config.as_of)
     cache.put(response)
     return response
 

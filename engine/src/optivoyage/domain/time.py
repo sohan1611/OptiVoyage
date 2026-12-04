@@ -1,9 +1,26 @@
 """ISO-week helpers; week-valued columns use timezone-naive midnight Mondays."""
 
-from datetime import date, datetime
-from typing import cast
+from datetime import date, datetime, timedelta
+from typing import Literal, cast
 
 import pandas as pd
+
+type DeadlineStatus = Literal["expired", "due_today", "due_this_week", "upcoming"]
+
+
+def order_deadline(buy_by: date) -> date:
+    """Return the Sunday ending the weekly decision window for an expiry Monday."""
+    return buy_by + timedelta(days=6)
+
+
+def deadline_status(deadline: date, as_of: date) -> DeadlineStatus:
+    """Classify the calendar deadline against the decision date; due this week spans six days."""
+    days = (deadline - as_of).days
+    if days < 0:
+        return "expired"
+    if days == 0:
+        return "due_today"
+    return "due_this_week" if days <= 6 else "upcoming"
 
 
 def week_start(d: date | datetime | pd.Timestamp | str) -> pd.Timestamp:

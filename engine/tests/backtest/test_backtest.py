@@ -38,6 +38,7 @@ from optivoyage.data.store import DatasetStore, write_dataset
 from optivoyage.demand.baseline import QUANTILE_COLUMNS
 from optivoyage.demand.remaining import estimate_remaining, fit_pickup_profiles, net_on_books
 from optivoyage.domain.time import week_start
+from optivoyage.pipeline import planning
 from optivoyage.twin.simulator import EVENT_WEEKS, TwinOutput
 
 BUDGET = 50_000_000.0
@@ -536,21 +537,30 @@ def test_no_leakage_after_the_decision_date(
 
 
 def test_future_and_hidden_mutations_change_evaluation_only(
-    store: DatasetStore, context: SeasonContext, tmp_path: Path
+    store: DatasetStore,
+    context: SeasonContext,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Decisions ignore later observations and hidden truth, while evaluation sees the change."""
     window = context.window
     copy = tmp_path / "datasets" / store.path.name
     shutil.copytree(store.path, copy)
+    measures = {
+        "searches": ("searches", "sold_out_searches"),
+        "bookings": ("units", "avg_price"),
+        "cancellations": ("units",),
+        "rate_quotes": ("market_rate",),
+        "allotment_offers": ("available_units", "unit_cost"),
+        "fx_rates": ("inr_per_unit",),
+        "trend_index": ("index",),
+    }
     for table, week in EVENT_WEEKS.items():
         path = copy / "observed" / f"{table}.parquet"
         frame = pd.read_parquet(path)
         late = frame[week] >= window.decision_date
-        for column in frame.columns:
-            if column in {"units", "searches", "sold_out_searches"}:
-                frame.loc[late, column] = frame.loc[late, column] * 3
-            elif column in {"avg_price", "rate", "market_rate", "unit_cost"}:
-                frame.loc[late, column] = frame.loc[late, column] * 1.7
+        for column in measures[table]:
+            frame.loc[late, column] = frame.loc[late, column] * 3 + 1
         frame.to_parquet(path, index=False)
     hidden_files = sorted((copy / "hidden").glob("*.parquet"))
     assert hidden_files
@@ -565,6 +575,20 @@ def test_future_and_hidden_mutations_change_evaluation_only(
     baseline = _decisions(context)
     for name, q in _decisions(other).items():
         np.testing.assert_array_equal(q, baseline[name], err_msg=name)
+    monkeypatch.setattr(planning, "load_latest", lambda _: context.model)
+    original_planning = planning.PlanningContext.build(context.snapshot, forecaster="lightgbm")
+    monkeypatch.setattr(planning, "load_latest", lambda _: other.model)
+    changed_planning = planning.PlanningContext.build(other.snapshot, forecaster="lightgbm")
+    pd.testing.assert_frame_equal(original_planning.forecast_frame, changed_planning.forecast_frame)
+    params = planning.PlanParameters(budget=BUDGET)
+    original_plan = original_planning.make_plan(params)
+    changed_plan = changed_planning.make_plan(params)
+    assert original_plan.lines
+    assert original_plan.lines == changed_plan.lines
+    line = original_plan.lines[0]
+    drivers = original_planning.item_forecast(line.product_id, line.travel_week)["drivers"]
+    assert drivers
+    assert drivers == changed_planning.item_forecast(line.product_id, line.travel_week)["drivers"]
     # The mutation is real: realized evaluation after the decision date changes.
     before = realized_outcomes(evaluation_store(store), context.items)
     after = realized_outcomes(evaluation_store(perturbed), other.items)

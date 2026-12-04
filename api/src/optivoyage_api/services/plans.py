@@ -1,7 +1,7 @@
 """Thread-safe bounded storage for completed planning responses."""
 
 from collections import OrderedDict
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from threading import Lock
 from typing import cast
 
@@ -28,11 +28,13 @@ class PlanCache:
         capacity: int = 50,
         engine: Engine | None = None,
         *,
+        status_as_of: date,
         provenance: ReportProvenance | None = None,
     ) -> None:
         self.capacity = capacity
         self.engine = engine
         self._provenance = provenance
+        self._status_as_of = status_as_of
         self._plans: OrderedDict[str, SavedPlan] = OrderedDict()
         self._owners: dict[str, str | None] = {}
         self._lock = Lock()
@@ -41,10 +43,17 @@ class PlanCache:
         """Commit a header, ordered lines and audit entry atomically, then cache the response."""
         if self.engine is not None:
             with audit.transaction(self.engine) as session:
-                self._persist(session, plan)
-        self._retain(plan, current().tenant, self._provenance)
+                self.persist(session, plan)
+        response = plan.model_copy(
+            update={
+                "as_of": self._provenance.as_of if self._provenance is not None else None,
+                "status_as_of": self._status_as_of,
+            }
+        ).classify_deadlines()
+        self._retain(response, current().tenant, self._provenance)
 
-    def _persist(self, session: Session, plan: PlanResponse) -> None:
+    def persist(self, session: Session, plan: PlanResponse) -> None:
+        """Write the plan and its audit entry within the caller's transaction."""
         session.add(
             Plan(
                 plan_id=plan.plan_id,
@@ -71,7 +80,13 @@ class PlanCache:
         session.flush()
         session.add_all(
             [
-                PlanLine(plan_id=plan.plan_id, position=i, line=line.model_dump(mode="json"))
+                PlanLine(
+                    plan_id=plan.plan_id,
+                    position=i,
+                    line=line.model_dump(
+                        mode="json", exclude={"deadline_status", "order_deadline"}
+                    ),
+                )
                 for i, line in enumerate(plan.lines)
             ]
         )
@@ -84,27 +99,24 @@ class PlanCache:
             at=plan.created_at,
         )
 
-    def put_frontier(self, frontier: Frontier, plans: list[PlanResponse]) -> None:
-        """Atomically persist every frontier plan, its audit entries and the frontier payload."""
-        if self.engine is None:
-            raise RuntimeError("Frontier persistence requires a database")
-        with audit.transaction(self.engine) as session:
-            for plan in plans:
-                self._persist(session, plan)
-            now = datetime.now(UTC)
-            session.add(
-                FrontierRecord(
-                    frontier_id=frontier.frontier_id,
-                    created_at=now,
-                    payload=frontier.model_dump(mode="json"),
-                    tenant_id=current().tenant,
-                )
-            )
-            audit.record(
-                session, "create", "frontier", frontier.frontier_id, {"points": len(plans)}, at=now
-            )
+    def persist_frontier(
+        self, session: Session, frontier: Frontier, plans: list[PlanResponse]
+    ) -> None:
+        """Write the frontier, its plans and audit entries in the caller's transaction."""
         for plan in plans:
-            self._retain(plan, current().tenant, self._provenance)
+            self.persist(session, plan)
+        now = datetime.now(UTC)
+        session.add(
+            FrontierRecord(
+                frontier_id=frontier.frontier_id,
+                created_at=now,
+                payload=frontier.model_dump(mode="json"),
+                tenant_id=current().tenant,
+            )
+        )
+        audit.record(
+            session, "create", "frontier", frontier.frontier_id, {"points": len(plans)}, at=now
+        )
 
     def get_frontier(self, frontier_id: str) -> Frontier | None:
         """Read a durable frontier independently of the process's job records."""
@@ -171,6 +183,8 @@ class PlanCache:
                 {
                     "plan_id": header.plan_id,
                     "created_at": created_at,
+                    "as_of": provenance.as_of if provenance is not None else None,
+                    "status_as_of": self._status_as_of,
                     "request": header.request,
                     "metrics": header.metrics,
                     **{

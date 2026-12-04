@@ -4,6 +4,7 @@ from dataclasses import asdict
 from typing import Annotated, cast
 
 from fastapi import APIRouter, Depends, Request, Response
+from sqlalchemy.orm import Session
 
 from optivoyage.backtest.models import BacktestReport as EngineReport
 from optivoyage.backtest.models import BacktestRequest as EngineRequest
@@ -31,7 +32,7 @@ from optivoyage_api.schemas.models import IdempotencyKey, JobAccepted, Monday
 from optivoyage_api.security.identity import allow
 from optivoyage_api.services.backtests import BacktestStore, effective_request
 from optivoyage_api.services.free_profile import require_paid
-from optivoyage_api.services.jobs import Commit, Progress
+from optivoyage_api.services.jobs import DurableCommit, Progress
 from optivoyage_api.services.sessions import SessionStore
 from optivoyage_api.settings import Settings
 
@@ -86,13 +87,13 @@ def create_backtest(
         body, context.store, sale_price_calibration=settings.sale_price_calibration
     )
 
-    def work(progress: Progress) -> Commit:
+    def work(progress: Progress) -> DurableCommit:
         report = BacktestReport.model_validate(
             run_backtest(context.store, effective, progress=progress).to_dict()
         )
 
-        def commit() -> tuple[str, str]:
-            return "backtest", reports.put(report)
+        def commit(session: Session) -> tuple[str, str]:
+            return "backtest", reports.persist(session, report)
 
         return commit
 

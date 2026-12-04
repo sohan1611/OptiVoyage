@@ -365,7 +365,9 @@ paths:
         - { name: job_id, in: path, required: true, schema: { type: string } }
       responses:
         "200":
-          description: Current job status and result reference
+          description: >-
+            Current job status and durable result reference. A queued or running job
+            interrupted by a server restart is returned as failed with a job-interrupted problem.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Job" }
@@ -417,7 +419,7 @@ paths:
           description: >
             Server-sent events named progress, succeeded, failed, canceled or expired.
             Each data: payload is a JSON-encoded JobEvent. The stream closes
-            after a succeeded, failed, canceled or expired event.
+            after a succeeded, failed, canceled or expired event. A stored terminal state is replayed.
           content:
             text/event-stream:
               schema:
@@ -1408,6 +1410,7 @@ paths:
       summary: Submit a draft; below the approval threshold it is approved automatically.
       parameters:
         - {name: order_id, in: path, required: true, schema: {type: string}}
+        - { $ref: "#/components/parameters/IdempotencyKey" }
       requestBody:
         required: true
         content:
@@ -1446,6 +1449,7 @@ paths:
       summary: Approve a pending order; never by its drafter or submitter.
       parameters:
         - {name: order_id, in: path, required: true, schema: {type: string}}
+        - { $ref: "#/components/parameters/IdempotencyKey" }
       requestBody:
         required: true
         content:
@@ -1589,6 +1593,16 @@ components:
       type: object
       required: [id, kind, week, date, title, detail, status, basis, link]
       properties:
+        order_deadline:
+          type: [string, "null"]
+          format: date
+          description: >-
+            Last day this quote can be ordered. The decision clock is weekly: a quote whose expiry
+            Monday falls in the current week can be ordered until the end of that week.
+        deadline_status:
+          anyOf:
+            - { $ref: "#/components/schemas/DeadlineStatus" }
+            - { type: "null" }
         id: { type: string }
         kind: { $ref: "#/components/schemas/CalendarKind" }
         week: { type: string, format: date }
@@ -1977,10 +1991,22 @@ components:
       properties:
         code: { type: string, enum: [DEMAND_SURGE, SELLOUT_HISTORY, RATE_BELOW_CURVE, EVENT, SAFE_SALVAGE, HIGH_MARGIN] }
         label: { type: string, examples: ["Sold out 3 of the last 4 years"] }
+    DeadlineStatus:
+      type: string
+      enum: [expired, due_today, due_this_week, upcoming]
     PlanLine:
       type: object
-      required: [line_id, product_id, product_name, kind, destination_id, destination_name, supplier_id, supplier_name, travel_week, offer_id, buy_by, quantity, lot_size, unit_cost, selling_price, salvage_value, spend, demand_p10, demand_p50, demand_p90, expected_sales, expected_profit, sell_through_probability, critical_ratio, reasons]
+      required: [line_id, product_id, product_name, kind, destination_id, destination_name, supplier_id, supplier_name, travel_week, offer_id, buy_by, quantity, lot_size, unit_cost, selling_price, salvage_value, spend, demand_p10, demand_p50, demand_p90, expected_sales, expected_profit, sell_through_probability, critical_ratio, reasons, order_deadline, deadline_status]
       properties:
+        order_deadline:
+          type: string
+          format: date
+          readOnly: true
+          description: >-
+            Last day this quote can be ordered. The decision clock is weekly: a quote whose expiry
+            Monday falls in the current week can be ordered until the end of that week.
+        deadline_status:
+          $ref: "#/components/schemas/DeadlineStatus"
         line_id: { type: string }
         product_id: { type: string }
         product_name: { type: string }
@@ -2088,8 +2114,10 @@ components:
         detail: { type: string }
     PlanResponse:
       type: object
-      required: [plan_id, created_at, request, metrics, allocation, lines, solver, empty_reason, constraints, excluded]
+      required: [plan_id, created_at, request, metrics, allocation, lines, solver, empty_reason, constraints, excluded, as_of, status_as_of]
       properties:
+        as_of: { type: [string, "null"], format: date, description: Decision date recorded when the plan was computed. }
+        status_as_of: { type: string, format: date, description: Active dataset decision date used for deadline status. }
         plan_id: { type: string }
         created_at: { type: string, format: date-time }
         request: { $ref: "#/components/schemas/PlanRequest" }
@@ -2169,11 +2197,14 @@ components:
     ModelInfo:
       x-milestone: M2
       type: object
-      required: [name, version, trained_at]
+      required: [name, version, trained_at, training_data_end, forecast_origin, dataset_revision]
       properties:
+        training_data_end: { type: [string, "null"], format: date, description: Last observed stay week used for training. }
+        forecast_origin: { type: string, format: date, description: Decision Monday from which the forecast is made. }
+        dataset_revision: { type: string, description: Dataset hash used in the model version. }
         name: { type: string, examples: [lightgbm_quantile_cqr] }
         version: { type: string }
-        trained_at: { type: string, format: date-time }
+        trained_at: { type: string, format: date-time, description: Artifact build time. }
     ItemForecast:
       x-milestone: M2
       type: object
@@ -2202,8 +2233,18 @@ components:
     Opportunity:
       x-milestone: M2
       type: object
-      required: [item_id, product_id, product_name, kind, destination_id, destination_name, travel_week, score, demand_p50, demand_gap, unit_cost, market_rate, rate_discount, margin, sell_through_probability, reasons, score_components, demand_p10, demand_p90, supplier_id, supplier_name, offer_id, available_units, buy_by, lead_weeks]
+      required: [item_id, product_id, product_name, kind, destination_id, destination_name, travel_week, score, demand_p50, demand_gap, unit_cost, market_rate, rate_discount, margin, sell_through_probability, reasons, score_components, demand_p10, demand_p90, supplier_id, supplier_name, offer_id, available_units, buy_by, lead_weeks, order_deadline, deadline_status]
       properties:
+        order_deadline:
+          type: [string, "null"]
+          format: date
+          description: >-
+            Last day this quote can be ordered. The decision clock is weekly: a quote whose expiry
+            Monday falls in the current week can be ordered until the end of that week.
+        deadline_status:
+          anyOf:
+            - { $ref: "#/components/schemas/DeadlineStatus" }
+            - { type: "null" }
         item_id: { type: string, description: "product_id + travel week" }
         product_id: { type: string }
         product_name: { type: string }
@@ -2345,6 +2386,11 @@ components:
       type: object
       required: [job_id, status, progress, message, at]
       properties:
+        error:
+          anyOf:
+            - { $ref: "#/components/schemas/Problem" }
+            - { type: "null" }
+          default: null
         job_id: { type: string }
         status: { $ref: "#/components/schemas/JobStatus" }
         progress: { type: number, minimum: 0, maximum: 1 }
@@ -2525,8 +2571,15 @@ components:
     TimingAnalysis:
       x-milestone: M3
       type: object
-      required: [product_id, travel_week, recommendation, buy_by, expected_rate_change, availability_probability, rationale, points, offer_expires, weeks_until_expiry, expected_cost_of_waiting, quote_age_weeks, stale_quote, offer_expiry_reason, quote_age_reason]
+      required: [product_id, travel_week, recommendation, buy_by, expected_rate_change, availability_probability, rationale, points, offer_expires, weeks_until_expiry, expected_cost_of_waiting, quote_age_weeks, stale_quote, offer_expiry_reason, quote_age_reason, order_deadline, deadline_status]
       properties:
+        order_deadline:
+          type: string
+          format: date
+          description: >-
+            Last day this quote can be ordered. The decision clock is weekly: a quote whose expiry
+            Monday falls in the current week can be ordered until the end of that week.
+        deadline_status: { $ref: "#/components/schemas/DeadlineStatus" }
         product_id: { type: string }
         travel_week: { type: string, format: date, description: ISO travel week identified by its Monday date }
         recommendation: { type: string, enum: [buy_now, wait] }
@@ -2535,7 +2588,7 @@ components:
         availability_probability: { type: number, minimum: 0, maximum: 1 }
         rationale: { type: string }
         points: { type: array, items: { $ref: "#/components/schemas/TimingPoint" } }
-        offer_expires: {anyOf: [{type: string, format: date}, {type: 'null'}], description: Final ISO Monday on which the quoted offer can be purchased.}
+        offer_expires: {anyOf: [{type: string, format: date}, {type: 'null'}], description: Expiry Monday of the supplier quote.}
         weeks_until_expiry: {anyOf: [{type: integer}, {type: 'null'}], description: Signed week difference from the decision Monday. Negative means expired.}
         expected_cost_of_waiting: {type: number, description: 'Expected rate change at buy_by times availability at buy_by, in INR per unit.'}
         quote_age_weeks: {anyOf: [{type: integer}, {type: 'null'}], description: 'Whole weeks since the market reference quote, measured at the decision Monday.'}
@@ -3061,8 +3114,17 @@ components:
     OrderLine:
       type: object
       description: One supplier offer quantity copied from a plan line, priced in INR.
-      required: [line_id, offer_id, product_id, product_name, kind, destination_id, travel_week, quantity, unit_cost, line_total, buy_by, quote_valid]
+      required: [line_id, offer_id, product_id, product_name, kind, destination_id, travel_week, quantity, unit_cost, line_total, buy_by, quote_valid, order_deadline, deadline_status]
       properties:
+        order_deadline:
+          type: string
+          format: date
+          readOnly: true
+          description: >-
+            Last day this quote can be ordered. The decision clock is weekly: a quote whose expiry
+            Monday falls in the current week can be ordered until the end of that week.
+        deadline_status:
+          $ref: "#/components/schemas/DeadlineStatus"
         line_id: {type: string}
         offer_id: {type: string}
         product_id: {type: string}

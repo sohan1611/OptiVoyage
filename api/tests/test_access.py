@@ -1,5 +1,7 @@
 """Identity, roles, tenant isolation, procurement approvals and the append-only audit trail."""
 
+import ast
+import inspect
 import threading
 from collections.abc import Iterator
 from datetime import date
@@ -11,9 +13,11 @@ from sqlalchemy.exc import DBAPIError
 
 from optivoyage_api.errors import ProblemError
 from optivoyage_api.main import create_app
+from optivoyage_api.routers import orders as orders_router
 from optivoyage_api.schemas.analytics import JobKind
 from optivoyage_api.security import identity
 from optivoyage_api.security.identity import Principal, digest
+from optivoyage_api.services import orders as orders_service
 from optivoyage_api.services.jobs import JobManager
 from optivoyage_api.settings import AuthToken, Settings
 
@@ -269,6 +273,82 @@ def test_expired_quotes_block_submission(client: TestClient) -> None:
         not line["quote_valid"]
         for line in client.get(f"{API}/orders/{order['order_id']}").json()["lines"]
     )
+
+
+def test_expired_plan_draft_and_pending_order_cannot_be_ordered(client: TestClient) -> None:
+    orders = client.app.state.orders
+    ignore_quote_expiry(client)
+    orders.threshold = 1.0
+    plan = plan_id(client)
+    drafts = client.post(f"{API}/orders", json={"plan_id": plan}).json()["items"]
+    pending_url = f"{API}/orders/{drafts[0]['order_id']}"
+    assert client.post(pending_url + "/submit", json={}).json()["state"] == "pending_approval"
+    orders.as_of = orders.as_of_week = date(2100, 1, 4)
+    expired = client.post(f"{API}/orders", json={"plan_id": plan}).json()["items"][0]
+    assert all(
+        line["deadline_status"] == "expired" and not line["quote_valid"]
+        for line in expired["lines"]
+    )
+    rejected_submit = client.post(f"{API}/orders/{expired['order_id']}/submit", json={})
+    rejected_approval = client.post(pending_url + "/approve", json={}, headers=role("approver"))
+    for response in (rejected_submit, rejected_approval):
+        assert response.status_code == 409
+        assert response.json()["title"] == "Quote expired"
+    assert client.get(pending_url).json()["state"] == "pending_approval"
+
+
+def test_order_submit_and_approve_replay_and_cancel_rules(client: TestClient) -> None:
+    ignore_quote_expiry(client)
+    client.app.state.orders.threshold = 1.0
+    items = client.post(f"{API}/orders", json={"plan_id": plan_id(client)}).json()["items"]
+    first, second = (f"{API}/orders/{order['order_id']}" for order in items[:2])
+    submit_key = {"Idempotency-Key": "submit"}
+    submit = {"expected_version": 1}
+    submitted = client.post(first + "/submit", json=submit, headers=submit_key)
+    assert submitted.status_code == 200
+    assert submitted.json()["state"] == "pending_approval"
+    approver = {**role("approver"), "Idempotency-Key": "approve"}
+    approve = {"expected_version": 2, "note": "Approved for simulation"}
+    approved = client.post(first + "/approve", json=approve, headers=approver)
+    assert approved.status_code == 200
+    assert approved.json()["state"] == "approved"
+    assert client.post(first + "/approve", json=approve, headers=approver).json() == approved.json()
+    assert (
+        client.post(first + "/submit", json=submit, headers=submit_key).json() == submitted.json()
+    )
+    assert client.post(first + "/submit", json={}, headers=submit_key).status_code == 409
+    assert client.post(first + "/cancel", json={}).status_code == 409
+    assert client.get(first).json()["version"] == 3
+    assert client.post(second + "/submit", json=submit).json()["state"] == "pending_approval"
+    assert (
+        client.post(second + "/cancel", json={"expected_version": 2}).json()["state"] == "canceled"
+    )
+    assert client.post(second + "/approve", json={}, headers=role("approver")).status_code == 409
+    events = client.get(
+        f"{API}/audit", headers=role("approver"), params={"entity_id": items[0]["order_id"]}
+    ).json()["items"]
+    assert [row["action"] for row in events] == ["approve", "submit", "draft"]
+
+
+def test_order_path_has_no_outbound_client() -> None:
+    forbidden = {
+        "http",
+        "httpx",
+        "requests",
+        "urllib",
+        "urllib3",
+        "aiohttp",
+        "socket",
+        "subprocess",
+    }
+    for module in (orders_router, orders_service):
+        imports = set()
+        for node in ast.walk(ast.parse(inspect.getsource(module))):
+            if isinstance(node, ast.Import):
+                imports.update(alias.name.split(".")[0] for alias in node.names)
+            elif isinstance(node, ast.ImportFrom) and node.module:
+                imports.add(node.module.split(".")[0])
+        assert imports.isdisjoint(forbidden)
 
 
 def test_audit_log_is_append_only(client: TestClient) -> None:

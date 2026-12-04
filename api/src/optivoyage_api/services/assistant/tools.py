@@ -227,6 +227,8 @@ def _line(line: PlanLine) -> dict[str, object]:
             "destination_id",
             "travel_week",
             "buy_by",
+            "order_deadline",
+            "deadline_status",
             "quantity",
             "unit_cost",
             "selling_price",
@@ -374,6 +376,7 @@ class Grounding:
                 "solver": plan.solver.model_dump(mode="json"),
                 "empty_reason": plan.empty_reason,
                 "created_at": plan.created_at.isoformat(),
+                "plan_as_of": plan.as_of.isoformat() if plan.as_of is not None else None,
             },
             {
                 "lines": _section([_line(row) for row in lines[:20]], 20, total=len(lines)),
@@ -465,7 +468,7 @@ class Grounding:
         elif args.sort != "score":
             ranked.sort(key=lambda row: (-getattr(row, args.sort), row.item_id))
         rows = [
-            Opportunity.model_validate(row).model_dump(
+            Opportunity.at(row, self.as_of).model_dump(
                 mode="json", exclude={"score_components", "supplier_name", "destination_name"}
             )
             for row in ranked[: args.limit]

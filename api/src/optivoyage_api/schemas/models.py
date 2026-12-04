@@ -6,10 +6,24 @@ from enum import StrEnum
 from typing import Annotated, Literal, Self
 
 from fastapi import Header
-from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, model_validator
+from pydantic import (
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    ValidationInfo,
+    computed_field,
+    model_validator,
+)
 
+from optivoyage.domain.time import DeadlineStatus, deadline_status, order_deadline
 from optivoyage.optimize.diagnostics import ExclusionReason
 from optivoyage.pipeline.planning import EmptyReason
+
+ORDER_DEADLINE_DESCRIPTION = (
+    "Last day this quote can be ordered. The decision clock is weekly: a quote whose "
+    "expiry Monday falls in the current week can be ordered until the end of that week."
+)
 
 MAX_BUDGET = 10_000_000_000
 MAX_RISK_AVERSION = 100
@@ -263,7 +277,9 @@ class ReasonCode(BaseModel):
 class PlanLine(BaseModel):
     """PlanLine payload with INR monetary values and ISO dates."""
 
-    model_config = ConfigDict(from_attributes=True)
+    model_config = ConfigDict(
+        from_attributes=True, json_schema_serialization_defaults_required=True
+    )
 
     line_id: str
     product_id: str
@@ -290,6 +306,13 @@ class PlanLine(BaseModel):
     sell_through_probability: float = Field(ge=0, le=1)
     critical_ratio: float = Field(ge=0, le=1)
     reasons: list[ReasonCode]
+    deadline_status: DeadlineStatus = "upcoming"
+
+    @computed_field(description=ORDER_DEADLINE_DESCRIPTION)
+    @property
+    def order_deadline(self) -> date:
+        """Return the last calendar day on which this weekly quote is orderable."""
+        return order_deadline(self.buy_by)
 
 
 class PlanMetrics(BaseModel):
@@ -400,6 +423,8 @@ class PlanResponse(BaseModel):
 
     plan_id: str
     created_at: datetime
+    as_of: date | None = Field(description="Decision date recorded when the plan was computed.")
+    status_as_of: date = Field(description="Active dataset decision date used for deadline status.")
     request: PlanRequest
     metrics: PlanMetrics
     allocation: PlanAllocation
@@ -409,13 +434,26 @@ class PlanResponse(BaseModel):
     constraints: list[ConstraintDiagnostic]
     excluded: list[ExcludedOffer] = Field(max_length=50)
 
+    @model_validator(mode="after")
+    def classify_deadlines(self) -> Self:
+        """Evaluate each quote on the current dataset clock."""
+        self.lines = [
+            line.model_copy(
+                update={"deadline_status": deadline_status(line.order_deadline, self.status_as_of)}
+            )
+            for line in self.lines
+        ]
+        return self
+
     @model_validator(mode="before")
     @classmethod
-    def legacy_diagnostics(cls, value: object) -> object:
+    def legacy_diagnostics(cls, value: object, info: ValidationInfo) -> object:
         """Restore older saved plans with only the recorded method and request mode."""
         if not isinstance(value, dict):
             return value
-        value = {"constraints": [], "excluded": [], **value}
+        value = {"constraints": [], "excluded": [], "as_of": None, **value}
+        if "status_as_of" not in value and isinstance(info.context, dict):
+            value["status_as_of"] = info.context.get("status_as_of")
         if "solver" in value:
             return value
         request, metrics = value.get("request"), value.get("metrics")

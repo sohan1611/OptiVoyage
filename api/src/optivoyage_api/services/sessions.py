@@ -168,7 +168,7 @@ class SessionStore:
         if plan is None:
             raise ProblemError(404, "Not Found", f"Unknown plan: {request.plan_id}")
         lines = TypeAdapter(list[PlanLine]).validate_python(
-            [line.model_dump() for line in plan.lines]
+            [line.model_dump(exclude={"order_deadline", "deadline_status"}) for line in plan.lines]
         )
         try:
             value = OpsSession(

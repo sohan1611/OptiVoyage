@@ -3,6 +3,7 @@
 from typing import Annotated, cast
 
 from fastapi import APIRouter, Depends, Path, Request, Response
+from sqlalchemy.orm import Session
 from starlette.responses import StreamingResponse
 
 from optivoyage.pipeline.planning import PlanningContext
@@ -31,7 +32,7 @@ from optivoyage_api.services.analytics import (
 from optivoyage_api.services.baked import BakedStore, frontier_key
 from optivoyage_api.services.free_profile import compute, restriction_detail
 from optivoyage_api.services.frontiers import compute_frontier, frontier_parameters
-from optivoyage_api.services.jobs import Commit, JobManager, Progress
+from optivoyage_api.services.jobs import DurableCommit, JobManager, Progress
 from optivoyage_api.services.plans import PlanCache
 
 router = APIRouter()
@@ -126,7 +127,7 @@ def create_frontier(
         baked.require_frontier(body)
     seed = request.app.state.settings.seed
 
-    def work(progress: Progress) -> Commit:
+    def work(progress: Progress) -> DurableCommit:
         with compute(request):
             if baked is not None:
                 progress(0.1, "Reading baked demo frontier")
@@ -135,8 +136,8 @@ def create_frontier(
                 bundle = compute_frontier(context, body, seed, progress)
         progress(0.95, "Persisting")
 
-        def commit() -> tuple[str, str]:
-            cache.put_frontier(bundle.frontier, bundle.plans)
+        def commit(session: Session) -> tuple[str, str]:
+            cache.persist_frontier(session, bundle.frontier, bundle.plans)
             return "frontier", bundle.frontier.frontier_id
 
         return commit

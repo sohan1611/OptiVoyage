@@ -19,6 +19,7 @@ from optivoyage.demand.baseline import QUANTILE_COLUMNS
 from optivoyage.demand.conformal import ConformalCalibration
 from optivoyage.demand.lgbm import ForecasterOptions, LightGBMQuantileForecaster
 from optivoyage.demand.seasonality import DestinationSeasonality
+from optivoyage.domain.time import week_start
 from optivoyage.features.modeling import FeatureTable, build_modeling_table
 
 if TYPE_CHECKING:
@@ -56,6 +57,9 @@ def save_model(
         "name": "lightgbm_quantile_cqr",
         "version": model.version,
         "trained_at": model.trained_at,
+        "training_data_end": model.training_cutoff.date().isoformat(),
+        "forecast_origin": week_start(store.config.as_of).date().isoformat(),
+        "dataset_revision": store.path.name,
     }
     report = replace(report, model=model_info)
     parent = store.path / "models"
@@ -114,7 +118,12 @@ def save_model(
 
 
 def load_model(store: DatasetStore, folder: Path) -> LightGBMQuantileForecaster:
-    """Load portable tree text and JSON state, rejecting mismatched dataset/engine metadata."""
+    """Load portable trees only when their observed targets fit the store's weekly clock.
+
+    The modeling table marks stay weeks through the decision Monday (inclusive) as
+    observable. Fit records the latest eligible target week, including calibration.
+    A bundle cannot have a training cutoff past that Monday.
+    """
     required = [
         *(f"{column}.txt" for column in QUANTILE_COLUMNS),
         "manifest.json",
@@ -133,6 +142,12 @@ def load_model(store: DatasetStore, folder: Path) -> LightGBMQuantileForecaster:
     model = LightGBMQuantileForecaster(**options)
     model.version, model.trained_at = str(metadata["version"]), str(metadata["trained_at"])
     model.training_cutoff = pd.Timestamp(metadata["training_cutoff"])
+    last_observable = week_start(store.config.as_of).date()
+    if pd.isna(model.training_cutoff) or model.training_cutoff.date() > last_observable:
+        raise ValueError(
+            f"Forecast model training cutoff {model.training_cutoff} is invalid for this dataset; "
+            f"the last observable stay week is {last_observable.isoformat()}"
+        )
     if model.version != model_version(store, model):
         raise ValueError("Forecast model version does not match its training configuration")
     model.fit_cutoff = pd.Timestamp(metadata["fit_cutoff"])

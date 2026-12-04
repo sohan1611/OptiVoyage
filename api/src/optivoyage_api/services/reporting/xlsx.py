@@ -153,7 +153,7 @@ def _summary_fields(
 
 
 def _lines(sheet: Worksheet, plan: PlanResponse) -> None:
-    names = tuple(PlanLine.model_fields)
+    names = (*PlanLine.model_fields, "order_deadline")
     formats = tuple(_LINE_FORMATS.get(name, TEXT) for name in names)
     _header(sheet, names)
     for row, line in enumerate(plan.lines, 2):
@@ -240,7 +240,15 @@ def build_xlsx(
                 ("Model name", provenance.model_name if provenance else None, TEXT),
                 ("Model version", provenance.model_version if provenance else None, TEXT),
                 (
-                    "Model trained at (UTC)",
+                    "Training data through",
+                    provenance.training_data_end if provenance else None,
+                    TEXT,
+                ),
+                ("Deadline status as-of", plan.status_as_of, TEXT),
+                ("Forecast origin", provenance.forecast_origin if provenance else None, TEXT),
+                ("Dataset revision", provenance.dataset_revision if provenance else None, TEXT),
+                (
+                    "Artifact build time (UTC)",
                     provenance.model_trained_at if provenance else None,
                     TEXT,
                 ),

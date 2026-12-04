@@ -66,7 +66,7 @@ def test_report_downloads_reconcile(client: TestClient, plan: PlanResponse) -> N
     assert all(sheet.freeze_panes == "A2" for sheet in book.worksheets)
     rows = list(book["Lines"].values)
     columns = rows[0]
-    assert columns == tuple(PlanLine.model_fields)
+    assert columns == (*PlanLine.model_fields, "order_deadline")
     lines = [dict(zip(columns, row, strict=True)) for row in rows[1:-1]]
     totals = dict(zip(columns, rows[-1], strict=True))
     assert len(lines) == len(plan.lines) == plan.metrics.lines
@@ -76,6 +76,8 @@ def test_report_downloads_reconcile(client: TestClient, plan: PlanResponse) -> N
     )
     assert lines[0]["travel_week"] == plan.lines[0].travel_week
     assert lines[0]["buy_by"] == plan.lines[0].buy_by
+    assert lines[0]["order_deadline"] == plan.lines[0].order_deadline
+    assert lines[0]["deadline_status"] == plan.lines[0].deadline_status
     for key in ("spend", "expected_profit"):
         values = [line[key] for line in lines]
         expected = getattr(plan.metrics, key)
@@ -186,13 +188,20 @@ def test_reports_record_provenance_on_reload(
     application: FastAPI, client: TestClient, plan: PlanResponse
 ) -> None:
     meta = client.get("/api/v1/meta").json()["dataset"]
-    application.state.plan_cache = PlanCache(engine=application.state.database)
+    application.state.plan_cache = PlanCache(
+        engine=application.state.database, status_as_of=plan.status_as_of
+    )
     response = client.get(f"{PLANS}/{plan.plan_id}/report.xlsx")
     assert response.status_code == 200
     assert response.headers["Content-Disposition"].endswith(f'-{meta["as_of"]}.xlsx"')
     provenance = _values(load_workbook(BytesIO(response.content)), "Provenance")
     assert provenance["Dataset"] == meta["preset"]
     assert provenance["As-of / forecast cutoff"] == date.fromisoformat(meta["as_of"])
+    cutoff = provenance["Training data through"]
+    assert cutoff == provenance["Forecast origin"]
+    pdf = client.get(f"{PLANS}/{plan.plan_id}/report.pdf")
+    assert f"Training data through {cutoff.isoformat()}".encode() in pdf.content
+    assert f"Model version {provenance['Model version']}".encode() in pdf.content
 
 
 def test_legacy_plan_provenance_is_marked_unrecorded(
@@ -200,13 +209,16 @@ def test_legacy_plan_provenance_is_marked_unrecorded(
 ) -> None:
     database = application.state.database
     legacy = plan.model_copy(update={"plan_id": "legacy-report-plan"})
-    PlanCache(engine=database).put(legacy)
-    application.state.plan_cache = PlanCache(engine=database)
+    PlanCache(engine=database, status_as_of=plan.status_as_of).put(legacy)
+    application.state.plan_cache = PlanCache(engine=database, status_as_of=plan.status_as_of)
     response = client.get(f"{PLANS}/{legacy.plan_id}/report.xlsx")
     assert response.status_code == 200
     assert response.headers["Content-Disposition"].endswith('-unknown.xlsx"')
     provenance = _values(load_workbook(BytesIO(response.content)), "Provenance")
     assert provenance["Dataset"] == provenance["As-of / forecast cutoff"] == "Not recorded"
+    saved = client.get(f"{PLANS}/{legacy.plan_id}").json()
+    assert saved["as_of"] is None
+    assert saved["status_as_of"] == plan.status_as_of.isoformat()
 
 
 def test_empty_plan_reports(client: TestClient) -> None:

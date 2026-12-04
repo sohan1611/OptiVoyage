@@ -7,6 +7,8 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 from optivoyage.domain.enums import PaymentTerms
+from optivoyage.domain.time import DeadlineStatus
+from optivoyage_api.schemas.models import ORDER_DEADLINE_DESCRIPTION
 
 
 class CalendarKind(StrEnum):
@@ -34,6 +36,8 @@ class CalendarItem(BaseModel):
     product_id: str | None = None
     plan_id: str | None = None
     offer_id: str | None = None
+    order_deadline: datetime.date | None = Field(None, description=ORDER_DEADLINE_DESCRIPTION)
+    deadline_status: DeadlineStatus | None = None
     status: Literal["upcoming", "due_soon", "expired", "stale"]
     basis: Literal["observed", "catalog", "projected"]
     link: str

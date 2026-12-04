@@ -201,6 +201,12 @@ def build_pdf(plan: PlanResponse, provenance: ReportProvenance | None) -> bytes:
     summary.text(_LEFT, str(identity[-1][1]), bold=True)
     summary.y -= 24
     summary.fields(identity[:-1])
+    if provenance is not None and provenance.model_version is not None:
+        summary.text(_LEFT, f"Model version {provenance.model_version}")
+        summary.y -= 13
+        if provenance.training_data_end is not None:
+            summary.text(_LEFT, f"Training data through {provenance.training_data_end.isoformat()}")
+            summary.y -= 13
 
     metrics = kpi_fields(plan)
     summary.heading("Portfolio overview")

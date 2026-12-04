@@ -111,9 +111,11 @@ def get_order(order_id: str, orders: Orders) -> PurchaseOrder:
     dependencies=[Draft],
     responses=OrderErrors,
 )
-def submit_order(order_id: str, body: OrderTransition, orders: Orders) -> PurchaseOrder:
+def submit_order(
+    order_id: str, body: OrderTransition, orders: Orders, idempotency_key: IdempotencyKey = None
+) -> PurchaseOrder:
     """Submit a draft; below the threshold it is approved automatically."""
-    return orders.submit(order_id, body)
+    return orders.submit(order_id, body, idempotency_key)
 
 
 @router.post(
@@ -123,9 +125,11 @@ def submit_order(order_id: str, body: OrderTransition, orders: Orders) -> Purcha
     dependencies=[Approve],
     responses=OrderErrors,
 )
-def approve_order(order_id: str, body: OrderTransition, orders: Orders) -> PurchaseOrder:
+def approve_order(
+    order_id: str, body: OrderTransition, orders: Orders, idempotency_key: IdempotencyKey = None
+) -> PurchaseOrder:
     """Approve a pending order (never by its drafter or submitter)."""
-    return orders.approve(order_id, body)
+    return orders.approve(order_id, body, idempotency_key)
 
 
 @router.post(

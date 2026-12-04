@@ -4,7 +4,7 @@ from dataclasses import asdict
 from typing import cast
 from uuid import uuid4
 
-from pydantic import BaseModel, model_validator
+from pydantic import BaseModel, ValidationInfo, model_validator
 
 from optivoyage.pipeline.planning import PlanningContext, PlanParameters
 from optivoyage_api.schemas.analytics import Frontier, FrontierPoint, FrontierRequest
@@ -21,14 +21,14 @@ class FrontierBundle(BaseModel):
 
     @model_validator(mode="before")
     @classmethod
-    def legacy_points(cls, value: object) -> object:
+    def legacy_points(cls, value: object, info: ValidationInfo) -> object:
         """Recover older baked frontier diagnostics from their linked plans."""
         if not isinstance(value, dict) or not isinstance(value.get("frontier"), dict):
             return value
         frontier = value["frontier"]
         if all("solver" in point for point in frontier.get("points", [])):
             return value
-        plans = [PlanResponse.model_validate(row) for row in value["plans"]]
+        plans = [PlanResponse.model_validate(row, context=info.context) for row in value["plans"]]
         return {**value, "frontier": with_plan_diagnostics(frontier, {p.plan_id: p for p in plans})}
 
 
@@ -74,7 +74,9 @@ def compute_frontier(
         progress=progress,
     )
     plans = [
-        plan_response(PlanRequest.model_validate(asdict(params)), result)
+        plan_response(
+            PlanRequest.model_validate(asdict(params)), result, context.store.config.as_of
+        )
         for params, result in points
     ]
     return FrontierBundle(

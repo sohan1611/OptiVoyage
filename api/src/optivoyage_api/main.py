@@ -27,6 +27,7 @@ from optivoyage_api.routers.orders import router as orders_router
 from optivoyage_api.routers.planning import router
 from optivoyage_api.routers.procurement import router as procurement_router
 from optivoyage_api.schemas.analytics import JobEvent
+from optivoyage_api.schemas.intelligence import ModelInfo
 from optivoyage_api.security.middleware import IdentityMiddleware, SecurityMiddleware
 from optivoyage_api.services.accounts import AccountStore
 from optivoyage_api.services.analytics import ReadCache
@@ -92,7 +93,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     load_snapshot(store, active_settings.artifacts_dir),
                     price_extrapolation=active_settings.price_extrapolation,
                 )
-                model_info = context.model_info()
             else:
                 forecaster = active_settings.forecaster
                 if forecaster != "baseline" and load_latest(store) is None:
@@ -110,20 +110,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     sale_price_calibration=active_settings.sale_price_calibration,
                     price_extrapolation=active_settings.price_extrapolation,
                 )
-                model_info = (
-                    {
-                        "name": "seasonal_naive",
-                        "version": f"baseline-{store.path.name}",
-                        "trained_at": dataset_generated_at,
-                    }
-                    if forecaster == "baseline"
-                    else context.model_info()
-                )
+            model_info = ModelInfo.model_validate(context.model_info())
             app.state.planning_context = context
             app.state.compute_gate = ComputeGate()
             app.state.plan_cache = PlanCache(
                 5 if active_settings.profile == "free" else 50,
                 database,
+                status_as_of=store.config.as_of,
                 provenance=ReportProvenance(
                     dataset=store.config.name,
                     dataset_hash=store.path.name,
@@ -131,11 +124,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     horizon_end=store.config.horizon_end,
                     simulated=store.manifest.get("dataset_type") != "imported",
                     dataset_generated_at=datetime.fromisoformat(dataset_generated_at),
-                    model_name=model_info.get("name"),
-                    model_version=model_info.get("version"),
-                    model_trained_at=datetime.fromisoformat(trained_at)
-                    if (trained_at := model_info.get("trained_at"))
-                    else None,
+                    model_name=model_info.name,
+                    model_version=model_info.version,
+                    model_trained_at=model_info.trained_at,
+                    training_data_end=model_info.training_data_end,
+                    forecast_origin=model_info.forecast_origin,
+                    dataset_revision=model_info.dataset_revision,
                 ),
             )
             app.state.backtests = BacktestStore(database)
@@ -163,6 +157,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 active_settings.job_ttl_seconds,
                 active_settings.job_queue_capacity,
                 active_settings.max_active_jobs_per_tenant,
+                engine=database,
             )
             if active_settings.profile == "free":
                 from optivoyage_api.services.baked import BakedStore

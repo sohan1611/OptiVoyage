@@ -14,7 +14,7 @@ from optivoyage.demand.remaining import PickupProfile
 from optivoyage.features.modeling import FeatureTable
 from optivoyage.optimize.purchase import purchase_distributions
 from optivoyage.optimize.reasons import ReasonCode
-from optivoyage.pipeline.planning import PlanningContext
+from optivoyage.pipeline.planning import ModelMetadata, PlanningContext
 
 FRAMES = (
     "items",
@@ -33,7 +33,7 @@ class SnapshotManifest(BaseModel):
 
     engine_version: str
     dataset_hash: str
-    model_info: dict[str, str]
+    model_info: ModelMetadata
     pickup_profiles: dict[str, PickupProfile]
     reasons: tuple[tuple[ReasonCode, ...], ...]
     feature_columns: tuple[str, ...]
@@ -44,9 +44,9 @@ class SnapshotManifest(BaseModel):
 class SnapshotContext(PlanningContext):
     """Use precomputed forecast inputs with the unchanged purchasing and scenario algorithms."""
 
-    metadata: dict[str, str] = field(default_factory=dict)
+    metadata: ModelMetadata = field(kw_only=True)
 
-    def model_info(self) -> dict[str, str]:
+    def model_info(self) -> ModelMetadata:
         """Return the original registered forecaster identity without importing its training stack."""
         return self.metadata.copy()
 

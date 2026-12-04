@@ -81,6 +81,8 @@ def test_pricing_context_contracts_and_cache(pricing_context: PlanningContext) -
     schemas = yaml.safe_load(path.read_text(encoding="utf-8"))["components"]["schemas"]
     _assert_contract(curve, schemas["PricingCurve"], schemas)
     _assert_contract(timing, schemas["TimingAnalysis"], schemas)
+    deadline = date.fromisoformat(str(timing["offer_expires"])) + timedelta(days=6)
+    assert timing["order_deadline"] == deadline.isoformat()
     json.dumps([curve, timing], allow_nan=False)
     with patch.object(
         DatasetStore, "table", side_effect=AssertionError("Warm reads must be cached")

@@ -3,6 +3,8 @@
 import importlib
 import json
 from itertools import pairwise
+from pathlib import Path
+from shutil import copytree
 from types import ModuleType
 
 import numpy as np
@@ -23,7 +25,7 @@ from optivoyage.demand.conformal import ConformalCalibration
 from optivoyage.demand.evaluation import evaluate_forecast
 from optivoyage.demand.explain import FEATURE_LABELS, explain_predictions
 from optivoyage.demand.lgbm import ForecasterOptions, LightGBMQuantileForecaster
-from optivoyage.demand.registry import load_latest, model_version, save_model
+from optivoyage.demand.registry import load_latest, load_model, model_version, save_model
 from optivoyage.demand.seasonality import SEASON_COLUMNS, DestinationSeasonality
 from optivoyage.domain.time import week_start
 from optivoyage.features.modeling import FeatureTable, build_modeling_table
@@ -269,3 +271,35 @@ def test_forecast_cqr_signed_order_statistic() -> None:
     np.testing.assert_allclose(corrected, np.repeat(target[:, None], 7, axis=1))
     with pytest.raises(ValueError, match="nonempty"):
         ConformalCalibration.fit(np.empty((0, 7)), np.array([]))
+
+
+def test_registry_rejects_future_training_cutoff(
+    forecast_store: DatasetStore,
+    feature_table: FeatureTable,
+    fitted: LightGBMQuantileForecaster,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    path = save_model(forecast_store, fitted, _report(feature_table, fitted))
+    copy = tmp_path / "datasets" / forecast_store.path.name
+    copytree(forecast_store.path, copy)
+    store = DatasetStore.open(tmp_path, forecast_store.path.name)
+    valid = copy / "models" / path.name
+    tampered = valid.with_name("future-cutoff")
+    copytree(valid, tampered)
+    manifest = tampered / "manifest.json"
+    data = json.loads(manifest.read_text(encoding="utf-8"))
+    decision_week = week_start(store.config.as_of)
+    assert pd.Timestamp(data["training_cutoff"]) == decision_week
+    data.update(
+        training_cutoff=str(decision_week + pd.Timedelta(weeks=1)),
+        trained_at="2099-01-01T00:00:00+00:00",
+    )
+    manifest.write_text(json.dumps(data), encoding="utf-8")
+    with pytest.raises(ValueError, match="last observable stay week"):
+        load_model(store, tampered)
+    latest = load_latest(store)
+    assert latest is not None
+    assert latest.version == path.name
+    assert "Skipping unusable forecast model" in caplog.text
+    assert "last observable stay week" in caplog.text

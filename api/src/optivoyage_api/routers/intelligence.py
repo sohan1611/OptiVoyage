@@ -11,6 +11,7 @@ from optivoyage_api.schemas.intelligence import (
     DemandHeatmap,
     ItemForecast,
     ModelMetrics,
+    Opportunity,
     OpportunityPage,
     SupplierPlanExposure,
     SupplierScorecard,
@@ -161,10 +162,14 @@ def opportunities(
     """Page ranked open offers using the engine's shared economics and reasons."""
     if destination_id is not None:
         validate_destination_ids(context, [destination_id], "destination_id")
-    return OpportunityPage.model_validate(
-        context.opportunities(
-            destination_id, kind, limit, offset, item_ids=item_ids, offer_ids=offer_ids
-        )
+    page = context.opportunities(
+        destination_id, kind, limit, offset, item_ids=item_ids, offer_ids=offer_ids
+    )
+    return OpportunityPage(
+        items=[Opportunity.at(row, context.store.config.as_of) for row in page.items],
+        total=page.total,
+        limit=page.limit,
+        offset=page.offset,
     )
 
 

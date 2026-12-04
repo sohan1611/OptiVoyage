@@ -1,6 +1,7 @@
 """Durable ordered plans, transactional audit records and portable migrations."""
 
 import os
+from datetime import date, timedelta
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -9,11 +10,13 @@ from fastapi.testclient import TestClient
 from sqlalchemy import inspect, select
 from sqlalchemy.orm import Session
 
+from optivoyage.domain.time import deadline_status, order_deadline
 from optivoyage_api.db import session as database_session
 from optivoyage_api.db.models import AuditLog, Plan, PlanLine
 from optivoyage_api.db.session import open_database, upgrade_database
 from optivoyage_api.main import create_app
 from optivoyage_api.schemas.models import PlanResponse
+from optivoyage_api.services.plans import PlanCache
 from optivoyage_api.settings import Settings
 
 
@@ -28,6 +31,13 @@ def test_plan_survives_restart_and_has_ordered_lines_and_audit(
         response = client.post("/api/v1/plans", json={"budget": 50_000_000})
         assert response.status_code == 201
         plan = response.json()
+        as_of = date.fromisoformat(client.get("/api/v1/meta").json()["dataset"]["as_of"])
+        assert plan["as_of"] == plan["status_as_of"] == as_of.isoformat()
+        assert plan["lines"]
+        for line in plan["lines"]:
+            deadline = order_deadline(date.fromisoformat(line["buy_by"]))
+            assert line["order_deadline"] == deadline.isoformat()
+            assert line["deadline_status"] == deadline_status(deadline, as_of)
         with Session(application.state.database) as session:
             header = session.get(Plan, plan["plan_id"])
             assert header is not None
@@ -40,7 +50,14 @@ def test_plan_survives_restart_and_has_ordered_lines_and_audit(
                 .order_by(PlanLine.position)
             ).all()
             assert [line.position for line in lines] == list(range(len(plan["lines"])))
-            assert [line.line for line in lines] == plan["lines"]
+            assert [line.line for line in lines] == [
+                {
+                    key: value
+                    for key, value in line.items()
+                    if key not in {"order_deadline", "deadline_status"}
+                }
+                for line in plan["lines"]
+            ]
             audits = session.scalars(
                 select(AuditLog).where(AuditLog.entity_id == plan["plan_id"])
             ).all()
@@ -55,6 +72,14 @@ def test_plan_survives_restart_and_has_ordered_lines_and_audit(
         assert response.status_code == 200
         assert response.json() == plan
         assert plan["plan_id"] in restarted.state.plan_cache._plans
+        later = date.fromisoformat(max(line["order_deadline"] for line in plan["lines"]))
+        later += timedelta(days=1)
+        cache = PlanCache(engine=restarted.state.database, status_as_of=later)
+        saved = cache.get(plan["plan_id"])
+        assert saved is not None
+        assert saved.as_of == as_of
+        assert saved.status_as_of == later
+        assert all(line.deadline_status == "expired" for line in saved.lines)
 
 
 def test_legacy_plan_without_solver_diagnostics(api_settings: Settings, tmp_path: Path) -> None:
@@ -98,9 +123,15 @@ def test_sqlite_migrations_are_repeatable(tmp_path: Path) -> None:
     try:
         upgrade_database(engine)
         inspector = inspect(engine)
-        assert {"plans", "plan_lines", "audit_log", "users", "alembic_version"} <= set(
-            inspector.get_table_names()
-        )
+        assert {
+            "plans",
+            "plan_lines",
+            "audit_log",
+            "users",
+            "jobs",
+            "job_keys",
+            "alembic_version",
+        } <= set(inspector.get_table_names())
         assert "ix_plan_lines_plan_id" in {
             index["name"] for index in inspector.get_indexes("plan_lines")
         }
@@ -117,7 +148,7 @@ def test_postgres_migrations() -> None:
     engine = open_database(os.environ["OPTIVOYAGE_TEST_POSTGRES_URL"])
     try:
         upgrade_database(engine)
-        assert {"plans", "plan_lines", "audit_log", "users"} <= set(
+        assert {"plans", "plan_lines", "audit_log", "users", "jobs", "job_keys"} <= set(
             inspect(engine).get_table_names()
         )
     finally:

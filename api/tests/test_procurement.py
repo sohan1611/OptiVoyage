@@ -69,7 +69,10 @@ def test_calendar_plan_kinds_alignment_and_filters(
         if (item["date"] or item["week"]) > body["as_of"]:
             assert item["basis"] == "projected"
         if item["kind"] in {"purchase_window", "quote_expiry"}:
-            assert item["date"] == by_offer[item["offer_id"]].buy_by.isoformat()
+            line = by_offer[item["offer_id"]]
+            assert item["date"] == line.buy_by.isoformat()
+            assert item["order_deadline"] == line.order_deadline.isoformat()
+            assert item["deadline_status"] == line.deadline_status
         if item["kind"] == "release_deadline":
             line = by_offer[item["offer_id"]]
             assert (
@@ -303,6 +306,7 @@ def test_saved_plan_avoids_catalog_from_a_different_dataset(
     horizon = week_start(original.as_of).date() + 10 * WEEK
     old_cache = PlanCache(
         engine=application.state.database,
+        status_as_of=decision,
         provenance=original.model_copy(
             update={"dataset_hash": "other-snapshot", "as_of": decision, "horizon_end": horizon}
         ),

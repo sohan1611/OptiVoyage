@@ -47,6 +47,9 @@ class ReportProvenance(BaseModel):
     model_name: str | None
     model_version: str | None
     model_trained_at: datetime | None
+    training_data_end: date | None = None
+    forecast_origin: date | None = None
+    dataset_revision: str | None = None
     dataset_hash: str | None = None
     horizon_end: date | None = None
 

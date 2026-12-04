@@ -94,5 +94,14 @@ def test_hidden_access_is_confined_to_reveal(
         session.to_dict(),
         session.ledger(),
     )
+    snapshot = session.to_dict()
+    restored = OpsSession.from_dict(snapshot, store)
+    assert restored.summary() == session.summary()
+    assert restored.prioritized_alerts() == session.prioritized_alerts()
+    assert restored.events == session.events
+    assert restored.pickup(plan[0].line_id) == session.pickup(plan[0].line_id)
+    assert restored.ledger() == session.ledger()
     assert accesses == initial
+    assert restored.advance() == session.advance()
+    assert accesses == initial * 2
     assert not store.allow_hidden

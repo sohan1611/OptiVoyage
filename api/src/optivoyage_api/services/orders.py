@@ -2,7 +2,7 @@
 
 import hashlib
 from collections.abc import Callable
-from datetime import UTC, date, datetime
+from datetime import UTC, datetime
 from typing import cast
 from uuid import uuid4
 
@@ -10,7 +10,7 @@ from sqlalchemy import Engine, select, update
 from sqlalchemy.orm import Session
 
 from optivoyage.data.store import DatasetStore
-from optivoyage.domain.time import week_start
+from optivoyage.domain.time import deadline_status, week_start
 from optivoyage_api.db.models import Order
 from optivoyage_api.errors import ProblemError
 from optivoyage_api.schemas.models import PlanResponse
@@ -23,6 +23,7 @@ from optivoyage_api.schemas.orders import (
 )
 from optivoyage_api.security.identity import current
 from optivoyage_api.services import audit
+from optivoyage_api.services.jobs import request_fingerprint
 
 NOT_MODELED = [
     "Payment schedule and deposit due dates",
@@ -42,7 +43,8 @@ class OrderStore:
     def __init__(self, engine: Engine, store: DatasetStore, threshold: float) -> None:
         self.engine = engine
         self.threshold = threshold
-        self.as_of_week: date = week_start(store.config.as_of).date()
+        self.as_of = store.config.as_of
+        self.as_of_week = week_start(self.as_of).date()
         suppliers = store.table("suppliers")
         self._terms = {str(row.supplier_id): row for row in suppliers.itertuples(index=False)}
 
@@ -51,7 +53,12 @@ class OrderStore:
         lines = [OrderLine.model_validate(line) for line in cast(list[object], payload["lines"])]
         # Quote validity is re-evaluated against the dataset clock on every read.
         lines = [
-            line.model_copy(update={"quote_valid": line.buy_by >= self.as_of_week})
+            line.model_copy(
+                update={
+                    "quote_valid": line.buy_by >= self.as_of_week,
+                    "deadline_status": deadline_status(line.order_deadline, self.as_of),
+                }
+            )
             for line in lines
         ]
         return PurchaseOrder(
@@ -148,7 +155,12 @@ class OrderStore:
                             if line.supplier_id == supplier_id
                         ),
                         "threshold": self.threshold,
-                        "lines": [line.model_dump(mode="json") for line in lines],
+                        "lines": [
+                            line.model_dump(
+                                mode="json", exclude={"order_deadline", "deadline_status"}
+                            )
+                            for line in lines
+                        ],
                         "payment_terms": str(terms.payment_terms) if terms is not None else None,
                         "release_days": int(terms.release_days) if terms is not None else None,
                         "refund_share": float(terms.refund_share) if terms is not None else None,
@@ -188,10 +200,21 @@ class OrderStore:
         allowed: set[OrderState],
         action: str,
         decide: Callable[[Order, PurchaseOrder], tuple[OrderState, dict[str, object]]],
+        key: str | None = None,
     ) -> PurchaseOrder:
         with audit.transaction(self.engine) as session:
             record = self._owned(session, order_id)
             order = self._model(record)
+            replays = cast(dict[str, dict[str, object]], record.payload.get("transition_keys", {}))
+            scope = f"{action}:{key}" if key is not None else None
+            fingerprint = request_fingerprint([current().user, body.model_dump(mode="json")])
+            if scope is not None and (replay := replays.get(scope)) is not None:
+                if replay["fingerprint"] != fingerprint:
+                    raise ProblemError(
+                        409, "Conflict", "Idempotency-Key already used with a different request"
+                    )
+                response = PurchaseOrder.model_validate(replay["result"])
+                return response.model_copy(update={"lines": order.lines})
             if body.expected_version is not None and body.expected_version != record.version:
                 raise ProblemError(
                     409, "Conflict", "expected_version is stale; reload the order and retry"
@@ -202,6 +225,21 @@ class OrderStore:
                 )
             state, changes = decide(record, order)
             now = datetime.now(UTC)
+            if scope is not None:
+                result = order.model_copy(
+                    update={
+                        **changes,
+                        "state": state,
+                        "version": order.version + 1,
+                        "updated_at": now,
+                    }
+                )
+                snapshot = result.model_dump(mode="json", exclude={"lines"})
+                snapshot["lines"] = record.payload["lines"]
+                changes["transition_keys"] = {
+                    **replays,
+                    scope: {"fingerprint": fingerprint, "result": snapshot},
+                }
             updated = session.execute(
                 update(Order)
                 .where(Order.order_id == order_id, Order.version == record.version)
@@ -237,7 +275,7 @@ class OrderStore:
                 f"{self.as_of_week.isoformat()}; draft again from a fresh plan.",
             )
 
-    def submit(self, order_id: str, body: OrderTransition) -> PurchaseOrder:
+    def submit(self, order_id: str, body: OrderTransition, key: str | None = None) -> PurchaseOrder:
         """Submit a draft: approved automatically below the threshold, else sent for approval."""
 
         def decide(record: Order, order: PurchaseOrder) -> tuple[OrderState, dict[str, object]]:
@@ -251,9 +289,11 @@ class OrderStore:
                 }
             return OrderState.PENDING_APPROVAL, {"submitted_by": user, "decision_note": body.note}
 
-        return self._transition(order_id, body, {OrderState.DRAFT}, "submit", decide)
+        return self._transition(order_id, body, {OrderState.DRAFT}, "submit", decide, key)
 
-    def approve(self, order_id: str, body: OrderTransition) -> PurchaseOrder:
+    def approve(
+        self, order_id: str, body: OrderTransition, key: str | None = None
+    ) -> PurchaseOrder:
         """Approve a pending order; the drafter or submitter can never approve it."""
 
         def decide(record: Order, order: PurchaseOrder) -> tuple[OrderState, dict[str, object]]:
@@ -267,7 +307,9 @@ class OrderStore:
             self._require_valid_quotes(order)
             return OrderState.APPROVED, {"decided_by": user, "decision_note": body.note}
 
-        return self._transition(order_id, body, {OrderState.PENDING_APPROVAL}, "approve", decide)
+        return self._transition(
+            order_id, body, {OrderState.PENDING_APPROVAL}, "approve", decide, key
+        )
 
     def reject(self, order_id: str, body: OrderTransition) -> PurchaseOrder:
         """Reject a pending order with a required reason."""

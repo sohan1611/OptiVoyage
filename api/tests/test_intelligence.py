@@ -2,6 +2,7 @@
 
 import json
 from dataclasses import replace
+from datetime import timedelta
 from time import perf_counter
 from typing import cast
 
@@ -14,13 +15,14 @@ from optivoyage.demand.backtest import run_backtest
 from optivoyage.demand.evaluation import evaluate_forecast
 from optivoyage.demand.lgbm import ForecasterOptions, LightGBMQuantileForecaster
 from optivoyage.demand.registry import save_model
-from optivoyage.domain.time import week_start
+from optivoyage.domain.time import deadline_status, week_start
 from optivoyage.pipeline.planning import PlanningContext
 from optivoyage_api.main import create_app
 from optivoyage_api.schemas.intelligence import (
     DemandHeatmap,
     ItemForecast,
     ModelMetrics,
+    Opportunity,
     OpportunityPage,
     SupplierScorecard,
 )
@@ -78,6 +80,10 @@ def test_m2_responses_use_observed_only_store(
         assert len(item.forecast) == len(heatmap.weeks)
         assert item.driver_week == item.forecast[0].stay_week
         assert len(item.drivers) == 5
+        expected_origin = week_start(context.store.config.as_of).date()
+        assert item.model.training_data_end == expected_origin
+        assert item.model.forecast_origin == expected_origin
+        assert item.model.dataset_revision == context.store.path.name
         selected_week = item.forecast[2].stay_week
         selected = client.get(
             f"/api/v1/forecasts/items/{product_id}",
@@ -129,8 +135,23 @@ def test_opportunities_match_engine(client: TestClient) -> None:
     )
     assert response.status_code == 200
     actual = OpportunityPage.model_validate(response.json())
-    expected = client.app.state.planning_context.opportunities("goa", "hotel_room", 2, 1)
-    assert actual == OpportunityPage.model_validate(expected)
+    context = cast(PlanningContext, client.app.state.planning_context)
+    expected = context.opportunities("goa", "hotel_room", 2, 1)
+    fields = {"order_deadline", "deadline_status"}
+    assert actual.model_dump(exclude={"items": {"__all__": fields}}) == (
+        OpportunityPage.model_validate(expected).model_dump(exclude={"items": {"__all__": fields}})
+    )
+    for item in actual.items:
+        assert item.buy_by is not None
+        assert item.order_deadline == item.buy_by + timedelta(days=6)
+        assert item.deadline_status == deadline_status(
+            item.order_deadline, context.store.config.as_of
+        )
+    without_quote = Opportunity.at(
+        replace(expected.items[0], buy_by=None), context.store.config.as_of
+    )
+    assert without_quote.order_deadline is None
+    assert without_quote.deadline_status is None
     assert len(actual.items) == 2
     assert actual.total > 2
     selected = client.get(

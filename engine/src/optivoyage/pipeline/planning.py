@@ -7,7 +7,7 @@ from dataclasses import asdict, dataclass, field, replace
 from datetime import date
 from enum import StrEnum
 from time import perf_counter
-from typing import TYPE_CHECKING, Any, Literal, Self, cast
+from typing import TYPE_CHECKING, Any, Literal, Self, TypedDict, cast
 
 import numpy as np
 import pandas as pd
@@ -29,7 +29,7 @@ from optivoyage.demand.remaining import (
     net_on_books,
 )
 from optivoyage.demand.scenarios import RemainingScenarioInputs
-from optivoyage.domain.time import week_start, weeks_between
+from optivoyage.domain.time import deadline_status, order_deadline, week_start, weeks_between
 from optivoyage.features.modeling import FeatureTable, build_modeling_table
 from optivoyage.opportunity.scorer import OpportunityPage, score_items, screen
 from optivoyage.optimize.diagnostics import (
@@ -227,6 +227,17 @@ def _slices(lines: tuple[PlanLine, ...], dimension: str) -> tuple[AllocationSlic
     return tuple(sorted(groups.values(), key=lambda value: (-value.spend, value.key)))
 
 
+class ModelMetadata(TypedDict):
+    """Model identity, artifact time and ISO dates on the active dataset's weekly clock."""
+
+    name: str
+    version: str
+    trained_at: str
+    training_data_end: str | None
+    forecast_origin: str
+    dataset_revision: str
+
+
 @dataclass(frozen=True, slots=True)
 class PlanningContext:
     """Immutable references to cached features, catalog dimensions and candidate demand."""
@@ -358,20 +369,33 @@ class PlanningContext:
             price_extrapolation=price_extrapolation,
         )
 
-    def model_info(self) -> dict[str, str]:
-        """Return the active model identity, using dataset provenance for the explicit baseline."""
-        from optivoyage.demand.lgbm import LightGBMQuantileForecaster
+    def model_info(self) -> ModelMetadata:
+        """Return the model build time, last observed training week and active forecast origin."""
+        origin = week_start(self.store.config.as_of).date().isoformat()
+        revision = self.store.path.name
+        if not isinstance(self.forecaster, SeasonalNaiveForecaster):
+            from optivoyage.demand.lgbm import LightGBMQuantileForecaster
 
-        if isinstance(self.forecaster, LightGBMQuantileForecaster):
-            return {
-                "name": "lightgbm_quantile_cqr",
-                "version": self.forecaster.version,
-                "trained_at": self.forecaster.trained_at,
-            }
+            if isinstance(self.forecaster, LightGBMQuantileForecaster):
+                cutoff = self.forecaster.training_cutoff
+                return {
+                    "name": "lightgbm_quantile_cqr",
+                    "version": self.forecaster.version,
+                    "trained_at": self.forecaster.trained_at,
+                    "training_data_end": cutoff.date().isoformat() if cutoff is not None else None,
+                    "forecast_origin": origin,
+                    "dataset_revision": revision,
+                }
+        history_end = self.history_frame["stay_week"].max()
         return {
             "name": "seasonal_naive",
-            "version": f"baseline-{self.store.path.name}",
+            "version": f"baseline-{revision}",
             "trained_at": str(self.store.manifest["generated_at"]),
+            "training_data_end": (
+                None if pd.isna(history_end) else pd.Timestamp(history_end).date().isoformat()
+            ),
+            "forecast_origin": origin,
+            "dataset_revision": revision,
         }
 
     def _events(self, destination_id: str, start: pd.Timestamp, end: pd.Timestamp) -> pd.DataFrame:
@@ -668,7 +692,7 @@ class PlanningContext:
                 & (quotes["travel_week"] == pd.Timestamp(travel_week)),
                 "quote_week",
             ]
-            self._read_cache[cache_key] = timing_analysis(
+            analysis = timing_analysis(
                 inputs,
                 curves[(str(product["destination_id"]), str(product["kind"]))],
                 as_of=week_start(self.store.config.as_of).date(),
@@ -679,6 +703,12 @@ class PlanningContext:
                     else None
                 ),
             ).to_dict()
+            deadline = order_deadline(expiry)
+            self._read_cache[cache_key] = {
+                **analysis,
+                "order_deadline": deadline.isoformat(),
+                "deadline_status": deadline_status(deadline, self.store.config.as_of),
+            }
         return self._read_cache[cache_key]
 
     def model_metrics(self) -> dict[str, object]:

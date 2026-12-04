@@ -52,17 +52,18 @@ class BacktestStore:
     def put(self, report: BacktestReport, *, shared: bool = False) -> str:
         """Commit a report and audit entry; shared reports are read-only samples for all."""
         with audit.transaction(self.engine) as session:
-            return self._put(session, report, shared=shared)
+            return self.persist(session, report, shared=shared)
 
     def ensure_shared(self, load: Callable[[], BacktestReport]) -> None:
         """Seed the shared sample once, leaving privately owned reports intact."""
         with audit.transaction(self.engine) as session:
             existing = select(Backtest.backtest_id).where(Backtest.tenant_id.is_(None)).limit(1)
             if session.scalar(existing) is None:
-                self._put(session, load(), shared=True)
+                self.persist(session, load(), shared=True)
 
     @staticmethod
-    def _put(session: Session, report: BacktestReport, *, shared: bool) -> str:
+    def persist(session: Session, report: BacktestReport, *, shared: bool = False) -> str:
+        """Write a report and its audit entry within the caller's transaction."""
         identifier, now = str(uuid4()), datetime.now(UTC)
         session.add(
             Backtest(

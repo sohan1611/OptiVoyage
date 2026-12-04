@@ -10,7 +10,7 @@ from urllib.parse import urlencode
 import pandas as pd
 
 from optivoyage.domain.enums import EventScope
-from optivoyage.domain.time import week_start
+from optivoyage.domain.time import deadline_status, order_deadline, week_start
 from optivoyage.optimize.economics import latest_market_quotes, latest_offer_quotes, open_offers
 from optivoyage.pipeline.planning import PlanningContext
 from optivoyage.pricing.curve import markdown_ladder
@@ -37,6 +37,7 @@ class CalendarQuery:
     kinds: frozenset[CalendarKind]
     destination_id: str | None
     supplier_id: str | None
+    status_as_of: date
 
     def week_in_window(self, week: date) -> bool:
         """Return whether a Monday is in the inclusive request window."""
@@ -126,7 +127,7 @@ def _quotes(
         (
             CalendarKind.PURCHASE_WINDOW,
             "Purchase window",
-            "Last day to buy inventory on this quote.",
+            "Weekly ordering window for this supplier quote.",
         ),
         (CalendarKind.QUOTE_EXPIRY, "Quote expiry", "Supplier quote reaches its buy-by date."),
     ):
@@ -142,6 +143,9 @@ def _quotes(
             stale_quote=stale,
         )
         if item is not None:
+            deadline = order_deadline(buy_by)
+            item.order_deadline = deadline
+            item.deadline_status = deadline_status(deadline, query.status_as_of)
             yield item
 
 

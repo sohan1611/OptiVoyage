@@ -4,7 +4,14 @@ from datetime import date, datetime
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from optivoyage_api.schemas.models import Destination, Product, ProductKind, ReasonCode
+from optivoyage.domain.time import DeadlineStatus, deadline_status, order_deadline
+from optivoyage_api.schemas.models import (
+    ORDER_DEADLINE_DESCRIPTION,
+    Destination,
+    Product,
+    ProductKind,
+    ReasonCode,
+)
 
 
 class HeatmapCell(BaseModel):
@@ -81,11 +88,14 @@ class Driver(BaseModel):
 
 
 class ModelInfo(BaseModel):
-    """Identity and training timestamp of the active forecast model."""
+    """Identity, artifact build time and decision-clock provenance of the forecast model."""
 
     name: str
     version: str
-    trained_at: datetime
+    trained_at: datetime = Field(description="Artifact build time.")
+    training_data_end: date | None = Field(description="Last observed stay week used for training.")
+    forecast_origin: date = Field(description="Decision Monday from which the forecast is made.")
+    dataset_revision: str = Field(description="Dataset hash used in the model version.")
 
 
 class DemandProvenancePoint(BaseModel):
@@ -154,7 +164,9 @@ class ScoreComponents(BaseModel):
 class Opportunity(BaseModel):
     """Ranked open offer with INR economics, demand gap and deterministic reasons."""
 
-    model_config = ConfigDict(from_attributes=True)
+    model_config = ConfigDict(
+        from_attributes=True, json_schema_serialization_defaults_required=True
+    )
 
     item_id: str
     product_id: str
@@ -180,7 +192,18 @@ class Opportunity(BaseModel):
     offer_id: str | None
     available_units: int
     buy_by: date | None
+    order_deadline: date | None = Field(None, description=ORDER_DEADLINE_DESCRIPTION)
+    deadline_status: DeadlineStatus | None = None
     lead_weeks: int | None = Field(description="Whole weeks from the offer week to travel.")
+
+    @classmethod
+    def at(cls, value: object, as_of: date) -> "Opportunity":
+        """Map an engine opportunity and classify its quote on the decision date."""
+        item = cls.model_validate(value)
+        if item.buy_by is not None:
+            item.order_deadline = order_deadline(item.buy_by)
+            item.deadline_status = deadline_status(item.order_deadline, as_of)
+        return item
 
 
 class OpportunityPage(BaseModel):

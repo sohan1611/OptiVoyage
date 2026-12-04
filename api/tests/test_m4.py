@@ -451,6 +451,35 @@ def test_action_and_advance_race_commit_once(m4_client: TestClient) -> None:
     assert m4_client.get(url).json()["version"] == version + 1
 
 
+def test_action_with_pre_advance_version_preserves_state_ledger_and_budget(
+    m4_client: TestClient,
+) -> None:
+    _, session = create_session(m4_client)
+    alert = current_alert(m4_client, session)
+    url = f"{API}/sim/sessions/{session['session_id']}"
+    old_version = m4_client.get(url).json()["version"]
+    request = {"expected_version": old_version}
+    headers = {"Idempotency-Key": "advance-before-action"}
+    advance = m4_client.post(url + "/advance", json=request, headers=headers)
+    assert advance.status_code == 200, advance.text
+    states = ("", "/ledger", "/timeline", "/alerts")
+    snapshot = {path: m4_client.get(url + path).json() for path in states}
+    assert snapshot[""]["version"] == old_version + 1
+    revealed = snapshot["/ledger"]["revealed_week"]
+    assert all(
+        row["week"] <= revealed for path in ("/alerts", "/timeline") for row in snapshot[path]
+    )
+    response = m4_client.post(
+        url + "/actions",
+        json={"alert_id": alert["alert_id"], "action": "hold", "expected_version": old_version},
+    )
+    problem(response, 409)
+    assert "expected_version" in response.json()["detail"]
+    replay = m4_client.post(url + "/advance", json=request, headers=headers)
+    assert replay.json() == advance.json()
+    assert {path: m4_client.get(url + path).json() for path in states} == snapshot
+
+
 def test_session_errors(m4_client: TestClient) -> None:
     problem(m4_client.post(f"{API}/sim/sessions", json={"plan_id": "missing", "seed": 7}), 404)
     plan, session = create_session(m4_client)

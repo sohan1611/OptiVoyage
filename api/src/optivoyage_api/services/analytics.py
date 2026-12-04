@@ -3,7 +3,7 @@
 import json
 from collections import OrderedDict
 from collections.abc import Sequence
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from threading import Lock
 from uuid import uuid4
 
@@ -71,7 +71,7 @@ def plan_risk(
     if result is None:
         lines = [
             EnginePlanLine(
-                **line.model_dump(exclude={"reasons"}),
+                **line.model_dump(exclude={"reasons", "order_deadline", "deadline_status"}),
                 reasons=tuple(ReasonCode(reason.code, reason.label) for reason in line.reasons),
             )
             for line in plan.lines
@@ -145,11 +145,13 @@ def validate_offer_controls(
         raise ProblemError(422, "Invalid offer controls", str(exc)) from exc
 
 
-def plan_response(body: PlanRequest, result: PlanResult) -> PlanResponse:
+def plan_response(body: PlanRequest, result: PlanResult, as_of: date) -> PlanResponse:
     """Attach resource identity and UTC creation time to a completed engine plan."""
     return PlanResponse(
         plan_id=str(uuid4()),
         created_at=datetime.now(UTC),
+        as_of=as_of,
+        status_as_of=as_of,
         request=body,
         metrics=PlanMetrics.model_validate(result.metrics),
         allocation=PlanAllocation.model_validate(result.allocation),

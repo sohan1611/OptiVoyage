@@ -17,7 +17,10 @@ from optivoyage_api.backup import export_database, restore_database
 from optivoyage_api.db.models import User
 from optivoyage_api.db.session import open_database
 from optivoyage_api.main import create_app
+from optivoyage_api.schemas.m4 import BacktestReport, BacktestRequest
+from optivoyage_api.security import identity
 from optivoyage_api.security.google import GOOGLE_JWKS_URL
+from optivoyage_api.security.identity import Principal
 from optivoyage_api.services import accounts as account_service
 from optivoyage_api.settings import Settings
 
@@ -283,6 +286,63 @@ def test_account_workspaces_are_isolated(accounts: TestClient) -> None:
             f"{API}/admin/users/{user['id']}", headers=owner, json={"tenant": "different"}
         ).status_code
         == 403
+    )
+
+
+def test_account_tenants_cannot_read_or_mutate_private_workflows(accounts: TestClient) -> None:
+    first = register(accounts, "owner@example.com")
+    second = register(accounts, "other@example.com")
+    owner, other = bearer(first["access_token"]), bearer(second["access_token"])
+    plan = accounts.post(f"{API}/plans", json={"budget": 5_000_000}, headers=owner).json()
+    plan_id = plan["plan_id"]
+    payload = {"plan_id": plan_id}
+    assert accounts.post(f"{API}/orders", json=payload, headers=other).status_code == 404
+    order = accounts.post(f"{API}/orders", json=payload, headers=owner).json()["items"][0]
+    order_url = f"{API}/orders/{order['order_id']}"
+    assert accounts.get(order_url, headers=other).status_code == 404
+    for action in ("submit", "approve", "reject", "cancel"):
+        response = accounts.post(
+            f"{order_url}/{action}", headers=other, json={"note": "No approval"}
+        )
+        assert response.status_code == 404
+    assert accounts.get(order_url, headers=owner).json() == order
+
+    session_body = {**payload, "seed": 7}
+    assert accounts.post(f"{API}/sim/sessions", json=session_body, headers=other).status_code == 404
+    session = accounts.post(f"{API}/sim/sessions", json=session_body, headers=owner).json()
+    session_url = f"{API}/sim/sessions/{session['session_id']}"
+    for path in ("", "/alerts", "/timeline", "/ledger"):
+        assert accounts.get(session_url + path, headers=other).status_code == 404
+    first_line = plan["lines"][0]
+    pickup = {key: first_line[key] for key in ("product_id", "travel_week")}
+    assert accounts.get(session_url + "/pickup", params=pickup, headers=other).status_code == 404
+    assert accounts.post(session_url + "/advance", headers=other, json={}).status_code == 404
+    action = {"alert_id": "unknown", "action": "hold"}
+    assert accounts.post(session_url + "/actions", headers=other, json=action).status_code == 404
+    assert accounts.get(session_url, headers=owner).json() == session
+
+    me = accounts.get(f"{API}/me", headers=owner).json()
+    token = identity.use(Principal(me["tenant"], me["user"], "admin", "accounts"))
+    try:
+        identifier = accounts.app.state.backtests.put(
+            BacktestReport(
+                request=BacktestRequest(budget=5_000_000, seed=7),
+                results=[],
+                summary=[],
+                generated_at=datetime(2026, 11, 20, tzinfo=UTC),
+                simulated=True,
+            )
+        )
+    finally:
+        identity.reset(token)
+    backtest_url = f"{API}/backtests/{identifier}"
+    assert accounts.get(backtest_url, headers=owner).status_code == 200
+    assert accounts.get(backtest_url, headers=other).status_code == 404
+    assert accounts.get(f"{API}/backtests/latest", headers=other).status_code == 404
+    audit_url = f"{API}/audit"
+    assert accounts.get(audit_url, headers=owner).json()["items"]
+    assert (
+        accounts.get(audit_url, params={"entity_id": plan_id}, headers=other).json()["items"] == []
     )
 
 

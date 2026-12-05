@@ -83,7 +83,9 @@ def test_twin_calibration(
         record_property(name, value)
     print(measurements)
     assert set(decisions) == {"buy_now", "wait"}
-    assert 0.10 <= wait_share <= 0.15
+    # Candidates exclude offers that expired before the decision week; the earlier
+    # 10-15% band counted those expired offers as buy-now decisions.
+    assert 0.18 <= wait_share <= 0.23
     # The conservative tail raised replay profit on both quote paths at 45.01% ceiling picks.
     assert 0.40 <= upper_share <= 0.50
     assert 0.40 <= demand_to_offer <= 0.55

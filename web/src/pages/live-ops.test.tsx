@@ -540,6 +540,57 @@ describe('Live Operations', () => {
     );
     await screen.findByRole('heading', { name: /Week 2 of 18/ });
   });
+  it('treats the server opening the start week without moving the clock as progress', async () => {
+    const advance = vi.spyOn(api, 'advanceSimSession');
+    // The server's first advance reveals the start week and only raises the version.
+    server.use(
+      http.post(
+        '*/api/v1/sim/sessions/:session_id/advance',
+        ({ params }) => {
+          const state = sessions.get(String(params.session_id))!;
+          state.session.version++;
+          return HttpResponse.json(structuredClone(state.session));
+        },
+        { once: true },
+      ),
+    );
+    openLive();
+    await start();
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Advance 1 week' }),
+    );
+    await screen.findByRole('heading', { name: /Week 2 of 18/ });
+    expect(advance.mock.calls.map((call) => [call[1], call[2]])).toEqual([
+      [1, 0],
+      [1, 1],
+    ]);
+    expect(screen.queryByText(/did not advance/)).not.toBeInTheDocument();
+  });
+  it('still reports a clock that does not move once the session is open', async () => {
+    openLive();
+    await start();
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Advance 1 week' }),
+    );
+    await screen.findByRole('heading', { name: /Week 2 of 18/ });
+    server.use(
+      http.post(
+        '*/api/v1/sim/sessions/:session_id/advance',
+        ({ params }) => {
+          const state = sessions.get(String(params.session_id))!;
+          state.session.version++;
+          return HttpResponse.json(structuredClone(state.session));
+        },
+        { once: true },
+      ),
+    );
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Advance 1 week' }),
+    );
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'The simulation clock did not advance.',
+    );
+  });
   it('shows errors for starting, advancing, accepting actions and loading pickup, with retry controls', async () => {
     server.use(
       http.post(

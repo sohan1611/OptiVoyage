@@ -31,6 +31,13 @@ export function useCreateBacktest() {
 export const weekDistance = (start: string, end: string) =>
   Math.round((Date.parse(end) - Date.parse(start)) / 604800000);
 
+/**
+ * A new session has revealed nothing yet: its first advance reveals the start week and
+ * leaves `current_week` unchanged. Every reveal or action raises the version, and actions
+ * need an alert that only a reveal creates, so version 0 means the season is not open.
+ */
+export const opened = (session: SimSession) => session.version > 0;
+
 export function useSimSession(id: string) {
   return useQuery({
     queryKey: operationsKeys.session(id),
@@ -80,6 +87,7 @@ export function useSimulation(
       if (remaining < 0)
         throw new Error('The simulation clock only moves forward.');
       while (remaining > 0 && current.status !== 'finished') {
+        const opening = !opened(current);
         current = await api.advanceSimSession(
           id,
           Math.min(8, remaining),
@@ -89,7 +97,8 @@ export function useSimulation(
         save(current);
         const next =
           destination - weekDistance(current.start_week, current.current_week);
-        if (next >= remaining)
+        // Opening reveals the start week without moving the clock, so it is not a stall.
+        if (next >= remaining && !(opening && opened(current)))
           throw new Error(
             'The simulation clock did not advance. Reload the session.',
           );

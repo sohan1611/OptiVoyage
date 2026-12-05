@@ -103,6 +103,14 @@ test('session starts, advances to the end, applies a current alert if present, a
   const session = (await created.json()) as SimSession;
   await expect(page).toHaveURL(new RegExp('session=' + session.session_id));
   if (session.status !== 'finished') {
+    // The first single-week step opens the start week before the clock moves.
+    await page
+      .getByRole('button', { name: 'Advance 1 week', exact: true })
+      .click();
+    await expect(
+      page.getByRole('heading', { name: /^Week 2 of / }),
+    ).toBeVisible();
+    await expect(page.getByText('did not advance')).toHaveCount(0);
     await page
       .getByRole('button', { name: 'Advance to end', exact: true })
       .click();
